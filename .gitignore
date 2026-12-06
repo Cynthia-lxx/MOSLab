@@ -21,6 +21,9 @@ node_modules/
 .idea/
 .vscode/
 
+# Local reference materials (not part of the repo)
+Refs/
+
 # OS
 Thumbs.db
 .DS_Store
