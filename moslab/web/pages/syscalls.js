@@ -128,7 +128,18 @@ function renderDetail(el) {
     try {
       const r = await apiPost("/api/syscalls/invoke", { name: c.name, args });
       el.querySelector("#sc-elapsed").textContent = `${r.elapsed_us} µs`;
-      out.innerHTML = `<pre class="mono">${esc(JSON.stringify(r.result, null, 2))}</pre>`;
+      const entries = Object.entries(r.result ?? {});
+      if (entries.length && entries.every(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))) {
+        out.innerHTML = `
+          <table class="sc-rtable mono">
+            <tbody>
+              ${entries.map(([k, v]) => `
+                <tr><td class="k">${esc(k)}</td><td class="v">${esc(String(v))}</td></tr>`).join("")}
+            </tbody>
+          </table>`;
+      } else {
+        out.innerHTML = `<pre class="mono">${esc(JSON.stringify(r.result, null, 2))}</pre>`;
+      }
     } catch (err) {
       out.innerHTML = `<div class="error-box"><b>${t("调用失败")}</b><div>${esc(err?.message ?? err)}</div></div>`;
     }

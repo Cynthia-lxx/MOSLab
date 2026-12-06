@@ -2215,3 +2215,10 @@ html, body {
 .lyr-flow .hl { color: var(--ui-accent); font-weight: 700; }
 .sc-map { margin-top: 14px; }
 
+
+/* invoke result as key-value table */
+.sc-rtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.sc-rtable td { padding: 7px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 55%, transparent); vertical-align: top; }
+.sc-rtable tr:last-child td { border-bottom: none; }
+.sc-rtable td.k { width: 46%; color: #7fd4ff; word-break: break-all; }
+.sc-rtable td.v { color: #d9d9d9; word-break: break-all; }
