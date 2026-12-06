@@ -24,6 +24,10 @@ node_modules/
 # Local reference materials (not part of the repo)
 Refs/
 
+# CodeBuddy AI workspace data
+.codebuddy/
+CODEBUDDY.md
+
 # OS
 Thumbs.db
 .DS_Store
