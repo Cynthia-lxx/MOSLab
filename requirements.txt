@@ -10,6 +10,9 @@ pywebview>=5.0
 # Windows PE parsing (standby NT experiment core)
 pefile>=2023.2.7
 
+# ConPTY pseudo-terminal sessions (Shell page)
+pywinpty>=2.0.12
+
 # Disassembly (standby NT experiment core; BSD licensed)
 capstone>=5.0
 

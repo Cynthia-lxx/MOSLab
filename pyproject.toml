@@ -9,6 +9,7 @@ dependencies = [
     # python-multipart 是 fastapi UploadFile 的运行时依赖（AST 扫不出，缺失则模块导入即抛 RuntimeError、进程静默退出）
     "python-multipart>=0.0.9",
     "pefile>=2023.2.7",
+    "pywinpty>=2.0.12",
     "capstone>=5.0",
     "keystone-engine>=0.9.2",
     "pywin32>=306",

@@ -2243,3 +2243,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
     color calc(180ms * var(--motion-scale, 1)) ease-out,
     border-color calc(180ms * var(--motion-scale, 1)) ease-out;
 }
+
+/* ==== Shell page (xterm.js) ==== */
+.sh-wrap { margin-top: 12px; max-width: 1100px; }
+.sh-term { height: calc(100vh - 240px); min-height: 320px; padding: 8px 10px; background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; overflow: hidden; }
+.sh-restart-row { margin-top: 10px; }

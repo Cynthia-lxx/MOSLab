@@ -18,6 +18,7 @@ from moslab.core.errors import MoslabError
 from moslab.core.errors import NotFoundError
 
 from . import app as app_api
+from . import shell as shell_api
 from . import syscalls as syscalls_api
 from . import system
 
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router, prefix="/api/system", tags=["system"])
     app.include_router(syscalls_api.router, prefix="/api/syscalls", tags=["syscalls"])
     app.include_router(app_api.router, prefix="/api/app", tags=["app"])
+    app.include_router(shell_api.router)
 
     @app.exception_handler(MoslabError)
     async def moslab_error_handler(_: Request, exc: MoslabError) -> JSONResponse:
