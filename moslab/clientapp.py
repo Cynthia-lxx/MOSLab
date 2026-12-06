@@ -190,6 +190,7 @@ class ClientApi:
 
     def __init__(self, runner: ServerRunner) -> None:
         self._runner = runner
+        self._window = None   # main() 创建窗口后回填（换端口后需要导航到新源）
 
     def applySettings(self, payload_json: str) -> dict:  # noqa: N802
         try:
@@ -214,13 +215,22 @@ class ClientApi:
         # 2) 端口变更 → 进程内重启服务线程；彩色立即生效到新服务线程
         want_port = int(payload.get("port", old["port"]))
         want_color = bool(payload.get("color_terminal", old["color_terminal"]))
-        restarted = False
-        if want_port != self._runner.port or want_color != self._runner._color:
+        port_changed = want_port != self._runner.port
+        if port_changed or want_color != self._runner._color:
             ok, msg = self._runner.restart(want_port, want_color)
             messages.append(msg)
-            restarted = True
             if not ok:
                 return {"ok": False, "message": "；".join(messages)}
+            if port_changed and self._window is not None:
+                # 服务已迁到新端口，而 WebView 仍指向旧端口源（所有请求都是相对路径），
+                # 不导航过去页面将彻底失去后端。load_url 之后页面整体重载，
+                # applySettings 的返回值到不了 JS，属于预期。
+                try:
+                    self._window.load_url(f"http://127.0.0.1:{self._runner.port}/")
+                except Exception as exc:
+                    return {"ok": False,
+                            "message": f"服务已迁到端口 {self._runner.port}，但窗口导航失败（{exc}）；"
+                                       f"请手动访问 http://127.0.0.1:{self._runner.port}/"}
         elif _IS_FROZEN and console_changed:
             # 终端开/关改变了 use_colors 的前提，静默重启服务线程刷新
             self._runner.restart(self._runner.port, want_color)
@@ -314,12 +324,14 @@ def main(port: int | None = None) -> None:
 
     os.environ["MOSLAB_PORT"] = str(runner.port)
     url = f"http://127.0.0.1:{runner.port}/"
+    api = ClientApi(runner)
     window = webview.create_window(
         "MOSLab", url,
-        js_api=ClientApi(runner),
+        js_api=api,
         width=1360, height=860, min_size=(980, 640),
         background_color="#141414",
     )
+    api._window = window   # 换端口热迁移时窗口需要导航到新源
     webview.start(_hide_titlebar_icon, window, gui="edgechromium", icon=icon)
     # 窗口关闭：附着模式不动别人的服务；自起模式随 daemon 线程退出
     if not attached and runner._server is not None:
