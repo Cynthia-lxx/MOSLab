@@ -18,6 +18,17 @@ export const THEMES = [
 
 export const NAV_TREE = [
   {
+    key: "basics",
+    ico: "◈",
+    labelKey: "nav.basics",
+    children: [
+      { route: "syscalls", ico: "⌘", labelKey: "nav.b.syscalls" },
+      { route: "shell", ico: "❯_", labelKey: "nav.b.shell" },
+      { route: "win32api", ico: "⊞", labelKey: "nav.b.win32" },
+      { route: "addressspace", ico: "▦", labelKey: "nav.b.addr" },
+    ],
+  },
+  {
     key: "settings",
     ico: "⚙",
     labelKey: "nav.settings",

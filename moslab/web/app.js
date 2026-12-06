@@ -23,9 +23,16 @@ import { applyDom, getLang, setLang, t } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
 import * as settings from "./pages/settings.js";
 import * as appearance from "./pages/appearance.js";
+import { makePage } from "./pages/placeholder.js";
 
 register("settings", settings);
 register("appearance", appearance);
+
+// Basics 基础：占位页（功能实现后替换为真实页面模块）
+register("syscalls", makePage("sys.title"));
+register("shell", makePage("sh.title"));
+register("win32api", makePage("w32.title"));
+register("addressspace", makePage("as.title"));
 
 /* ---- 侧栏底部：主题色点 + 语言切换（主题定义复用 nav.js 的 THEMES） ---- */
 function initSidebarControls() {

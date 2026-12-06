@@ -2075,6 +2075,17 @@ html, body {
 #nav .nav-item.open > .nav-sub a::after { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
 
 /* ==== Appearance page ==== */
+.placeholder-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  max-width: 720px;
+  color: var(--ui-text-muted, #888);
+  font-size: 13px;
+}
+.placeholder-panel .ph-ico { font-size: 16px; }
+
 .app-panel { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
 .app-row { display: flex; align-items: baseline; gap: 12px; }
 .app-label { font-weight: 700; font-size: 14px; color: var(--ui-text, #eee); }

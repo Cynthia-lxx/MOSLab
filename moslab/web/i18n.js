@@ -13,6 +13,19 @@ const DICTS = {
     "nav.set.server": "运行参数",
     "nav.set.appearance": "外观",
 
+    "nav.basics": "基础",
+    "nav.b.syscalls": "系统调用",
+    "nav.b.shell": "Shell",
+    "nav.b.win32": "Win32 API",
+    "nav.b.addr": "地址空间",
+
+    "sys.title": "系统调用",
+    "sh.title": "Shell",
+    "w32.title": "Win32 API",
+    "as.title": "地址空间",
+
+    "ph.coming": "此模块尚未实现。",
+
     "app.title": "外观",
     "app.sub": "主题与语言的即时切换，偏好保存在本地浏览器。",
     "app.theme": "主题",
@@ -56,6 +69,19 @@ const DICTS = {
     "nav.settings": "Settings",
     "nav.set.server": "Runtime",
     "nav.set.appearance": "Appearance",
+
+    "nav.basics": "Basics",
+    "nav.b.syscalls": "Syscalls",
+    "nav.b.shell": "Shell",
+    "nav.b.win32": "Win32 API",
+    "nav.b.addr": "Address Space",
+
+    "sys.title": "Syscalls",
+    "sh.title": "Shell",
+    "w32.title": "Win32 API",
+    "as.title": "Address Space",
+
+    "ph.coming": "This module is not implemented yet.",
 
     "app.title": "Appearance",
     "app.sub": "Instant theme and language switching; preferences are stored in this browser.",
