@@ -1,0 +1,296 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * moslab motion layer — modelled on the vendor kit's motion language
+ * (P:/Dev/osu/UIReference 05-motion/motion.css, motion.json).
+ *
+ * NOTE: animation-* LONGHANDS only. Chrome rejects `animation:` shorthands
+ * whose duration is a calc() (verified 2026-11-15), so shorthand silently
+ * no-ops — longhand with calc(… * var(--motion-scale)) is safe and
+ * auto-degrades under prefers-reduced-motion (vendor tokens zero the scale).
+ */
+
+:root {
+  /* extended curves from motion.json (not covered by vendor tokens) */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-sine: cubic-bezier(0.47, 0, 0.84, 0.54);
+  --ease-out-sine: cubic-bezier(0.39, 0.575, 0.565, 1);
+  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-out-pow10: cubic-bezier(0.1, 1, 0.2, 1);
+  /* stagger constants from motion.json sequences */
+  --stagger-column: 30ms;
+  --stagger-sidebar: 40ms;
+  --stagger-list: 20ms;
+  --d-page-out: calc(180ms * var(--motion-scale, 1));
+}
+
+/* ================================================================
+ * 1. 页面路由切换：容器只做轻微淡入淡出；区域级方向/节奏由
+ *    .page--<name> 各自编排（对齐 motion.json 的 screen 语义：
+ *    出场统一、入场各屏自带风格）
+ * ================================================================ */
+
+@keyframes ntl-page-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+@keyframes ntl-page-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.page-exiting {
+  animation-name: ntl-page-out;
+  animation-duration: var(--d-page-out);
+  animation-timing-function: var(--ease-in-sine);
+  animation-fill-mode: both;
+  pointer-events: none;
+}
+.page-entering {
+  animation-name: ntl-page-in;
+  animation-duration: calc(220ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+}
+/* mount 期间与动画起播空窗期的可见性锁定：
+ * - #content:not(.ready) 从「首帧绘制」起就隐藏内容——不依赖 JS 执行
+ *   时机（deferred module 之前 Chrome 可能先绘一帧裸内容，那也是闪）；
+ *   app.js 在 enterPage 起播时补上 .ready（此刻 page-hidden 已锁 0）
+ * - .page-waiting 只负责暂停动画（等 mount 完成）
+ * - .page-hidden 负责 opacity:0（普通声明，动画期间被动画声明覆盖）
+ * 由 enterPage 分阶段摘除：摘 waiting 起播 + 补 ready，animationstart
+ * 后内容仍锁 0 直到动画真正接管，摘 hidden；animationend 摘 entering */
+#content:not(.ready) { visibility: hidden; }
+.page-waiting { animation-play-state: paused !important; }
+.page-hidden { opacity: 0; }
+
+@keyframes ntl-fade-in-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 错峰工具类：容器加 .motion-stagger，子块按 --ui-index 依次浮入 */
+.motion-stagger > * {
+  animation-name: ntl-fade-in-up;
+  animation-duration: calc(var(--duration-normal, 300ms) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(var(--stagger-column) * var(--ui-index, 0) * var(--motion-scale, 1));
+}
+.motion-stagger[data-stagger='grid'] > * {
+  animation-delay: calc(60ms * var(--ui-index, 0) * var(--motion-scale, 1));
+}
+
+/* ---- 各页面专属编排 ------------------------------------------- */
+
+@keyframes ntl-slide-in-top { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ntl-slide-in-left { from { opacity: 0; transform: translateX(-26px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ntl-slide-in-right { from { opacity: 0; transform: translateX(26px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ntl-pop-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* PE 分析器：标题自上而下落定 → 参数面板浮起 → drop-zone 弹性撑开 → 芯片错峰 */
+.page--pe .page-head {
+  animation-name: ntl-slide-in-top;
+  animation-duration: calc(400ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+}
+.page--pe .page-head + .panel {
+  animation-name: ntl-fade-in-up;
+  animation-duration: calc(320ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(90ms * var(--motion-scale, 1));
+}
+.page--pe .drop-zone {
+  animation-name: ntl-pop-in, ntl-drop-breathe;
+  animation-duration: calc(440ms * var(--motion-scale, 1)), 2.6s;
+  animation-timing-function: var(--ease-elastic), var(--ease-in-out);
+  animation-delay: calc(170ms * var(--motion-scale, 1)), calc(700ms * var(--motion-scale, 1));
+  animation-fill-mode: both, none;
+  animation-iteration-count: 1, infinite;
+}
+.page--pe .chips {
+  animation-name: ntl-fade-in-up;
+  animation-duration: calc(280ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(240ms * var(--motion-scale, 1));
+}
+
+/* ObjDir：左树自左入、右详情自右入（osu modSelectColumns 的交替方向语言） */
+.page--objdir .objdir-left {
+  animation-name: ntl-slide-in-left;
+  animation-duration: calc(420ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+}
+.page--objdir .objdir-right {
+  animation-name: ntl-slide-in-right;
+  animation-duration: calc(420ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(110ms * var(--motion-scale, 1));
+}
+
+/* ================================================================
+ * 2. 侧栏：加载错峰 + 激活指示条平滑迁移 + 品牌微光呼吸
+ * ================================================================ */
+
+@keyframes ntl-nav-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+#nav a {
+  animation-name: ntl-nav-in;
+  animation-duration: calc(var(--duration-normal, 300ms) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(var(--stagger-sidebar) * var(--ui-index, 0) * var(--motion-scale, 1));
+  position: relative;
+}
+
+/* 激活项左侧高亮条：active 切换时 240ms out 弹入 */
+#nav a::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 20%; bottom: 20%;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ui-accent);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform 240ms var(--ease-elastic, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+#nav a.active::before { transform: scaleY(1); }
+
+#nav a .ico { transition: transform 300ms var(--ease-out-expo); }
+#nav a:hover .ico { transform: scale(1.25) rotate(-6deg); }
+
+@keyframes ntl-brand-breathe {
+  0%, 100% { box-shadow: 0 0 10px color-mix(in srgb, var(--ui-accent) 38%, transparent); }
+  50%      { box-shadow: 0 0 20px color-mix(in srgb, var(--ui-accent) 62%, transparent); }
+}
+.brand-mark {
+  animation-name: ntl-brand-breathe;
+  animation-duration: 3s;
+  animation-timing-function: var(--ease-in-out);
+  animation-iteration-count: infinite;
+}
+
+.sidebar-foot {
+  animation-name: ntl-fade-in-up;
+  animation-duration: calc(var(--duration-normal) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(400ms * var(--motion-scale, 1));
+}
+
+/* ================================================================
+ * 3. 首页：hero 双层入场 + 卡片 hover 弹性图标 + 箭头滑入
+ * ================================================================ */
+
+@keyframes ntl-hero-in {
+  /* 不用 filter:blur —— filter/opacity 动画会触发合成层提升/降级，
+     动画结束层销毁时文字重新光栅化（AA 切换），视觉上就是一次「闪」 */
+  from { opacity: 0; transform: translateY(24px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.hero {
+  animation-name: ntl-hero-in;
+  animation-duration: calc(var(--duration-entrance, 800ms) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-pow10);
+  animation-fill-mode: both;
+}
+
+@keyframes ntl-glow-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.9; }
+  50%      { transform: translate(-24px, 14px) scale(1.08); opacity: 1; }
+}
+.hero .glow {
+  animation-name: ntl-glow-drift;
+  animation-duration: 9s;
+  animation-timing-function: var(--ease-in-out);
+  animation-iteration-count: infinite;
+}
+
+.tool-card .ico { transition: transform 500ms var(--ease-elastic, cubic-bezier(0.34, 1.56, 0.64, 1)); }
+.tool-card:hover .ico { transform: scale(1.2) rotate(-8deg); }
+
+.tool-card .go { transition: transform 240ms var(--ease-out-expo); }
+.tool-card:hover .go { transform: translateX(6px); }
+
+/* ================================================================
+ * 4. 面板 / 详情切换：交叉滑动（内容换装时由 motion.js 触发）
+ * ================================================================ */
+
+@keyframes ntl-swap-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes ntl-swap-out {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(-8px); }
+}
+.swap-in {
+  animation-name: ntl-swap-in;
+  animation-duration: calc(var(--duration-normal, 300ms) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+}
+.swap-out {
+  animation-name: ntl-swap-out;
+  animation-duration: calc(var(--duration-fast, 120ms) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-in-sine);
+  animation-fill-mode: both;
+}
+
+/* 加载行淡入 */
+.loading-row {
+  animation-name: ntl-fade-in-up;
+  animation-duration: calc(var(--duration-fast, 120ms) * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out);
+  animation-fill-mode: both;
+}
+
+/* 错误框：滑入 + 一次轻晃 */
+@keyframes ntl-error-shake {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(-6px); }
+  45%  { transform: translateX(5px); }
+  70%  { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+.error-box {
+  animation-name: ntl-fade-in-up, ntl-error-shake;
+  animation-duration: calc(200ms * var(--motion-scale, 1)), 280ms;
+  animation-timing-function: var(--ease-out-expo), var(--ease-out);
+  animation-delay: 0ms, calc(120ms * var(--motion-scale, 1));
+  animation-fill-mode: both, both;
+  animation-iteration-count: 1, 1;
+}
+
+/* ================================================================
+ * 5. 输入区：drop-zone hover 反馈 + chip 微浮
+ * ================================================================ */
+
+@keyframes ntl-drop-breathe {
+  0%, 100% { border-color: var(--ui-border); }
+  50%      { border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-border)); }
+}
+.drop-zone.hover { animation-play-state: paused; }
+
+.chip { transition: transform 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out); }
+.chip:hover { transform: translateY(-2px); }
+.chip:active { transform: translateY(0) scale(0.96); }
+
+/* ================================================================
+ * 6. 全局 reduced-motion 兜底（vendor tokens 已归零 --motion-scale，
+ *    这里只关掉无限循环动画，避免残余闪烁）
+ * ================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark, .hero .glow, .page--pe .drop-zone { animation-play-state: paused !important; }
+}

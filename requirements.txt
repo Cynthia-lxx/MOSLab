@@ -1,0 +1,23 @@
+# MOSLab backend dependencies (Python 3.12, venv at .venv/)
+# Web framework
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9   # implicit dep of fastapi UploadFile; AST scan cannot see it
+
+# Embedded GUI client (optional at runtime; main.py --gui falls back to server mode)
+pywebview>=5.0
+
+# Windows PE parsing (standby NT experiment core)
+pefile>=2023.2.7
+
+# Disassembly (standby NT experiment core; BSD licensed)
+capstone>=5.0
+
+# Assembler (standby NT experiment core; assemble-only, never executed)
+keystone-engine>=0.9.2
+
+# NT API / system access (standby NT experiment core)
+pywin32>=306
+
+# Tests
+pytest>=8.0

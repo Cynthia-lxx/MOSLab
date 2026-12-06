@@ -1,0 +1,24 @@
+[project]
+name = "moslab"
+version = "0.1.0"
+description = "Local lab toolkit served over loopback — browser and/or embedded GUI client (pywebview/WebView2)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    # python-multipart 是 fastapi UploadFile 的运行时依赖（AST 扫不出，缺失则模块导入即抛 RuntimeError、进程静默退出）
+    "python-multipart>=0.0.9",
+    "pefile>=2023.2.7",
+    "capstone>=5.0",
+    "keystone-engine>=0.9.2",
+    "pywin32>=306",
+    "pywebview>=5.0",
+]
+
+[project.scripts]
+moslab = "main:main"
+
+[tool.fspack]
+icon = "moslab/resources/app.ico"
+# 排除目录的配置键名是 exclude（不是 exclude-dirs；写错会静默无效）
+exclude = ["legacy", "scripts", "tests", "data", ".venv", "dist", "build", "Refs"]

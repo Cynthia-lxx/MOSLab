@@ -24,6 +24,9 @@ node_modules/
 # Local reference materials (not part of the repo)
 Refs/
 
+# Runtime data
+data/
+
 # CodeBuddy AI workspace data
 .codebuddy/
 CODEBUDDY.md
