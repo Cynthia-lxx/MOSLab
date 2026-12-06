@@ -28,7 +28,7 @@ from typing import Any
 
 from moslab.core import winapi_library
 from moslab.core.apppaths import fspack_dist_root
-from moslab.core.errors import moslabError
+from moslab.core.errors import MoslabError
 
 # ---------------------------------------------------------------- structures
 
@@ -233,15 +233,15 @@ def _resolve_ref(v: Any, refs: list[dict]) -> Any:
     try:
         idx = int(parts[0]) - 1
     except ValueError:
-        raise moslabError("bad_ref", f"invalid reference {v!r} (use $<step index>)")
+        raise MoslabError("bad_ref", f"invalid reference {v!r} (use $<step index>)")
     if idx < 0 or idx >= len(refs):
-        raise moslabError("bad_ref", f"reference {v!r} points to step {idx + 1}, which has not run yet")
+        raise MoslabError("bad_ref", f"reference {v!r} points to step {idx + 1}, which has not run yet")
     node: Any = refs[idx]
     for key in parts[1:]:
         if isinstance(node, dict) and key in node:
             node = node[key]
         else:
-            raise moslabError("bad_ref", f"reference {v!r}: no such key {key!r}")
+            raise MoslabError("bad_ref", f"reference {v!r}: no such key {key!r}")
     # 终点解包：__raw__ 包装 → 原始值；ctypes 简单类型 → .value
     if isinstance(node, dict) and "__raw__" in node:
         node = node["__raw__"]
@@ -272,17 +272,17 @@ def _convert(p: Param, v: Any, refs: list[dict]) -> Any:
     if _is_missing(v):
         if p.optional:
             return None  # 可选参数 → NULL / 0
-        raise moslabError("missing_param", f"parameter {p.name!r} is required")
+        raise MoslabError("missing_param", f"parameter {p.name!r} is required")
     if p.type == "int":
         try:
             return int(v, 0) if isinstance(v, str) else int(v)
         except (TypeError, ValueError):
-            raise moslabError("bad_param", f"parameter {p.name!r} expects an integer, got {v!r}")
+            raise MoslabError("bad_param", f"parameter {p.name!r} expects an integer, got {v!r}")
     if p.type == "hex":
         try:
             n = int(v, 0) if isinstance(v, str) else int(v)
         except (TypeError, ValueError):
-            raise moslabError("bad_param", f"parameter {p.name!r} expects hex/decimal, got {v!r}")
+            raise MoslabError("bad_param", f"parameter {p.name!r} expects hex/decimal, got {v!r}")
         if n < 0:
             n &= (1 << 64) - 1
         return ctypes.c_ulonglong(n)
@@ -290,7 +290,7 @@ def _convert(p: Param, v: Any, refs: list[dict]) -> Any:
         return str(v)
     if p.type == "bool":
         return bool(v)
-    raise moslabError("bad_param", f"unsupported param type {p.type!r}")
+    raise MoslabError("bad_param", f"unsupported param type {p.type!r}")
 
 
 def _struct_to_dict(st: ctypes.Structure) -> dict:
@@ -373,15 +373,15 @@ def _run_dynamic_call(api: str, args: dict[str, Any], refs: list[dict],
         dll_path = path            # 任意 PE 文件的导出也可调用（worker 按路径加载）
         trust = winapi_library.classify(api)
     else:
-        raise moslabError("not_callable", f"{api!r} was not found in the PE export library")
+        raise MoslabError("not_callable", f"{api!r} was not found in the PE export library")
     if trust == "blocked" or winapi_library.is_blocked(api):
-        raise moslabError("blocked_api",
+        raise MoslabError("blocked_api",
                          f"{api!r} matches the destructive/unsafe API deny-list and cannot be executed")
     supplied = dict(args or {})
     keys = sorted((k for k in supplied if re.fullmatch(r"arg[1-4]", str(k))),
                   key=lambda k: int(str(k)[3:]))
     if len(keys) > 4:
-        raise moslabError("too_many_args", "dynamic calls accept at most arg1..arg4")
+        raise MoslabError("too_many_args", "dynamic calls accept at most arg1..arg4")
     sent = {k: supplied[k] for k in keys}
     values = [_resolve_ref(supplied[k], refs) for k in keys]
     payload = {"path": dll_path, "name": hit["name"] if hit else api, "args": values}
@@ -407,18 +407,18 @@ def _run_dynamic_call(api: str, args: dict[str, Any], refs: list[dict],
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired:
-        raise moslabError("worker_timeout", f"{api!r} did not return within 2s (worker killed)")
+        raise MoslabError("worker_timeout", f"{api!r} did not return within 2s (worker killed)")
     except OSError as exc:
-        raise moslabError("worker_failed", f"cannot start call worker: {exc}")
+        raise MoslabError("worker_failed", f"cannot start call worker: {exc}")
     if proc.returncode != 0 or not proc.stdout.strip():
-        raise moslabError("worker_failed",
+        raise MoslabError("worker_failed",
                          f"call worker exited with {proc.returncode}: {proc.stderr.strip()[:200]}")
     try:
         result = json.loads(proc.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError) as exc:
-        raise moslabError("worker_failed", f"invalid worker response: {exc}")
+        raise MoslabError("worker_failed", f"invalid worker response: {exc}")
     if not result.get("ok"):
-        raise moslabError("call_failed", str(result.get("error") or "worker reported failure"))
+        raise MoslabError("call_failed", str(result.get("error") or "worker reported failure"))
     ret = int(result["ret"])
     if ret >= (1 << 63):          # 转成有符号 64 位，避免 JS JSON 数字精度丢失
         ret -= 1 << 64
@@ -510,18 +510,18 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
 def run_queue(calls: list[dict]) -> dict:
     """按顺序执行调用队列；单步失败记录 error 并继续。"""
     if not isinstance(calls, list) or not calls:
-        raise moslabError("empty_queue", "queue must be a non-empty list of {api, args}")
+        raise MoslabError("empty_queue", "queue must be a non-empty list of {api, args}")
     if len(calls) > 64:
-        raise moslabError("queue_too_long", "queue is limited to 64 steps")
+        raise MoslabError("queue_too_long", "queue is limited to 64 steps")
     results: list[dict] = []
     refs: list[dict] = []
     for i, call in enumerate(calls):
         if not isinstance(call, dict) or "api" not in call:
-            raise moslabError("bad_queue", f"step {i + 1} must be an object with an 'api' field")
+            raise MoslabError("bad_queue", f"step {i + 1} must be an object with an 'api' field")
         try:
             results.append(run_call(call["api"], call.get("args") or {}, refs,
                                     call.get("module"), call.get("path")))
-        except moslabError as exc:
+        except MoslabError as exc:
             results.append({"api": call.get("api"), "error": exc.message, "code": exc.code})
             refs.append({})  # 保持步号对齐
     session = {
@@ -570,16 +570,16 @@ def _eval_expr(code: str, names: dict, what: str) -> Any:
     try:
         tree = ast.parse(code, mode="eval")
     except SyntaxError as exc:
-        raise moslabError("bad_expr", f"{what}语法错误: {exc}") from exc
+        raise MoslabError("bad_expr", f"{what}语法错误: {exc}") from exc
     for node in ast.walk(tree):
         if not isinstance(node, _EXPR_ALLOWED):
-            raise moslabError("bad_expr", f"{what}包含不允许的语法 {type(node).__name__}")
+            raise MoslabError("bad_expr", f"{what}包含不允许的语法 {type(node).__name__}")
     try:
         return eval(compile(tree, "<expr>", "eval"), {"__builtins__": {}}, dict(names))
-    except moslabError:
+    except MoslabError:
         raise
     except Exception as exc:
-        raise moslabError("bad_expr", f"{what}求值失败: {exc}") from exc
+        raise MoslabError("bad_expr", f"{what}求值失败: {exc}") from exc
 
 
 def _bind_expr_refs(expr: str, refs: list[dict]) -> tuple[str, dict]:
@@ -602,7 +602,7 @@ def _bind_expr_refs(expr: str, refs: list[dict]) -> tuple[str, dict]:
 def _spend(budget: list[int]) -> None:
     budget[0] -= 1
     if budget[0] < 0:
-        raise moslabError(
+        raise MoslabError(
             "budget_exceeded",
             f"程序执行步数超过 {_MAX_PROGRAM_STEPS} 上限（循环失控？）",
         )
@@ -615,7 +615,7 @@ def _exec_call_node(node: dict, refs: list[dict], trace: list, where: str) -> No
         step = run_call(api, node.get("args") or {}, refs, node.get("module"), node.get("path"))
         step["where"] = where
         trace.append(step)
-    except moslabError as exc:
+    except MoslabError as exc:
         refs.append({"ret": {"__raw__": 0}, "out": {}})
         trace.append({"api": api, "error": exc.message, "code": exc.code, "where": where})
     # refs 对齐到该 call 块的静态槽位（循环多轮时覆盖旧结果）
@@ -634,7 +634,7 @@ def _run_nodes(nodes: Any, refs: list[dict], trace: list, budget: list[int], whe
     for i, node in enumerate(nodes):
         _spend(budget)
         if not isinstance(node, dict):
-            raise moslabError("bad_program", "program 块必须是对象")
+            raise MoslabError("bad_program", "program 块必须是对象")
         kind = node.get("kind", "call")
         here = f"{where}/{i + 1}"
         if kind == "call":
@@ -670,7 +670,7 @@ def _run_repeat(node: dict, refs: list[dict], trace: list, budget: list[int], wh
 def _run_if(node: dict, refs: list[dict], trace: list, budget: list[int], where: str) -> None:
     cond = str(node.get("cond", "")).strip()
     if not cond:
-        raise moslabError("bad_expr", "if 块缺少条件表达式")
+        raise MoslabError("bad_expr", "if 块缺少条件表达式")
     code, names = _bind_expr_refs(cond, refs)
     truth = bool(_eval_expr(code, names, "if 条件"))
     branch = node.get("then") if truth else node.get("else")
@@ -684,9 +684,9 @@ def run_program(program: list[dict]) -> dict:
     总执行步数受 _MAX_PROGRAM_STEPS 预算约束，防止死循环拖垮服务器。
     """
     if not isinstance(program, list) or not program:
-        raise moslabError("empty_queue", "program must be a non-empty list of blocks")
+        raise MoslabError("empty_queue", "program must be a non-empty list of blocks")
     if len(program) > 256:
-        raise moslabError("queue_too_long", "program is limited to 256 top-level blocks")
+        raise MoslabError("queue_too_long", "program is limited to 256 top-level blocks")
 
     counter = [0]
 
@@ -713,7 +713,7 @@ def run_program(program: list[dict]) -> dict:
         trace.append({"api": "break", "error": "break 出现在循环外", "code": "bad_program"})
     except _ContinueSignal:
         trace.append({"api": "continue", "error": "continue 出现在循环外", "code": "bad_program"})
-    except moslabError as exc:
+    except MoslabError as exc:
         trace.append({"api": "program", "error": exc.message, "code": exc.code})
 
     session = {
@@ -737,11 +737,11 @@ def assemble(text: str) -> dict:
     只做组装与展示，绝不执行——在服务器进程里执行外来机器码等同于自杀。
     """
     if not text or not text.strip():
-        raise moslabError("empty_asm", "assembly text is empty")
+        raise MoslabError("empty_asm", "assembly text is empty")
     try:
         import keystone as _ks
     except ImportError:
-        raise moslabError(
+        raise MoslabError(
             "asm_unavailable",
             "keystone-engine is not installed; run: pip install keystone-engine",
         )
@@ -751,7 +751,7 @@ def assemble(text: str) -> dict:
     try:
         enc, _count = ks.asm(text)
     except _ks.KsError as exc:
-        raise moslabError("asm_error", f"keystone failed: {exc}")
+        raise MoslabError("asm_error", f"keystone failed: {exc}")
     data = bytes(enc)
     lines = [
         {"rva": off, "size": size, "bytes": raw.hex(" "), "mnemonic": mn, "op": ops}

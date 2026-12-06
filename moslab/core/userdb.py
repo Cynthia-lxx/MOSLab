@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from moslab.core.errors import moslabError
+from moslab.core.errors import MoslabError
 
 # 打包（PyInstaller EXE / fspack dist）：数据库放 exe 旁边（portable）；开发模式放项目根
 from moslab.core.apppaths import base_dir as _base_dir
@@ -101,7 +101,7 @@ def get_program(pid: int) -> dict:
     with _LOCK:
         row = _conn().execute("SELECT * FROM programs WHERE id=?", (pid,)).fetchone()
     if row is None:
-        raise moslabError("not_found", f"program {pid} does not exist")
+        raise MoslabError("not_found", f"program {pid} does not exist")
     return _program_row(row)
 
 
@@ -111,7 +111,7 @@ def delete_program(pid: int) -> None:
         cur = c.execute("DELETE FROM programs WHERE id=?", (pid,))
         c.commit()
         if cur.rowcount == 0:
-            raise moslabError("not_found", f"program {pid} does not exist")
+            raise MoslabError("not_found", f"program {pid} does not exist")
 
 
 def _program_row(row: sqlite3.Row) -> dict:
@@ -227,7 +227,7 @@ def get_archive(aid: int) -> dict:
         row = _conn().execute(
             "SELECT * FROM resource_archives WHERE id=?", (aid,)).fetchone()
     if row is None:
-        raise moslabError("not_found", f"archive {aid} does not exist")
+        raise MoslabError("not_found", f"archive {aid} does not exist")
     return {
         "id": row["id"],
         "file_name": row["file_name"],
@@ -245,4 +245,4 @@ def delete_archive(aid: int) -> None:
         cur = c.execute("DELETE FROM resource_archives WHERE id=?", (aid,))
         c.commit()
         if cur.rowcount == 0:
-            raise moslabError("not_found", f"archive {aid} does not exist")
+            raise MoslabError("not_found", f"archive {aid} does not exist")

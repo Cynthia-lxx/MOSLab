@@ -2074,7 +2074,7 @@ html, body {
 }
 #nav .nav-item.open > .nav-sub a::after { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
 
-/* ==== Appearance page ==== */
+/* ==== 占位页 + Appearance 页 ==== */
 .placeholder-panel {
   display: flex;
   align-items: center;
@@ -2128,3 +2128,90 @@ html, body {
 }
 .lang-seg button:hover { color: var(--ui-text, #eee); }
 .lang-seg button.active { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); color: var(--ui-text, #eee); }
+
+/* ==== Syscalls page ==== */
+.tabbar { display: flex; gap: 4px; margin: 14px 0 0; border-bottom: 1px solid var(--ui-border, #222); }
+.tabbar button {
+  padding: 9px 18px; border: none; background: none; cursor: pointer;
+  color: var(--ui-text-muted, #888); font-size: 13px; font-weight: 600;
+  border-bottom: 2px solid transparent; transition: color 120ms ease-out, border-color 120ms ease-out;
+}
+.tabbar button:hover { color: var(--ui-text, #eee); }
+.tabbar button.active { color: var(--ui-accent); border-bottom-color: var(--ui-accent); }
+
+.sc-cols { display: flex; gap: 14px; margin-top: 14px; align-items: stretch; }
+.sc-list { width: 300px; flex: 0 0 auto; overflow-y: auto; max-height: 66vh; display: flex; flex-direction: column; gap: 12px; }
+.sc-cat-h { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--ui-text-muted, #888); padding: 0 4px 4px; }
+.sc-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 10px; border-radius: 6px; border: none; background: none;
+  color: var(--ui-text, #ddd); text-align: left; cursor: pointer;
+  transition: background 100ms ease-out;
+}
+.sc-item:hover { background: color-mix(in srgb, var(--ui-accent) 9%, transparent); }
+.sc-item.active { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
+.sc-item .nm { font-family: var(--moslab-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lyr {
+  flex: 0 0 auto; font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px; letter-spacing: 0.04em;
+  font-family: var(--moslab-font-mono);
+}
+.l-nt { color: #7fd4ff; background: color-mix(in srgb, #7fd4ff 14%, transparent); }
+.l-zw { color: #b9a6ff; background: color-mix(in srgb, #b9a6ff 14%, transparent); }
+.l-w32 { color: #ffd57f; background: color-mix(in srgb, #ffd57f 14%, transparent); }
+.l-ot { color: var(--ui-text-muted, #888); background: color-mix(in srgb, #888 14%, transparent); }
+.risk { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+.r-ro { color: #8ce99a; background: color-mix(in srgb, #8ce99a 14%, transparent); }
+.r-eff { color: #ffc078; background: color-mix(in srgb, #ffc078 16%, transparent); }
+.sc-note { font-size: 11px; color: var(--ui-text-muted, #888); padding: 0 4px; line-height: 1.6; }
+.sc-detail { flex: 1; min-width: 0; }
+.sc-empty { color: var(--ui-text-muted, #888); padding: 40px 0; text-align: center; }
+.sc-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sc-head h3 { margin: 0; font-size: 16px; }
+.sc-desc { color: var(--ui-text-muted, #ddd); font-size: 13px; line-height: 1.65; margin: 10px 0; }
+.kv { display: flex; gap: 10px; font-size: 12px; margin: 3px 0; }
+.kv dd { color: var(--ui-text-muted, #888); flex: 0 0 130px; margin: 0; }
+.kv dt { margin: 0; word-break: break-all; }
+.sc-args { display: flex; gap: 12px; margin: 12px 0; flex-wrap: wrap; }
+.sc-arg { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ui-text-muted, #888); }
+.sc-arg input {
+  width: 110px; padding: 6px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #eee);
+  border: 1px solid var(--ui-border, #333); border-radius: 4px; font-family: var(--moslab-font-mono); font-size: 12px;
+}
+.sc-arg input:focus { border-color: var(--ui-accent); outline: none; }
+.sc-actions { display: flex; align-items: center; gap: 14px; margin: 14px 0 0; }
+.sc-elapsed { font-size: 12px; color: var(--ui-text-muted, #888); font-family: var(--moslab-font-mono); }
+.sc-result {
+  margin-top: 12px; padding: 12px; background: var(--ui-surface-sunken, #101010);
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; min-height: 60px; max-height: 46vh; overflow: auto;
+}
+.sc-result pre { margin: 0; font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+
+.sc-x-head { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.sc-x-head .dbg-input { width: 260px; }
+.sc-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  padding: 4px 10px; border-radius: 12px; border: 1px solid var(--ui-border, #333); background: none;
+  color: var(--ui-text-muted, #888); font-size: 11.5px; font-family: var(--moslab-font-mono); cursor: pointer;
+  transition: border-color 120ms ease-out, color 120ms ease-out;
+}
+.chip i { font-style: normal; opacity: 0.6; margin-left: 3px; }
+.chip:hover { color: var(--ui-text, #eee); }
+.chip.active { border-color: var(--ui-accent); color: var(--ui-accent); }
+.sc-x-meta { margin: 10px 2px; font-size: 12px; color: var(--ui-text-muted, #888); }
+.sc-x-table, .sc-result-wrap { overflow: auto; max-height: 62vh; }
+.sc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sc-table th {
+  text-align: left; padding: 6px 10px; color: var(--ui-text-muted, #888); font-weight: 600;
+  border-bottom: 1px solid var(--ui-border, #2a2a2a); position: sticky; top: 0;
+  background: var(--ui-surface, #141414);
+}
+.sc-table td { padding: 5px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 55%, transparent); }
+.sc-table td.num { color: var(--ui-text-muted, #888); }
+.sc-table td.fwd { color: #c9a26d; }
+.sc-table td.note { color: var(--ui-text-muted, #888); font-family: inherit; }
+.sc-table tbody tr:hover { background: color-mix(in srgb, var(--ui-accent) 6%, transparent); }
+.sc-lyr { margin-top: 14px; }
+.lyr-flow { padding: 12px 14px; background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; font-size: 12.5px; line-height: 1.7; }
+.lyr-flow .hl { color: var(--ui-accent); font-weight: 700; }
+.sc-map { margin-top: 14px; }
+

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pefile
 
-from moslab.core.errors import moslabError, NotFoundError
+from moslab.core.errors import MoslabError, NotFoundError
 from moslab.core.pe.parser import (
     RESOURCE_TYPE_NAMES,
     _entry_label,
@@ -270,14 +270,14 @@ def replace_resources(path: str, replacements: list[dict],
     _ensure_dirs(pe, "resources")
     root = getattr(pe, "DIRECTORY_ENTRY_RESOURCE", None)
     if root is None:
-        raise moslabError("no_resources", "file has no .rsrc section")
+        raise MoslabError("no_resources", "file has no .rsrc section")
     section = None
     for s in pe.sections:
         if s.Name.rstrip(b"\x00") == b".rsrc":
             section = s
             break
     if section is None:
-        raise moslabError("no_resources", "no .rsrc section found")
+        raise MoslabError("no_resources", "no .rsrc section found")
 
     items = _walk(pe)
     keymap = {(it["type"], it["name"], it["lang"]): it for it in items}
@@ -285,7 +285,7 @@ def replace_resources(path: str, replacements: list[dict],
     for rep in replacements or []:
         key = (rep["type"], str(rep["name"]), int(rep["lang"]))
         if key not in keymap:
-            raise moslabError("unknown_resource",
+            raise MoslabError("unknown_resource",
                              f"resource ({key[0]}, {key[1]}, lang={key[2]}) not found")
         it = keymap[key]
         it["data"] = bytes(rep["data"])
@@ -322,7 +322,7 @@ def replace_resources(path: str, replacements: list[dict],
         later_va = [s.VirtualAddress for s in pe.sections
                     if s.VirtualAddress > section.VirtualAddress]
         if later_va and section.VirtualAddress + new_virtual > min(later_va):
-            raise moslabError(
+            raise MoslabError(
                 "rsrc_not_last",
                 "growing .rsrc would overlap the next section's virtual range")
         blob_padded = rsrc + b"\x00" * (new_raw - len(rsrc))

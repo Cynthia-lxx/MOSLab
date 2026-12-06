@@ -23,13 +23,14 @@ import { applyDom, getLang, setLang, t } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
 import * as settings from "./pages/settings.js";
 import * as appearance from "./pages/appearance.js";
+import * as syscalls from "./pages/syscalls.js";
 import { makePage } from "./pages/placeholder.js";
 
 register("settings", settings);
 register("appearance", appearance);
+register("syscalls", syscalls);
 
 // Basics 基础：占位页（功能实现后替换为真实页面模块）
-register("syscalls", makePage("sys.title"));
 register("shell", makePage("sh.title"));
 register("win32api", makePage("w32.title"));
 register("addressspace", makePage("as.title"));

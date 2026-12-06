@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from moslab.core.errors import moslabError
+from moslab.core.errors import MoslabError
 
 # 硬拦截：写/删除/重命名、注册表写、进程线程控制、内存写、模块加载、系统关机等。
 _BLOCKED = re.compile(
@@ -217,7 +217,7 @@ def module_exports(name: str, offset: int = 0, limit: int = 0) -> dict:
     with _LOCK:
         m = _STATE["modules"].get((name or "").lower())
         if m is None:
-            raise moslabError("unknown_module", f"module {name!r} not found in PE library")
+            raise MoslabError("unknown_module", f"module {name!r} not found in PE library")
         exps = m["exports"]
         off = max(0, int(offset))
         chunk = exps[off:off + int(limit)] if int(limit) > 0 else exps[off:]
