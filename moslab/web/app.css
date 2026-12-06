@@ -2248,3 +2248,53 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sh-wrap { margin-top: 12px; max-width: 1100px; }
 .sh-term { height: calc(100vh - 240px); min-height: 320px; padding: 8px 10px; background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; overflow: hidden; }
 .sh-restart-row { margin-top: 10px; }
+
+/* ==== Shell multi-session tabs (Windows Terminal style) ==== */
+.sh-tabbar {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 12px; border-bottom: 1px solid var(--ui-border, #2a2a2a); padding-bottom: 0;
+}
+.sh-tabs { display: flex; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; }
+.sh-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px 7px; border-radius: 6px 6px 0 0;
+  border: 1px solid transparent; border-bottom: none;
+  background: color-mix(in srgb, var(--ui-surface) 55%, transparent);
+  cursor: pointer; max-width: 200px; position: relative; top: 1px;
+  transition: background calc(120ms * var(--motion-scale, 1)) ease-out;
+}
+.sh-tab:hover { background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+.sh-tab.active {
+  background: var(--ui-surface-sunken, #101010);
+  border-color: var(--ui-border, #2a2a2a);
+}
+.sh-tab.active::after {
+  content: ''; position: absolute; left: 10px; right: 10px; bottom: 0;
+  height: 2px; background: var(--ui-accent);
+}
+.sh-tab-name {
+  font-size: 12px; color: var(--ui-text-muted, #888);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sh-tab.active .sh-tab-name { color: var(--ui-text, #eee); }
+.sh-tab-close {
+  border: none; background: none; color: var(--ui-text-muted, #888);
+  font-size: 13px; line-height: 1; padding: 0 2px; cursor: pointer;
+  border-radius: 3px; font-family: inherit;
+}
+.sh-tab-close:hover { color: #ff8787; background: color-mix(in srgb, #ff8787 14%, transparent); }
+.sh-shellpick {
+  padding: 5px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
+  border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; font-family: inherit;
+}
+.sh-shellpick:focus { border-color: var(--ui-accent); outline: none; }
+.sh-add {
+  width: 26px; height: 26px; border: 1px solid var(--ui-border, #333); border-radius: 5px;
+  background: none; color: var(--ui-text-muted, #888); font-size: 15px; line-height: 1;
+  cursor: pointer; font-family: inherit;
+  transition: color calc(120ms * var(--motion-scale, 1)) ease-out, border-color calc(120ms * var(--motion-scale, 1)) ease-out;
+}
+.sh-add:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
+.sh-panes { margin-top: 10px; max-width: 1100px; }
+.sh-pane { display: block; }
+.sh-pane .sh-term { height: calc(100vh - 300px); min-height: 320px; padding: 8px 10px; background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; overflow: hidden; }

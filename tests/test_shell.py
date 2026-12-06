@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from moslab.core.shell import ShellSession
+from moslab.core.shell import ShellSession, detect_shells, shell_command
 
 
 @pytest.fixture(scope="module")
@@ -31,6 +31,19 @@ def _wait_for(chunks, needle, timeout=15.0):
     return acc
 
 
+def test_detect_shells():
+    shells = detect_shells()
+    ids = {s["id"] for s in shells}
+    assert "powershell" in ids
+    assert "cmd" in ids
+    for s in shells:
+        assert shell_command(s["id"])  # 每个探测结果都能取到命令行
+
+
+def test_shell_command_unknown():
+    assert shell_command("not_a_shell") is None
+
+
 def test_shell_prompt_and_echo(session_factory):
     chunks, cb = _collect()
     s = ShellSession("powershell.exe -NoLogo", cols=100, rows=30, on_output=cb)
@@ -42,6 +55,17 @@ def test_shell_prompt_and_echo(session_factory):
     s.write("echo MOSLAB_TEST_ECHO\r\n")
     resp = _wait_for(chunks, "MOSLAB_TEST_ECHO")
     assert "MOSLAB_TEST_ECHO" in resp
+
+
+def test_shell_cmd_echo(session_factory):
+    chunks, cb = _collect()
+    cmd_line = shell_command("cmd")
+    s = ShellSession(cmd_line, cols=80, rows=24, on_output=cb)
+    session_factory.append(s)
+    _wait_for(chunks, ">")
+    s.write("echo CMD_ECHO_OK\r\n")
+    resp = _wait_for(chunks, "CMD_ECHO_OK")
+    assert "CMD_ECHO_OK" in resp
 
 
 def test_shell_resize(session_factory):

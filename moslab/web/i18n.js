@@ -21,10 +21,14 @@ const DICTS = {
 
     "sys.title": "系统调用",
 
-    "sh.sub": "基于 ConPTY 的 PowerShell 会话；输出经 xterm.js 渲染。",
+    "sh.sub": "基于 ConPTY 的多会话终端；输出经 xterm.js 渲染。",
     "sh.restart": "重启会话",
     "sh.exited": "会话已结束",
+    "sh.exitedShort": "已结束",
     "sh.disconnected": "连接已断开",
+    "sh.new": "新建会话（当前选择的 shell）",
+    "sh.close": "关闭标签",
+    "sh.pick": "新会话使用的 shell",
     "sh.title": "Shell",
     "w32.title": "Win32 API",
     "as.title": "地址空间",
@@ -83,10 +87,14 @@ const DICTS = {
 
     "sys.title": "Syscalls",
 
-    "sh.sub": "PowerShell session on ConPTY, rendered by xterm.js.",
+    "sh.sub": "Multi-session terminal on ConPTY, rendered by xterm.js.",
     "sh.restart": "Restart session",
     "sh.exited": "Session ended",
+    "sh.exitedShort": "ended",
     "sh.disconnected": "Connection closed",
+    "sh.new": "New session (selected shell)",
+    "sh.close": "Close tab",
+    "sh.pick": "Shell for new sessions",
 
     /* ---- syscalls 页（中文原文作 key，此处只维护 en 映射）---- */
     "在服务器进程内调用 Nt* Native API 与 Win32 API；导出普查实时解析本机 ntdll.dll。": "Invoke Nt* Native API and Win32 API inside the server process; the export census parses the local ntdll.dll live.",

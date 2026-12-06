@@ -1,9 +1,10 @@
-/* Shell — 内嵌终端：xterm.js 前端 + ConPTY 会话（/ws/shell，一连接一会话）。
+/* Shell — 多会话终端（Windows Terminal 式标签条）。
  *
- * 终端配色取当前主题 token（跟主题切换走，切换语言/主题时由 i18n 重挂本页刷新）。
- * fit：容器尺寸变化时同步 xterm 与 PTY。
+ * 每个标签 = 独立 ConPTY 会话（独立 WebSocket）；隐藏标签的 xterm 实例保留缓冲。
+ * 「+」按当前下拉选择的 shell 新建；标签可单独关闭；会话退出后标签进入结束态。
  */
 
+import { apiGet } from "../api.js";
 import { t } from "../i18n.js";
 
 const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -24,38 +25,114 @@ function themeColors() {
 }
 
 export async function mount(el) {
+  const { items: shells } = await apiGet("/api/shell/shells");
+  let defaultShell = shells.find((s) => s.id === "powershell") ?? shells[0];
+
   el.innerHTML = `
     <div class="page-head">
       <h1>${t("sh.title")}</h1>
       <p>${t("sh.sub")}</p>
     </div>
-    <div class="sh-wrap" id="sh-wrap">
-      <div class="sh-term" id="sh-term"></div>
-      <div class="sh-restart-row">
-        <button id="sh-restart" class="ntl-action-btn" hidden>${t("sh.restart")}</button>
-      </div>
-    </div>`;
-  const termEl = el.querySelector("#sh-term");
-  const restartBtn = el.querySelector("#sh-restart");
-  const wrap = el.querySelector("#sh-wrap");
+    <div class="sh-tabbar">
+      <div class="sh-tabs" id="sh-tabs"></div>
+      <select id="sh-shellpick" class="sh-shellpick" title="${t("sh.pick")}"></select>
+      <button id="sh-new" class="sh-add" title="${t("sh.new")}">＋</button>
+    </div>
+    <div class="sh-panes" id="sh-panes"></div>`;
 
-  let ws = null;
-  let term = null;
-  let fit = null;
-  let closed = false;
+  const tabsEl = el.querySelector("#sh-tabs");
+  const panesEl = el.querySelector("#sh-panes");
+  const pick = el.querySelector("#sh-shellpick");
+  const newBtn = el.querySelector("#sh-new");
 
-  function showRestart(msg) {
-    if (closed) return;
-    closed = true;
-    if (term) term.writeln(`\r\n\x1b[90m${msg}\x1b[0m`);
-    restartBtn.hidden = false;
+  const sessions = [];   // {id, shellId, name, ws, term, fit, pane, tabEl, ended}
+  let activeIdx = -1;
+
+  // shell 选择下拉
+  for (const s of shells) {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = s.name;
+    pick.appendChild(opt);
+  }
+  if (defaultShell) pick.value = defaultShell.id;
+
+  function renderTabs() {
+    tabsEl.replaceChildren();
+    sessions.forEach((s, i) => {
+      const tab = document.createElement("div");
+      tab.className = "sh-tab" + (i === activeIdx ? " active" : "");
+      const name = document.createElement("span");
+      name.className = "sh-tab-name";
+      name.textContent = s.ended ? `${s.name} · ${t("sh.exitedShort")}` : s.name;
+      name.title = s.name;
+      name.addEventListener("click", () => activate(i));
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "sh-tab-close";
+      close.textContent = "×";
+      close.title = t("sh.close");
+      close.addEventListener("click", (e) => { e.stopPropagation(); closeSession(i); });
+      tab.append(name, close);
+      tabsEl.appendChild(tab);
+    });
   }
 
-  function start() {
-    closed = false;
-    restartBtn.hidden = true;
+  function activate(i) {
+    if (i < 0 || i >= sessions.length) return;
+    activeIdx = i;
+    sessions.forEach((s, k) => {
+      s.pane.style.display = k === i ? "" : "none";
+    });
+    renderTabs();
+    const s = sessions[i];
+    requestAnimationFrame(() => {
+      try {
+        s.fit.fit();
+        s.term.focus();
+        if (s.ws.readyState === WebSocket.OPEN) {
+          s.ws.send(JSON.stringify({ type: "resize", cols: s.term.cols, rows: s.term.rows }));
+        }
+      } catch { /* 布局未就绪 */ }
+    });
+  }
 
-    term = new Terminal({
+  function closeSession(i) {
+    const s = sessions[i];
+    if (!s) return;
+    try { s.ws.close(); } catch { /* 已断开 */ }
+    try { s.term.dispose(); } catch { /* 已释放 */ }
+    s.pane.remove();
+    sessions.splice(i, 1);
+    if (sessions.length === 0) {
+      activeIdx = -1;
+    } else {
+      activate(Math.min(i, sessions.length - 1));
+      return;
+    }
+    renderTabs();
+  }
+
+  function openSession(shellId) {
+    const meta = shells.find((s) => s.id === shellId) ?? defaultShell;
+    if (!meta) return;
+
+    const pane = document.createElement("div");
+    pane.className = "sh-pane";
+    const termEl = document.createElement("div");
+    termEl.className = "sh-term";
+    pane.appendChild(termEl);
+    panesEl.appendChild(pane);
+
+    const session = { shellId: meta.id, name: meta.name, pane, ws: null, term: null, fit: null, ended: false };
+
+    const showEnd = (msg) => {
+      session.ended = true;
+      renderTabs();
+      if (session.term) session.term.writeln(`\r\n\x1b[90m${msg}\x1b[0m`);
+    };
+
+    const term = new Terminal({
       fontFamily: 'Cascadia Code, "Cascadia Mono", Consolas, monospace',
       fontSize: 13,
       cursorBlink: true,
@@ -63,44 +140,46 @@ export async function mount(el) {
       scrollback: 4000,
       theme: themeColors(),
     });
-    fit = new FitAddon.FitAddon();
+    const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(termEl);
-    fit.fit();
+    term.onData((d) => {
+      if (session.ws && session.ws.readyState === WebSocket.OPEN) {
+        session.ws.send(JSON.stringify({ type: "input", data: d }));
+      }
+    });
 
-    ws = new WebSocket(`${wsProto}//${location.host}/ws/shell`);
+    const ws = new WebSocket(`${wsProto}//${location.host}/ws/shell?shell=${encodeURIComponent(meta.id)}`);
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === "output") term.write(m.data);
-      else if (m.type === "exit") showRestart(`${t("sh.exited")} (code ${m.code ?? "?"})`);
+      else if (m.type === "exit") showEnd(`${t("sh.exited")} (code ${m.code ?? "?"})`);
     };
-    ws.onclose = () => showRestart(t("sh.disconnected"));
-    ws.onerror = () => { /* onclose 会跟进 */ };
-
-    term.onData((d) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "input", data: d }));
-    });
+    ws.onclose = () => showEnd(t("sh.disconnected"));
+    ws.onerror = () => { /* onclose 跟进 */ };
 
     const syncSize = () => {
-      if (!fit || closed) return;
+      if (session.ended || session !== sessions[activeIdx]) return;
       try {
         fit.fit();
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
         }
-      } catch { /* 容器尚未布局 */ }
+      } catch { /* 布局未就绪 */ }
     };
     window.addEventListener("resize", syncSize);
     const ro = new ResizeObserver(syncSize);
-    ro.observe(wrap);
-    syncSize();
+    ro.observe(pane);
+
+    Object.assign(session, { ws, term, fit });
+    sessions.push(session);
+    activate(sessions.length - 1);
   }
 
-  restartBtn.addEventListener("click", () => {
-    termEl.replaceChildren();
-    start();
-  });
+  newBtn.addEventListener("click", () => openSession(pick.value));
+  pick.addEventListener("change", () => { defaultShell = shells.find((s) => s.id === pick.value); });
 
-  start();
+  // 首次进入自动开一个默认 shell 会话
+  if (defaultShell) openSession(defaultShell.id);
 }

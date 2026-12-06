@@ -6,15 +6,42 @@ ctypes 手搓 ConPTY——在本机出现「子进程输出绕过 PTY 写进父�
 遂改用 pywinpty（VS Code/Jupyter 的同款后端），行为完整。
 
 会话生命周期：spawn → 后台读线程回调 on_output → write/resize → close。
+多会话：每个 ShellSession 独立，前端标签条逐一持有。
 """
 
 from __future__ import annotations
 
+import os
 import threading
+from pathlib import Path
 
 from winpty import PtyProcess
 
 from moslab.core.errors import MoslabError
+
+
+def detect_shells() -> list[dict]:
+    """探测本机可用的 shell（PowerShell / cmd / pwsh 7+）。"""
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    candidates = [
+        ("powershell", "PowerShell", rf"{root}\System32\WindowsPowerShell\v1.0\powershell.exe", ["-NoLogo"]),
+        ("cmd", "cmd", rf"{root}\System32\cmd.exe", []),
+        ("pwsh", "PowerShell 7", r"C:\Program Files\PowerShell\7\pwsh.exe", ["-NoLogo"]),
+    ]
+    shells = []
+    for sid, name, path, args in candidates:
+        if Path(path).is_file():
+            shells.append({"id": sid, "name": name, "path": path, "args": args})
+    return shells
+
+
+def shell_command(sid: str) -> str | None:
+    """由 shell id 取启动命令行；未知 id 返回 None。"""
+    for s in detect_shells():
+        if s["id"] == sid:
+            return " ".join([s["path"], *s["args"]])
+    return None
+
 
 DEFAULT_SHELL = "powershell.exe -NoLogo"
 
