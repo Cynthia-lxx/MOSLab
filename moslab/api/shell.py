@@ -15,7 +15,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from moslab.core.shell import DEFAULT_SHELL, ShellSession, detect_shells, shell_command
+from moslab.core.shell import DEFAULT_SHELL_ARGV, ShellSession, detect_shells, shell_argv
 
 router = APIRouter()
 
@@ -30,16 +30,16 @@ def shells() -> dict:
 async def shell_ws(ws: WebSocket) -> None:
     await ws.accept()
     sid = ws.query_params.get("shell") or ""
-    command = shell_command(sid) if sid else DEFAULT_SHELL
-    if not command:
-        command = DEFAULT_SHELL
+    argv = shell_argv(sid) if sid else DEFAULT_SHELL_ARGV
+    if not argv:
+        argv = DEFAULT_SHELL_ARGV
     loop = asyncio.get_running_loop()
 
     def send_output(text: str) -> None:
         asyncio.run_coroutine_threadsafe(
             _safe_send(ws, json.dumps({"type": "output", "data": text}, ensure_ascii=False)), loop)
 
-    session = ShellSession(command, cols=100, rows=30, on_output=send_output)
+    session = ShellSession(argv, cols=100, rows=30, on_output=send_output)
 
     async def watch_exit() -> None:
         while not session.exited:

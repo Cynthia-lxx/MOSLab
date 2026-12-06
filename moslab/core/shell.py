@@ -20,30 +20,59 @@ from winpty import PtyProcess
 from moslab.core.errors import MoslabError
 
 
+_wsl_cache: dict = {"ok": None, "ts": 0.0}
+
+
+def _wsl_usable() -> bool:
+    """wsl.exe 存在且已装发行版（结果缓存 5 分钟，避免每次 /shells 都拉起 wsl.exe）。"""
+    import subprocess
+    import time as _time
+
+    now = _time.monotonic()
+    if _wsl_cache["ts"] and now - _wsl_cache["ts"] < 300:
+        return bool(_wsl_cache["ok"])
+    ok = False
+    wsl_exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "wsl.exe"
+    if wsl_exe.is_file():
+        try:
+            out = subprocess.run([str(wsl_exe), "--list", "--quiet"],
+                                 capture_output=True, timeout=5).stdout
+            text = out.decode("utf-16-le", errors="replace") if out.startswith(b"\xff\xfe") \
+                else out.decode("utf-8", errors="replace")
+            names = [x.strip() for x in text.replace("\x00", "").splitlines() if x.strip()]
+            ok = bool(names) and not any("未安装" in n or "not installed" in n.lower() for n in names)
+        except Exception:
+            ok = False
+    _wsl_cache.update(ok=ok, ts=now)
+    return ok
+
+
 def detect_shells() -> list[dict]:
-    """探测本机可用的 shell（PowerShell / cmd / pwsh 7+）。"""
+    """探测本机可用的 shell（PowerShell / cmd / pwsh 7+ / Git Bash / WSL）。"""
     root = os.environ.get("SystemRoot", r"C:\Windows")
-    candidates = [
-        ("powershell", "PowerShell", rf"{root}\System32\WindowsPowerShell\v1.0\powershell.exe", ["-NoLogo"]),
-        ("cmd", "cmd", rf"{root}\System32\cmd.exe", []),
-        ("pwsh", "PowerShell 7", r"C:\Program Files\PowerShell\7\pwsh.exe", ["-NoLogo"]),
+    shells = [
+        {"id": "powershell", "name": "PowerShell",
+         "path": rf"{root}\System32\WindowsPowerShell\v1.0\powershell.exe", "args": ["-NoLogo"]},
+        {"id": "cmd", "name": "cmd", "path": rf"{root}\System32\cmd.exe", "args": []},
+        {"id": "pwsh", "name": "PowerShell 7", "path": r"C:\Program Files\PowerShell\7\pwsh.exe",
+         "args": ["-NoLogo"]},
+        {"id": "gitbash", "name": "Git Bash", "path": r"C:\Program Files\Git\bin\bash.exe",
+         "args": ["-i", "-l"]},
     ]
-    shells = []
-    for sid, name, path, args in candidates:
-        if Path(path).is_file():
-            shells.append({"id": sid, "name": name, "path": path, "args": args})
-    return shells
+    if _wsl_usable():
+        shells.append({"id": "wsl", "name": "WSL", "path": rf"{root}\System32\wsl.exe", "args": []})
+    return [s for s in shells if Path(s["path"]).is_file()]
 
 
-def shell_command(sid: str) -> str | None:
-    """由 shell id 取启动命令行；未知 id 返回 None。"""
+def shell_argv(sid: str) -> list[str] | None:
+    """由 shell id 取启动参数列表；未知 id 返回 None。"""
     for s in detect_shells():
         if s["id"] == sid:
-            return " ".join([s["path"], *s["args"]])
+            return [s["path"], *s["args"]]
     return None
 
 
-DEFAULT_SHELL = "powershell.exe -NoLogo"
+DEFAULT_SHELL_ARGV = ["powershell.exe", "-NoLogo"]
 
 
 class ShellSession:
@@ -52,9 +81,9 @@ class ShellSession:
     on_output(str) 由后台读线程回调；read() 阻塞，读到 EOF 返回空串后线程退出。
     """
 
-    def __init__(self, command: str = DEFAULT_SHELL, cols: int = 100, rows: int = 30,
+    def __init__(self, argv: list[str] = None, cols: int = 100, rows: int = 30,
                  on_output=None, cwd: str | None = None) -> None:
-        self.command = command
+        self.argv = argv or DEFAULT_SHELL_ARGV
         self.on_output = on_output or (lambda _data: None)
         self._lock = threading.Lock()
         self._closed = False
@@ -62,7 +91,7 @@ class ShellSession:
         self.exitstatus: int | None = None
 
         try:
-            self._pty = PtyProcess.spawn(command, dimensions=(rows, cols), cwd=cwd)
+            self._pty = PtyProcess.spawn(self.argv, dimensions=(rows, cols), cwd=cwd)
         except Exception as exc:
             raise MoslabError("shell_spawn_failed", f"shell 启动失败：{exc}") from exc
         self.pid = self._pty.pid
