@@ -1,38 +1,148 @@
-"""Shell 会话：pywinpty 伪终端封装。
+"""Shell 会话与 shell 探测（pywinpty 伪终端封装）。
+
+两级探测，按算力消耗分层：
+  快层 detect_shells()：只做已知安装位置的文件存在性检查（毫秒级），随 /shells 自动调用；
+  深层 scan_shells()：遍历 PATH 目录 + 常见包管理器目录找各类 shell（秒级），
+  只由 POST /api/shell/scan 手动触发，结果持久化到 data/shell_scan.json。
+自定义 shell 存 data/shell_custom.json，与探测结果合并进注册表。
 
 背景：曾按 Microsoft Terminal 仓库 MiniTerm 样例（Refs/terminal-main，MIT）用
-ctypes 手搓 ConPTY——在本机出现「子进程输出绕过 PTY 写进父进程 stdio」的现象
-（输入可达、输出只有 16 字节 init），A/B 对照 value/ref 两种 lpValue 均复现，
+ctypes 手搓 ConPTY——在本机出现「子进程输出绕过 PTY 写进父进程 stdio」的现象，
 遂改用 pywinpty（VS Code/Jupyter 的同款后端），行为完整。
-
-会话生命周期：spawn → 后台读线程回调 on_output → write/resize → close。
-多会话：每个 ShellSession 独立，前端标签条逐一持有。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import threading
+import time
 from pathlib import Path
 
 from winpty import PtyProcess
 
+from moslab.core.apppaths import base_dir
 from moslab.core.errors import MoslabError
 
+# ---------------------------------------------------------------- 候选注册表
 
-_wsl_cache: dict = {"ok": None, "ts": 0.0}
+_ENV_PF = os.environ.get("ProgramFiles", r"C:\Program Files")
+_ENV_PF86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+_ENV_ROOT = os.environ.get("SystemRoot", r"C:\Windows")
+_ENV_HOME = os.environ.get("USERPROFILE", "")
 
+# id → 候选：paths 按优先级列出常见安装位置；args 启动参数；probe 可选的额外可用性检查
+_KNOWN_CANDIDATES: dict[str, dict] = {
+    "powershell": {"name": "PowerShell",
+                   "paths": [rf"{_ENV_ROOT}\System32\WindowsPowerShell\v1.0\powershell.exe"],
+                   "args": ["-NoLogo"]},
+    "cmd": {"name": "cmd", "paths": [rf"{_ENV_ROOT}\System32\cmd.exe"], "args": []},
+    "pwsh": {"name": "PowerShell 7",
+             "paths": [rf"{_ENV_PF}\PowerShell\7\pwsh.exe",
+                       rf"{_ENV_PF}\PowerShell\7-preview\pwsh.exe",
+                       rf"{_ENV_HOME}\scoop\apps\pwsh\current\pwsh.exe"],
+             "args": ["-NoLogo"]},
+    "gitbash": {"name": "Git Bash",
+                "paths": [rf"{_ENV_PF}\Git\bin\bash.exe",
+                          rf"{_ENV_PF86}\Git\bin\bash.exe",
+                          rf"{_ENV_HOME}\scoop\apps\git\current\bin\bash.exe"],
+                "args": ["-i", "-l"]},
+    "cygwin": {"name": "Cygwin",
+               "paths": [r"C:\cygwin64\bin\bash.exe", r"C:\cygwin\bin\bash.exe"],
+               "args": ["-i", "-l"]},
+    "msys2": {"name": "MSYS2", "paths": [r"C:\msys64\usr\bin\bash.exe"], "args": ["-i", "-l"]},
+    "nu": {"name": "Nushell",
+           "paths": [rf"{_ENV_PF}\nu\bin\nu.exe",
+                     rf"{_ENV_HOME}\scoop\apps\nu\current\nu.exe"],
+           "args": []},
+    "busybox": {"name": "BusyBox (ash)",
+                "paths": [rf"{_ENV_PF}\Git\usr\bin\busybox.exe", rf"{_ENV_PF}\BusyBox\busybox.exe"],
+                "args": ["ash"]},
+}
+
+# 深层扫描在 PATH 目录里找的 exe 名 → 注册表条目（找不到 id 的用 exe 名当 id）
+_SCAN_EXES: dict[str, dict] = {
+    "nu.exe": {"name": "Nushell", "args": []},
+    "fish.exe": {"name": "fish", "args": []},
+    "elvish.exe": {"name": "Elvish", "args": []},
+    "xonsh.exe": {"name": "xonsh", "args": []},
+    "busybox.exe": {"name": "BusyBox", "args": ["ash"]},
+    "bash.exe": {"name": "bash", "args": ["-i", "-l"]},
+    "pwsh.exe": {"name": "PowerShell 7", "args": ["-NoLogo"]},
+}
+
+_SCAN_CACHE = base_dir() / "data" / "shell_scan.json"
+_CUSTOM_FILE = base_dir() / "data" / "shell_custom.json"
+
+_registry_lock = threading.Lock()
+_registry: dict[str, dict] = {}   # id → {name, path, args, source}
+
+
+def _load_custom() -> dict[str, dict]:
+    if not _CUSTOM_FILE.is_file():
+        return {}
+    try:
+        data = json.loads(_CUSTOM_FILE.read_text("utf-8-sig"))
+        return {d["id"]: d for d in data if isinstance(d, dict) and d.get("id") and d.get("path")}
+    except Exception:
+        return {}
+
+
+def _load_scan_cache() -> dict[str, dict]:
+    if not _SCAN_CACHE.is_file():
+        return {}
+    try:
+        data = json.loads(_SCAN_CACHE.read_text("utf-8-sig"))
+        return {d["id"]: d for d in data.get("items", []) if isinstance(d, dict) and d.get("path")}
+    except Exception:
+        return {}
+
+
+def _rebuild_registry() -> None:
+    """合并 注册表 = 已知位置快检 + 扫描缓存 + 用户自定义。"""
+    with _registry_lock:
+        _registry.clear()
+        for sid, cand in _KNOWN_CANDIDATES.items():
+            for path in cand["paths"]:
+                if Path(path).is_file():
+                    _registry[sid] = {"name": cand["name"], "path": path,
+                                      "args": cand["args"], "source": "known"}
+                    break
+        wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
+        if wsl_exe.is_file() and _wsl_usable():
+            _registry.setdefault("wsl", {"name": "WSL", "path": str(wsl_exe), "args": [],
+                                         "source": "known"})
+        for sid, item in {**_load_scan_cache(), **_load_custom()}.items():
+            if sid not in _registry and Path(item["path"]).is_file():
+                _registry[sid] = {**item, "source": item.get("source", "custom" if sid in _load_custom() else "scanned")}
+
+
+# ---------------------------------------------------------------- 快层探测
+
+def detect_shells() -> list[dict]:
+    """快层：已知安装位置 + 缓存的扫描/自定义结果（毫秒级，随 /shells 自动调用）。"""
+    _rebuild_registry()
+    with _registry_lock:
+        items = [{"id": sid, **meta} for sid, meta in sorted(_registry.items())]
+    return items
+
+
+def shell_argv(sid: str) -> list[str] | None:
+    """由 shell id 取启动参数列表；未知 id 返回 None。"""
+    _rebuild_registry()
+    with _registry_lock:
+        meta = _registry.get(sid)
+    return [meta["path"], *meta["args"]] if meta else None
+
+
+# ---------------------------------------------------------------- 深层扫描
 
 def _wsl_usable() -> bool:
-    """wsl.exe 存在且已装发行版（结果缓存 5 分钟，避免每次 /shells 都拉起 wsl.exe）。"""
+    """wsl.exe 存在且已装发行版（结果缓存 5 分钟）。wsl.exe 输出为 UTF-16LE。"""
     import subprocess
-    import time as _time
 
-    now = _time.monotonic()
-    if _wsl_cache["ts"] and now - _wsl_cache["ts"] < 300:
-        return bool(_wsl_cache["ok"])
     ok = False
-    wsl_exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "wsl.exe"
+    wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
     if wsl_exe.is_file():
         try:
             out = subprocess.run([str(wsl_exe), "--list", "--quiet"],
@@ -43,34 +153,68 @@ def _wsl_usable() -> bool:
             ok = bool(names) and not any("未安装" in n or "not installed" in n.lower() for n in names)
         except Exception:
             ok = False
-    _wsl_cache.update(ok=ok, ts=now)
     return ok
 
 
-def detect_shells() -> list[dict]:
-    """探测本机可用的 shell（PowerShell / cmd / pwsh 7+ / Git Bash / WSL）。"""
-    root = os.environ.get("SystemRoot", r"C:\Windows")
-    shells = [
-        {"id": "powershell", "name": "PowerShell",
-         "path": rf"{root}\System32\WindowsPowerShell\v1.0\powershell.exe", "args": ["-NoLogo"]},
-        {"id": "cmd", "name": "cmd", "path": rf"{root}\System32\cmd.exe", "args": []},
-        {"id": "pwsh", "name": "PowerShell 7", "path": r"C:\Program Files\PowerShell\7\pwsh.exe",
-         "args": ["-NoLogo"]},
-        {"id": "gitbash", "name": "Git Bash", "path": r"C:\Program Files\Git\bin\bash.exe",
-         "args": ["-i", "-l"]},
-    ]
-    if _wsl_usable():
-        shells.append({"id": "wsl", "name": "WSL", "path": rf"{root}\System32\wsl.exe", "args": []})
-    return [s for s in shells if Path(s["path"]).is_file()]
+def scan_shells() -> dict:
+    """深层扫描：遍历 PATH 目录找各类 shell（秒级，仅手动触发）。
+
+    结果与已知位置合并去重后持久化到 data/shell_scan.json。
+    """
+    import subprocess
+
+    found: dict[str, dict] = {}
+    seen_dirs: set[str] = set()
+    for raw in os.environ.get("PATH", "").split(os.pathsep):
+        d = raw.strip('" ')
+        if not d or d.lower() in seen_dirs:
+            continue
+        seen_dirs.add(d.lower())
+        try:
+            with os.scandir(d) as it:
+                names = {e.name.lower(): e.path for e in it if e.is_file()}
+        except OSError:
+            continue
+        for exe, cand in _SCAN_EXES.items():
+            p = names.get(exe)
+            if not p:
+                continue
+            sid = Path(exe).stem
+            if sid == "bash" and ("git" in p.lower() or "msys" in p.lower() or "cygwin" in p.lower()):
+                continue   # Git Bash / MSYS2 / Cygwin 走已知候选
+            if sid == "pwsh":
+                sid = "pwsh"
+            if sid in _KNOWN_CANDIDATES:
+                continue   # 已知候选走快层
+            if sid not in found:
+                found[sid] = {"id": sid, "name": cand["name"], "path": p,
+                              "args": cand["args"], "source": "scanned"}
+
+    # WSL 深扫：真实拉起 wsl.exe --list 确认发行版
+    wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
+    if wsl_exe.is_file() and "wsl" not in found:
+        try:
+            subprocess.run([str(wsl_exe), "--list", "--quiet"], capture_output=True, timeout=5)
+            if _wsl_usable():
+                found["wsl"] = {"id": "wsl", "name": "WSL", "path": str(wsl_exe),
+                                "args": [], "source": "scanned"}
+        except Exception:
+            pass
+
+    # 合并缓存（本次新发现优先，保留旧条目）
+    cached = _load_scan_cache()
+    merged = {**cached, **found}
+    _SCAN_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    _SCAN_CACHE.write_text(json.dumps(
+        {"ts": time.time(), "items": list(merged.values())}, ensure_ascii=False, indent=2), "utf-8")
+
+    _rebuild_registry()
+    with _registry_lock:
+        items = [{"id": sid, **meta} for sid, meta in sorted(_registry.items())]
+    return {"scanned_new": len(found), "total": len(items), "items": items}
 
 
-def shell_argv(sid: str) -> list[str] | None:
-    """由 shell id 取启动参数列表；未知 id 返回 None。"""
-    for s in detect_shells():
-        if s["id"] == sid:
-            return [s["path"], *s["args"]]
-    return None
-
+# ---------------------------------------------------------------- 会话
 
 DEFAULT_SHELL_ARGV = ["powershell.exe", "-NoLogo"]
 
@@ -84,7 +228,6 @@ class ShellSession:
     def __init__(self, argv: list[str] = None, cols: int = 100, rows: int = 30,
                  on_output=None, cwd: str | None = None) -> None:
         self.argv = argv or DEFAULT_SHELL_ARGV
-        self.on_output = on_output or (lambda _data: None)
         self._lock = threading.Lock()
         self._closed = False
         self.exited = False

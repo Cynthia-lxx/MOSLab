@@ -4,7 +4,14 @@
   客户端 → 服务端：JSON——{"type":"input","data":"..."} / {"type":"resize","cols":N,"rows":N}
   服务端 → 客户端：JSON——{"type":"output","data":"..."} / {"type":"exit","code":N}
 
-会话的 shell 由连接查询参数 ?shell=<id> 指定（id 来自 /api/shell/shells 探测结果，
+REST：
+  GET  /api/shell/shells       快层探测（已知位置 + 缓存，毫秒级）
+  POST /api/shell/scan         深层扫描（PATH 全扫，秒级，仅手动触发，结果持久化）
+  POST /api/shell/custom       添加自定义 shell（{name,path,args}，存 data/shell_custom.json）
+  GET  /api/shell/custom       列出自定义 shell
+  DELETE /api/shell/custom?id= 删除自定义 shell
+
+会话的 shell 由连接查询参数 ?shell=<id> 指定（id 来自上述探测/扫描/自定义，
 未知 id 回退 PowerShell）。
 """
 
@@ -12,10 +19,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
-from moslab.core.shell import DEFAULT_SHELL_ARGV, ShellSession, detect_shells, shell_argv
+from moslab.core.shell import DEFAULT_SHELL_ARGV, ShellSession, detect_shells, scan_shells, shell_argv
 
 router = APIRouter()
 
@@ -24,6 +32,53 @@ router = APIRouter()
 def shells() -> dict:
     items = detect_shells()
     return {"items": items, "total": len(items)}
+
+
+@router.post("/api/shell/scan")
+def scan() -> dict:
+    return scan_shells()
+
+
+@router.get("/api/shell/custom")
+def list_custom() -> dict:
+    from moslab.core.shell import _load_custom
+
+    items = list(_load_custom().values())
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/api/shell/custom")
+def add_custom(body: dict) -> dict:
+    from moslab.core.shell import _load_custom, _CUSTOM_FILE
+
+    name = (body.get("name") or "").strip()
+    path = (body.get("path") or "").strip()
+    args = body.get("args") or []
+    if not name or not path:
+        from moslab.core.errors import MoslabError
+        raise MoslabError("bad_param", "name 与 path 不能为空")
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        from moslab.core.errors import MoslabError
+        raise MoslabError("bad_param", "args 必须是字符串数组")
+    import os
+    sid = Path(path).stem + f"-{abs(hash(path)) % 10000:04d}"
+    data = _load_custom()
+    data[sid] = {"id": sid, "name": name, "path": os.path.expandvars(path), "args": args,
+                 "source": "custom"}
+    _CUSTOM_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _CUSTOM_FILE.write_text(json.dumps(list(data.values()), ensure_ascii=False, indent=2), "utf-8")
+    return {"items": list(data.values()), "total": len(data)}
+
+
+@router.delete("/api/shell/custom")
+def delete_custom(id: str = Query(...)) -> dict:
+    from moslab.core.shell import _load_custom, _CUSTOM_FILE
+
+    data = _load_custom()
+    removed = data.pop(id, None)
+    _CUSTOM_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _CUSTOM_FILE.write_text(json.dumps(list(data.values()), ensure_ascii=False, indent=2), "utf-8")
+    return {"removed": bool(removed), "total": len(data)}
 
 
 @router.websocket("/ws/shell")

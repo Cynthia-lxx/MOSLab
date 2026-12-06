@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from moslab.core.shell import ShellSession, detect_shells, shell_argv
+from moslab.core.shell import ShellSession, detect_shells, scan_shells, shell_argv
 
 
 @pytest.fixture(scope="module")
@@ -44,6 +44,22 @@ def test_detect_shells():
 
 def test_shell_argv_unknown():
     assert shell_argv("not_a_shell") is None
+
+
+def test_scan_shells_persists_cache():
+    r = scan_shells()
+    assert r["total"] >= 2                       # powershell + cmd 必在
+    assert all("path" in it for it in r["items"])
+    from moslab.core.apppaths import base_dir
+    from pathlib import Path
+    cache = Path(base_dir()) / "data" / "shell_scan.json"
+    assert cache.is_file()                       # 扫描缓存持久化
+
+
+def test_detect_shells_after_scan_consistent():
+    a = detect_shells()
+    b = detect_shells()
+    assert {s["id"] for s in a} == {s["id"] for s in b}   # 注册表稳定
 
 
 def test_shell_prompt_and_echo(session_factory):

@@ -29,6 +29,10 @@ const DICTS = {
     "sh.new": "新建会话（当前选择的 shell）",
     "sh.close": "关闭标签",
     "sh.pick": "新会话使用的 shell",
+    "sh.scan": "扫描系统 shell",
+    "sh.scanTip": "遍历 PATH 与常见目录探测更多 shell（秒级，仅手动触发）",
+    "sh.scanning": "扫描中…",
+    "sh.scanFail": "扫描失败",
     "sh.title": "Shell",
     "w32.title": "Win32 API",
     "as.title": "地址空间",
@@ -95,6 +99,10 @@ const DICTS = {
     "sh.new": "New session (selected shell)",
     "sh.close": "Close tab",
     "sh.pick": "Shell for new sessions",
+    "sh.scan": "Scan shells",
+    "sh.scanTip": "Scan PATH and common directories for more shells (takes seconds, manual trigger only)",
+    "sh.scanning": "Scanning…",
+    "sh.scanFail": "Scan failed",
 
     /* ---- syscalls 页（中文原文作 key，此处只维护 en 映射）---- */
     "在服务器进程内调用 Nt* Native API 与 Win32 API；导出普查实时解析本机 ntdll.dll。": "Invoke Nt* Native API and Win32 API inside the server process; the export census parses the local ntdll.dll live.",

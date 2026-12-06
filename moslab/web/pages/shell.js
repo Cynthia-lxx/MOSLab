@@ -4,7 +4,7 @@
  * 「+」按当前下拉选择的 shell 新建；标签可单独关闭；会话退出后标签进入结束态。
  */
 
-import { apiGet } from "../api.js";
+import { apiGet, apiPost } from "../api.js";
 import { t } from "../i18n.js";
 
 const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -25,7 +25,7 @@ function themeColors() {
 }
 
 export async function mount(el) {
-  const { items: shells } = await apiGet("/api/shell/shells");
+  let { items: shells } = await apiGet("/api/shell/shells");
   let defaultShell = shells.find((s) => s.id === "powershell") ?? shells[0];
 
   el.innerHTML = `
@@ -37,6 +37,7 @@ export async function mount(el) {
       <div class="sh-tabs" id="sh-tabs"></div>
       <select id="sh-shellpick" class="sh-shellpick" title="${t("sh.pick")}"></select>
       <button id="sh-new" class="sh-add" title="${t("sh.new")}">＋</button>
+      <button id="sh-scan" class="sh-scan" title="${t("sh.scanTip")}">${t("sh.scan")}</button>
     </div>
     <div class="sh-panes" id="sh-panes"></div>`;
 
@@ -44,18 +45,44 @@ export async function mount(el) {
   const panesEl = el.querySelector("#sh-panes");
   const pick = el.querySelector("#sh-shellpick");
   const newBtn = el.querySelector("#sh-new");
+  const scanBtn = el.querySelector("#sh-scan");
 
-  const sessions = [];   // {id, shellId, name, ws, term, fit, pane, tabEl, ended}
+  const sessions = [];   // {shellId, name, ws, term, fit, pane, ended}
   let activeIdx = -1;
 
   // shell 选择下拉
-  for (const s of shells) {
-    const opt = document.createElement("option");
-    opt.value = s.id;
-    opt.textContent = s.name;
-    pick.appendChild(opt);
+  function renderPicker() {
+    const prev = pick.value;
+    pick.replaceChildren();
+    for (const s of shells) {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = s.name;
+      pick.appendChild(opt);
+    }
+    pick.value = shells.some((s) => s.id === prev) ? prev : (shells[0]?.id ?? "");
+    defaultShell = shells.find((s) => s.id === pick.value) ?? shells[0];
   }
-  if (defaultShell) pick.value = defaultShell.id;
+  renderPicker();
+
+  // 深层扫描：秒级 PATH 全扫，仅手动触发；完成后刷新选择器
+  scanBtn.addEventListener("click", async () => {
+    if (scanBtn.disabled) return;
+    scanBtn.disabled = true;
+    scanBtn.textContent = t("sh.scanning");
+    try {
+      const r = await apiPost("/api/shell/scan");
+      const fresh = await apiGet("/api/shell/shells");
+      shells = fresh.items;
+      renderPicker();
+      scanBtn.textContent = `${t("sh.scan")} (+${r.scanned_new})`;
+    } catch {
+      scanBtn.textContent = t("sh.scanFail");
+    } finally {
+      scanBtn.disabled = false;
+      setTimeout(() => { scanBtn.textContent = t("sh.scan"); }, 3000);
+    }
+  });
 
   function renderTabs() {
     tabsEl.replaceChildren();
@@ -137,7 +164,7 @@ export async function mount(el) {
       fontSize: 13,
       cursorBlink: true,
       allowProposedApi: true,
-      scrollback: 4000,
+      scrollback: 2000,   // 缓冲越大隐藏→可见重渲染越贵，2000 行是流畅与容量的平衡
       theme: themeColors(),
     });
     const fit = new FitAddon.FitAddon();
@@ -159,14 +186,23 @@ export async function mount(el) {
     ws.onclose = () => showEnd(t("sh.disconnected"));
     ws.onerror = () => { /* onclose 跟进 */ };
 
+    // 尺寸同步：rAF 合并（一帧最多一次 fit），且仅对「当前可见的活动会话」生效——
+    // 隐藏标签的 ResizeObserver 触发与 fit 都是纯浪费，也是切换标签卡顿的主因
+    let rafPending = false;
     const syncSize = () => {
-      if (session.ended || session !== sessions[activeIdx]) return;
-      try {
-        fit.fit();
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-        }
-      } catch { /* 布局未就绪 */ }
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        if (session.ended || session !== sessions[activeIdx]) return;
+        if (session.pane.style.display === "none") return;
+        try {
+          fit.fit();
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+          }
+        } catch { /* 布局未就绪 */ }
+      });
     };
     window.addEventListener("resize", syncSize);
     const ro = new ResizeObserver(syncSize);
