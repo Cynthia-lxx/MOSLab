@@ -19,9 +19,8 @@ function esc(s) {
 }
 
 const HINT =
-  "运行参数：服务器端口、程序终端开关（开=python.exe 带控制台，关=pythonw.exe 无终端静默运行）、" +
-  "服务器模式下自动开浏览器，以及终端输出的实时彩色镜像。" +
-  "内嵌客户端内保存即热应用；浏览器模式下需重启 MOSLab。设置持久化于 data/settings.json。";
+  "服务器端口、程序终端开关、服务器模式下自动打开浏览器、终端输出实时镜像。" +
+  "内嵌客户端内保存后立即生效；浏览器模式下重启 MOSLab 后生效。设置保存在 data/settings.json。";
 
 /* ANSI SGR → CSS 类（uvicorn 调色板：levelprefix / 状态码着色） */
 const ANSI_COLOR = {

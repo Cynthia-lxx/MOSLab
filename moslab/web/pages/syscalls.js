@@ -13,31 +13,34 @@ function esc(s) {
   }[c]));
 }
 
-const CATEGORY_ZH = { process: "进程", memory: "内存", file: "文件", system: "系统", misc: "杂项" };
-const CAT_ICON = { nt: "Nt*", zw: "Zw*", win32k: "NtUser/Gdi", rtl: "Rtl*", ldr: "Ldr*", other: "其他" };
+const CATEGORY_LABELS = () => ({
+  process: t("进程"), memory: t("内存"), file: t("文件"),
+  system: t("系统"), misc: t("杂项"),
+});
+const CAT_ICON = { nt: "Nt*", zw: "Zw*", win32k: "NtUser/Gdi", rtl: "Rtl*", ldr: "Ldr*", other: null };
 
-/* UNIX（Tanenbaum 教学清单）→ Win32 → Native API 对照 */
+/* UNIX → Win32 → Native API 对照 */
 const MAPPING = [
-  ["fork()", "—（无对应）", "NtCreateUserProcess", "Windows 无进程复制语义；创建即指定 exe 新建"],
-  ["waitpid()", "WaitForSingleObject / GetExitCodeProcess", "NtWaitForSingleObject", "按句柄等待，不支持进程组"],
-  ["execve()", "（并入 CreateProcess）", "NtCreateUserProcess", "Windows 创建即装载新映像，fork+exec 两步并一步"],
-  ["exit(status)", "ExitProcess", "NtTerminateProcess", "—"],
-  ["open(file, how, ...)", "CreateFile", "NtCreateFile", "返回 HANDLE 而非 fd；Create 也用于打开"],
-  ["close(fd)", "CloseHandle", "NtClose", "—"],
-  ["read(fd, buffer, nbytes)", "ReadFile", "NtReadFile", "—"],
-  ["write(fd, buffer, nbytes)", "WriteFile", "NtWriteFile", "—"],
-  ["lseek(fd, offset, whence)", "SetFilePointer", "NtQueryInformationFile / NtSetInformationFile", "Windows 文件指针是对象属性"],
-  ["stat(name, &buf)", "GetFileAttributesEx", "NtQueryInformationFile", "无「可执行位」，可执行靠扩展名"],
-  ["mkdir(name, mode)", "CreateDirectory", "NtCreateFile（目录）", "无 mode 权限位，权限走 ACL"],
-  ["rmdir(name)", "RemoveDirectory", "（同上）", "—"],
-  ["link(name1, name2)", "CreateHardLink（NTFS）", "NtSetInformationFile(FileLinkInformation)", "硬链接非 Windows 传统概念"],
-  ["unlink(name)", "DeleteFile", "NtDeleteFile", "—"],
-  ["mount(special, name, flag)", "—（盘符/卷管理另置）", "NtFsControlFile 等内核机制", "Windows 用盘符 A:、C:…，无统一挂载树"],
-  ["umount(special)", "—", "—", "—"],
-  ["chdir(dirname)", "SetCurrentDirectory", "NtSetInformationFile(FileDirectoryInformation)", "—"],
-  ["chmod(name, mode)", "SetFileAttributes", "NtSetInformationFile", "只有只读/归档等属性位；ACL 是另一套体系"],
-  ["kill(pid, signal)", "TerminateProcess", "NtTerminateProcess", "Windows 无信号机制（控制台事件除外）"],
-  ["time(&seconds)", "GetSystemTime", "NtQuerySystemTime", "—"],
+  ["fork()", "—", "NtCreateUserProcess"],
+  ["waitpid()", "WaitForSingleObject / GetExitCodeProcess", "NtWaitForSingleObject"],
+  ["execve()", "CreateProcess", "NtCreateUserProcess"],
+  ["exit(status)", "ExitProcess", "NtTerminateProcess"],
+  ["open(file, how, ...)", "CreateFile", "NtCreateFile"],
+  ["close(fd)", "CloseHandle", "NtClose"],
+  ["read(fd, buffer, nbytes)", "ReadFile", "NtReadFile"],
+  ["write(fd, buffer, nbytes)", "WriteFile", "NtWriteFile"],
+  ["lseek(fd, offset, whence)", "SetFilePointer", "NtQueryInformationFile / NtSetInformationFile"],
+  ["stat(name, &buf)", "GetFileAttributesEx", "NtQueryInformationFile"],
+  ["mkdir(name, mode)", "CreateDirectory", "NtCreateFile"],
+  ["rmdir(name)", "RemoveDirectory", "NtDeleteFile"],
+  ["link(name1, name2)", "CreateHardLink", "NtSetInformationFile(FileLinkInformation)"],
+  ["unlink(name)", "DeleteFile", "NtDeleteFile"],
+  ["mount(special, name, flag)", "—", "NtFsControlFile"],
+  ["umount(special)", "—", "—"],
+  ["chdir(dirname)", "SetCurrentDirectory", "NtSetInformationFile(FileDirectoryInformation)"],
+  ["chmod(name, mode)", "SetFileAttributes", "NtSetInformationFile"],
+  ["kill(pid, signal)", "TerminateProcess", "NtTerminateProcess"],
+  ["time(&seconds)", "GetSystemTime", "NtQuerySystemTime"],
 ];
 
 let activeTab = "invoke";
@@ -50,6 +53,7 @@ let searchTimer = null;
 
 async function renderInvoke(root) {
   if (!catalog) catalog = await apiGet("/api/syscalls/catalog");
+  const labels = CATEGORY_LABELS();
   const groups = new Map();
   for (const item of catalog.items) {
     if (!groups.has(item.category)) groups.set(item.category, []);
@@ -58,17 +62,16 @@ async function renderInvoke(root) {
 
   root.innerHTML = `
     <div class="sc-cols">
-      <div class="sc-list" id="sc-list">
+      <div class="sc-list" id="sc-list" title="${esc(t("以下调用在服务器进程内执行"))}">
         ${[...groups.entries()].map(([cat, items]) => `
           <div class="sc-cat">
-            <div class="sc-cat-h">${esc(CATEGORY_ZH[cat] || cat)}</div>
+            <div class="sc-cat-h">${esc(labels[cat] || cat)}</div>
             ${items.map((c) => `
               <button type="button" class="sc-item ${selected?.name === c.name ? "active" : ""}" data-name="${esc(c.name)}">
                 <span class="lyr ${c.layer === "nt" ? "l-nt" : "l-w32"}">${c.layer === "nt" ? "NT" : "W32"}</span>
                 <span class="nm">${esc(c.name)}</span>
               </button>`).join("")}
           </div>`).join("")}
-        <div class="sc-note">${t("只读白名单：调用在本服务器进程内执行；名单外的 Nt* 一律拒绝。")}</div>
       </div>
       <div class="sc-detail" id="sc-detail"></div>
     </div>`;
@@ -96,10 +99,10 @@ function renderDetail(el) {
       <span class="lyr ${c.layer === "nt" ? "l-nt" : "l-w32"}">${c.layer === "nt" ? "Native API (ntdll)" : "Win32 API (kernel32)"}</span>
       <span class="risk ${c.risk === "effect" ? "r-eff" : "r-ro"}">${c.risk === "effect" ? t("有副作用") : t("只读")}</span>
     </div>
-    <p class="sc-desc">${esc(c.desc)}</p>
+    <p class="sc-desc">${esc(t(c.desc))}</p>
     ${c.info_class && c.info_class !== "-" ? `<div class="kv"><dd>${t("信息类")}</dd><dt class="mono">${esc(c.info_class)}</dt></div>` : ""}
-    <div class="kv"><dd>Win32 / Native 对应</dd><dt class="mono">${esc(c.equiv)}</dt></div>
-    <div class="kv"><dd>UNIX 对应</dd><dt class="mono">${esc(c.unix)}</dt></div>
+    <div class="kv"><dd>${t("对应")}</dd><dt class="mono">${esc(c.equiv)}</dt></div>
+    <div class="kv"><dd>UNIX</dd><dt class="mono">${esc(c.unix)}</dt></div>
     ${c.args.length ? `
       <div class="sc-args">
         ${c.args.map((a) => `
@@ -170,7 +173,7 @@ async function renderExports(root) {
           ${data.items.map((it) => `
             <tr>
               <td>${esc(it.name || "—")}</td>
-              <td><span class="lyr ${it.category === "nt" ? "l-nt" : it.category === "zw" ? "l-zw" : "l-ot"}">${esc(CAT_ICON[it.category] || it.category)}</span></td>
+              <td><span class="lyr ${it.category === "nt" ? "l-nt" : it.category === "zw" ? "l-zw" : "l-ot"}">${esc(CAT_ICON[it.category] || t("其他"))}</span></td>
               <td class="num">${it.ordinal}</td>
               <td class="num">${it.rva}</td>
               <td class="fwd">${it.forwarder ? esc(it.forwarder) : ""}</td>
@@ -191,14 +194,13 @@ async function renderExports(root) {
 function renderMapping(root) {
   root.innerHTML = `
     <div class="sc-lyr">
-      <div class="lyr-flow mono">App → CRT → <b>Win32 API</b>（kernel32…，文档化）→ <b>Native API</b>（ntdll!Nt*，未文档化）→ <span class="hl">syscall</span> → ntoskrnl.exe（SSDT）</div>
-      <p class="sc-desc">${t("Win32 API 不是系统调用本身：多数函数是 ntdll!Nt* 薄包装，少数纯属用户态逻辑。UNIX 的「系统调用」≈ Windows 的 Native API；Win32 API 相当于 libc 层。")}</p>
+      <div class="lyr-flow mono">App → CRT → <b>Win32 API</b> → <b>Native API</b> → <span class="hl">syscall</span> → ntoskrnl.exe</div>
     </div>
     <table class="sc-table mono sc-map">
-      <thead><tr><th>UNIX</th><th>Win32 API</th><th>Native API (ntdll)</th><th>${t("差异要点")}</th></tr></thead>
+      <thead><tr><th>UNIX</th><th>Win32 API</th><th>Native API (ntdll)</th></tr></thead>
       <tbody>
         ${MAPPING.map((r) => `
-          <tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="note">${esc(r[3])}</td></tr>`).join("")}
+          <tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}
       </tbody>
     </table>`;
 }
@@ -207,7 +209,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${t("系统调用")}</h1>
-      <p>${t("Windows 的真实系统调用层：ntdll!Nt* Native API。三层结构见「对照」视图；本页调用均为只读白名单。")}</p>
+      <p>${t("在服务器进程内调用 Nt* Native API 与 Win32 API；导出普查实时解析本机 ntdll.dll。")}</p>
     </div>
     <div class="tabbar" id="sc-tabs">
       <button type="button" data-tab="invoke">${t("调用台")}</button>
