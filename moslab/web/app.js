@@ -68,11 +68,12 @@ function initSidebarControls() {
   document.addEventListener("ui-i18n-change", () => render(content));
 }
 
+// 两级导航：构建一次，入场索引随构建内联写入（见 nav.js 注释）。
+// 必须在 applyDom() 之前构建，否则导航的 [data-i18n-key] 空 span 不会被填充（无字 bug）。
+buildNav(document.getElementById("nav"));
+
 applyDom();
 initSidebarControls();
-
-// 两级导航：构建一次，入场索引随构建内联写入（见 nav.js 注释）
-buildNav(document.getElementById("nav"));
 
 const content = document.getElementById("content");
 start(content);

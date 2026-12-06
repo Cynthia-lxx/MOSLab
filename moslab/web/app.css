@@ -26,6 +26,9 @@
 
 * { box-sizing: border-box; }
 
+/* 表单控件默认不继承 body 字体（落到浏览器系统字体），全局纠正 */
+button, input, select, textarea { font-family: inherit; }
+
 :root {
   /* 等宽字体栈：中文回退到雅黑，避免浏览器默认把 CJK 落到宋体 */
   --moslab-font-mono: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
