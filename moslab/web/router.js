@@ -2,6 +2,7 @@
 
 import { enterPage, exitPage } from "./motion.js";
 import { applyDom } from "./i18n.js";
+import { syncNav } from "./nav.js";
 
 const routes = new Map();
 const DEFAULT_ROUTE = "settings";
@@ -31,6 +32,7 @@ export async function render(content) {
   document.querySelectorAll("#nav a").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === name);
   });
+  syncNav(document.getElementById("nav"), name);
   await exitPage(content);
   content.replaceChildren();
   const el = document.createElement("div");

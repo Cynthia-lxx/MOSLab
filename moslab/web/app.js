@@ -20,17 +20,14 @@ import "./components/ui-codeview/ui-codeview.js";
 import { apiGet } from "./api.js";
 import { current, register, render, start } from "./router.js";
 import { applyDom, getLang, setLang, t } from "./i18n.js";
+import { buildNav, THEMES } from "./nav.js";
 import * as settings from "./pages/settings.js";
+import * as appearance from "./pages/appearance.js";
 
 register("settings", settings);
+register("appearance", appearance);
 
-/* ---- 侧栏底部：主题色点 + 语言切换 ---- */
-const THEMES = [
-  { name: "red", hue: 0 }, { name: "orange", hue: 45 }, { name: "lime", hue: 90 },
-  { name: "green", hue: 125 }, { name: "aquamarine", hue: 160 }, { name: "blue", hue: 200 },
-  { name: "purple", hue: 255 }, { name: "plum", hue: 320 }, { name: "pink", hue: 333 },
-];
-
+/* ---- 侧栏底部：主题色点 + 语言切换（主题定义复用 nav.js 的 THEMES） ---- */
 function initSidebarControls() {
   const dots = document.getElementById("theme-dots");
   const langBtn = document.getElementById("lang-btn");
@@ -73,6 +70,9 @@ function initSidebarControls() {
 
 applyDom();
 initSidebarControls();
+
+// 两级导航：构建一次，入场索引随构建内联写入（见 nav.js 注释）
+buildNav(document.getElementById("nav"));
 
 const content = document.getElementById("content");
 start(content);

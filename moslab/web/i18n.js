@@ -10,8 +10,17 @@
 const DICTS = {
   zh: {
     "nav.settings": "设置",
+    "nav.set.server": "运行参数",
+    "nav.set.appearance": "外观",
 
-    "set.title": "设置",
+    "app.title": "外观",
+    "app.sub": "主题与语言的即时切换，偏好保存在本地浏览器。",
+    "app.theme": "主题",
+    "app.theme.note": "立即生效；下次打开自动恢复上次选择",
+    "app.lang": "语言",
+    "app.lang.note": "立即生效，侧栏与所有页面同步切换",
+
+    "set.title": "运行参数",
     "set.sub": "客户端 / 服务器运行参数。内嵌客户端内保存即热应用；浏览器模式重启 MOSLab 后生效。",
     "set.port": "服务器端口",
     "set.port.listening": "当前监听 {port}",
@@ -45,8 +54,17 @@ const DICTS = {
 
   en: {
     "nav.settings": "Settings",
+    "nav.set.server": "Runtime",
+    "nav.set.appearance": "Appearance",
 
-    "set.title": "Settings",
+    "app.title": "Appearance",
+    "app.sub": "Instant theme and language switching; preferences are stored in this browser.",
+    "app.theme": "Theme",
+    "app.theme.note": "Applies immediately; restored on next launch",
+    "app.lang": "Language",
+    "app.lang.note": "Applies immediately across the sidebar and all pages",
+
+    "set.title": "Runtime",
     "set.sub": "Client / server runtime options. Applied hot inside the desktop client; restart MOSLab in browser mode.",
     "set.port": "Server port",
     "set.port.listening": "listening on {port}",

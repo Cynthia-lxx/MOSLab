@@ -22,11 +22,8 @@
         <span class="brand-mark">MO</span>
         <span class="brand-name">MOSLab</span>
       </div>
-      <nav id="nav">
-        <!-- --ui-index 内联静态化：JS 事后补写会改 animation-delay，
-             导致已结束的 nav-in 动画重置重放（导航条闪现） -->
-        <a href="#/settings" data-route="settings" style="--ui-index:0"><span class="ico">⚙</span><span data-i18n-key="nav.settings">设置</span></a>
-      </nav>
+      <!-- 导航由 nav.js 数据驱动构建（两级结构）；入场索引在构建时内联写入 -->
+      <nav id="nav"></nav>
       <div class="sidebar-foot">
         <div class="side-controls">
           <div class="theme-dots" id="theme-dots" title="Theme"></div>

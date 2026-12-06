@@ -2008,3 +2008,109 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .loadbar > i.indet { animation: none; margin-left: 0; }
 }
+
+/* ==== Two-level sidebar navigation (nav.js) ==== */
+#nav .nav-item { display: flex; flex-direction: column; gap: 2px; }
+
+#nav .nav-group-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: none;
+  background: none;
+  width: 100%;
+  cursor: pointer;
+  color: var(--ui-text-muted, #888);
+  font-weight: 600;
+  font-size: 13.5px;
+  font-family: inherit;
+  text-align: left;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+
+#nav .nav-group-btn .ico { width: 18px; text-align: center; opacity: 0.85; }
+#nav .nav-group-btn .chev {
+  margin-left: auto;
+  width: 14px;
+  text-align: center;
+  opacity: 0.6;
+  font-size: 11px;
+  transition: transform 220ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
+}
+#nav .nav-group-btn .chev::before { content: '\25B8'; }
+#nav .nav-item.open .nav-group-btn .chev { transform: rotate(90deg); }
+
+#nav .nav-group-btn:hover {
+  background: color-mix(in srgb, var(--ui-accent) 9%, transparent);
+  color: var(--ui-text, #eee);
+}
+
+/* 组内任一子项 active 时组头高亮 */
+#nav .nav-group-btn.has-active { color: var(--ui-text, #eee); }
+#nav .nav-group-btn.has-active .ico { color: var(--ui-accent); }
+
+/* 第二级：grid-template-rows 0fr -> 1fr 展开/收起（纯 CSS 动画，无 JS 计时） */
+#nav .nav-sub {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 240ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
+}
+#nav .nav-item.open .nav-sub { grid-template-rows: 1fr; }
+#nav .nav-sub-inner { overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding-left: 14px; }
+
+/* 子项：左侧竖轨 + 缩进 */
+#nav .nav-sub a { position: relative; padding-left: 10px; font-weight: 500; font-size: 13px; }
+#nav .nav-sub a::after {
+  content: '';
+  position: absolute;
+  left: -7px; top: 22%; bottom: 22%;
+  width: 1px;
+  background: var(--ui-border, #222);
+}
+#nav .nav-item.open > .nav-sub a::after { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
+
+/* ==== Appearance page ==== */
+.app-panel { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
+.app-row { display: flex; align-items: baseline; gap: 12px; }
+.app-label { font-weight: 700; font-size: 14px; color: var(--ui-text, #eee); }
+.app-note { font-size: 12px; color: var(--ui-text-muted, #888); }
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.theme-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border, #222);
+  background: var(--ui-surface, #141414);
+  cursor: pointer;
+  transition: border-color 140ms ease-out, transform 140ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.theme-cell:hover { transform: translateY(-2px); }
+.theme-cell .sw { width: 26px; height: 26px; border-radius: 50%; box-shadow: 0 0 8px color-mix(in srgb, var(--ui-accent) 24%, transparent); }
+.theme-cell .nm { font-size: 11.5px; color: var(--ui-text-muted, #888); }
+.theme-cell.active { border-color: var(--ui-accent); }
+.theme-cell.active .nm { color: var(--ui-text, #eee); font-weight: 700; }
+
+.lang-seg { display: inline-flex; border: 1px solid var(--ui-border, #222); border-radius: 8px; overflow: hidden; width: fit-content; }
+.lang-seg button {
+  padding: 8px 22px;
+  border: none;
+  background: none;
+  color: var(--ui-text-muted, #888);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.lang-seg button:hover { color: var(--ui-text, #eee); }
+.lang-seg button.active { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); color: var(--ui-text, #eee); }
