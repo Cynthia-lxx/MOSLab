@@ -6,6 +6,13 @@
 
 import { apiGet, apiPost } from "../api.js";
 import { t } from "../i18n.js";
+import { swapContent } from "../motion.js";
+
+function appear(el) {
+  el.classList.remove("sc-appear");
+  void el.offsetWidth;   // 重置动画
+  el.classList.add("sc-appear");
+}
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({
@@ -90,6 +97,7 @@ async function renderInvoke(root) {
 function renderDetail(el) {
   if (!selected) {
     el.innerHTML = `<div class="sc-empty">${t("从左侧选择一个调用。")}</div>`;
+    appear(el);
     return;
   }
   const c = selected;
@@ -133,17 +141,20 @@ function renderDetail(el) {
         out.innerHTML = `
           <table class="sc-rtable mono">
             <tbody>
-              ${entries.map(([k, v]) => `
-                <tr><td class="k">${esc(k)}</td><td class="v">${esc(String(v))}</td></tr>`).join("")}
+              ${entries.map(([k, v], i) => `
+                <tr style="--i:${Math.min(i, 16)}"><td class="k">${esc(k)}</td><td class="v">${esc(String(v))}</td></tr>`).join("")}
             </tbody>
           </table>`;
       } else {
         out.innerHTML = `<pre class="mono">${esc(JSON.stringify(r.result, null, 2))}</pre>`;
       }
+      appear(out);
     } catch (err) {
       out.innerHTML = `<div class="error-box"><b>${t("调用失败")}</b><div>${esc(err?.message ?? err)}</div></div>`;
     }
   });
+
+  appear(el);   // 选中调用后详情面板快速淡入
 }
 
 async function renderExports(root) {
@@ -191,6 +202,8 @@ async function renderExports(root) {
             </tr>`).join("")}
         </tbody>
       </table>`;
+    appear(tableEl);
+    appear(chipsEl);
   }
 
   root.querySelector("#sc-x-search").addEventListener("input", (e) => {
@@ -231,16 +244,19 @@ export async function mount(el) {
 
   const body = el.querySelector("#sc-body");
   const tabs = el.querySelector("#sc-tabs");
-  const show = async (tab) => {
+  const show = (tab) => {
     activeTab = tab;
     tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    body.replaceChildren();
-    const div = document.createElement("div");
-    div.className = "sc-view";
-    body.appendChild(div);
-    if (tab === "invoke") await renderInvoke(div);
-    else if (tab === "exports") await renderExports(div);
-    else renderMapping(div);
+    // 渲染器放进 makeNew：swapContent 的替换是异步完成的（旧内容退场后），
+    // 必须填充真正会被换入的那个 div
+    swapContent(body, () => {
+      const div = document.createElement("div");
+      div.className = "sc-view";
+      if (tab === "invoke") renderInvoke(div).catch((e) => console.error("render invoke:", e));
+      else if (tab === "exports") renderExports(div).catch((e) => console.error("render exports:", e));
+      else renderMapping(div);
+      return div;
+    }, { outMs: 70, inMs: 160 });
   };
   tabs.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => show(b.dataset.tab)));

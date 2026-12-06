@@ -2222,3 +2222,24 @@ html, body {
 .sc-rtable tr:last-child td { border-bottom: none; }
 .sc-rtable td.k { width: 46%; color: #7fd4ff; word-break: break-all; }
 .sc-rtable td.v { color: #d9d9d9; word-break: break-all; }
+
+/* ==== Animate Everything: quick appears (120-180ms, motion-scale aware) ==== */
+@keyframes sc-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+.sc-appear {
+  animation: sc-in calc(150ms * var(--motion-scale, 1)) var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.sc-rtable tbody tr {
+  animation: sc-in calc(160ms * var(--motion-scale, 1)) var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  animation-delay: calc(var(--i, 0) * 20ms);
+}
+
+/* 主题切换：颜色平滑过渡 */
+body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
+  transition:
+    background-color calc(180ms * var(--motion-scale, 1)) ease-out,
+    color calc(180ms * var(--motion-scale, 1)) ease-out,
+    border-color calc(180ms * var(--motion-scale, 1)) ease-out;
+}
