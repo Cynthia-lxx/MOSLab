@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from moslab.core import winapi, winapi_library, userdb
-from moslab.core.errors import moslabError
+from moslab.core.errors import MoslabError
 
 router = APIRouter()
 
@@ -65,13 +65,13 @@ def run(body: dict) -> dict:
     prog = body.get("program")
     if prog is not None:
         if not isinstance(prog, list):
-            raise moslabError("bad_queue", '"program" must be a list of blocks')
+            raise MoslabError("bad_queue", '"program" must be a list of blocks')
         return winapi.run_program(prog)
     calls = body.get("calls")
     if calls is None and body.get("api"):
         calls = [{"api": body["api"], "args": body.get("args") or {}}]
     if not isinstance(calls, list):
-        raise moslabError("bad_queue", 'body must contain "program" or "calls"')
+        raise MoslabError("bad_queue", 'body must contain "program" or "calls"')
     return winapi.run_queue(calls)
 
 
@@ -86,12 +86,12 @@ def programs_save(body: dict) -> dict:
     """保存/更新编排：{name, program, asm_text?}，按名称 upsert。"""
     name = (body.get("name") or "").strip()
     if not name:
-        raise moslabError("bad_program", '"name" is required')
+        raise MoslabError("bad_program", '"name" is required')
     if len(name) > 80:
-        raise moslabError("bad_program", "name is limited to 80 chars")
+        raise MoslabError("bad_program", "name is limited to 80 chars")
     prog = body.get("program")
     if not isinstance(prog, list):
-        raise moslabError("bad_program", '"program" must be a list of blocks')
+        raise MoslabError("bad_program", '"program" must be a list of blocks')
     return userdb.save_program(name, prog, str(body.get("asm_text") or ""))
 
 
