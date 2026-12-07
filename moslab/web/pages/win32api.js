@@ -4,6 +4,7 @@ import { query } from "../router.js";
 import { swapContent, motionScale, assignIndices } from "../motion.js";
 // 本页依赖的自定义元件：页面模块顶层 import（自带注册副作用，懒加载约定）
 import "../vendor/components/ui-tabs/ui-tabs.js";
+import "../vendor/components/ui-button/ui-button.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
 /** 汇编语法高亮：逐行 token 化为 HTML（注释/标签/伪指令/助记符/寄存器/立即数/引用）。 */
