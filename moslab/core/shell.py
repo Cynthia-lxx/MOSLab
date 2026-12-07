@@ -137,9 +137,21 @@ def shell_argv(sid: str) -> list[str] | None:
 
 # ---------------------------------------------------------------- 深层扫描
 
-def _wsl_usable() -> bool:
-    """wsl.exe 存在且已装发行版（结果缓存 5 分钟）。wsl.exe 输出为 UTF-16LE。"""
+_wsl_cache: tuple[float, bool] | None = None   # (monotonic_ts, usable)
+
+
+def _wsl_usable(force: bool = False) -> bool:
+    """wsl.exe 存在且已装发行版（结果缓存 5 分钟，快层走缓存；深扫传 force=True 现查）。
+
+    wsl.exe 输出为 UTF-16LE。wsl.exe 在未装发行版的机器上可能尝试启动
+    WSL 服务而阻塞数秒——快层绝不能每次都同步拉起它。
+    """
+    global _wsl_cache
     import subprocess
+
+    now = time.monotonic()
+    if not force and _wsl_cache is not None and now - _wsl_cache[0] < 300:
+        return _wsl_cache[1]
 
     ok = False
     wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
@@ -153,6 +165,7 @@ def _wsl_usable() -> bool:
             ok = bool(names) and not any("未安装" in n or "not installed" in n.lower() for n in names)
         except Exception:
             ok = False
+    _wsl_cache = (now, ok)
     return ok
 
 
@@ -194,8 +207,7 @@ def scan_shells() -> dict:
     wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
     if wsl_exe.is_file() and "wsl" not in found:
         try:
-            subprocess.run([str(wsl_exe), "--list", "--quiet"], capture_output=True, timeout=5)
-            if _wsl_usable():
+            if _wsl_usable(force=True):   # 现查一次即可（force 已含真实拉起）
                 found["wsl"] = {"id": "wsl", "name": "WSL", "path": str(wsl_exe),
                                 "args": [], "source": "scanned"}
         except Exception:

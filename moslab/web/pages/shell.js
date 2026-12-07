@@ -14,6 +14,10 @@ const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
 // xterm 缓冲、WebSocket 连接、结束态全部原地续用。
 const store = { sessions: [], activeIdx: -1, initialized: false };
 
+// 性能埋点：window.__shPerf 暴露累计计数（fit/sync/ro/rAF 次数与 mount 耗时），
+// 供无头诊断与人工 console 观察主线程是否被 RO→fit 反馈循环饱和
+window.__shPerf = { fit: 0, sync: 0, ro: 0, raf: 0, mountMs: 0, roErrors: 0 };
+
 function readToken(name, fallback) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
@@ -30,7 +34,9 @@ function themeColors() {
 }
 
 export async function mount(el) {
+  const _mountT0 = performance.now();
   let { items: shells } = await apiGet("/api/shell/shells");
+  window.__shPerf.mountApiMs = Math.round(performance.now() - _mountT0);
   let defaultShell = shells.find((s) => s.id === "powershell") ?? shells[0];
 
   el.innerHTML = `
@@ -198,14 +204,17 @@ export async function mount(el) {
     // 隐藏标签的 ResizeObserver 触发与 fit 都是纯浪费，也是切换标签卡顿的主因
     let rafPending = false;
     const syncSize = () => {
+      window.__shPerf.sync++;
       if (rafPending) return;
       rafPending = true;
       requestAnimationFrame(() => {
         rafPending = false;
+        window.__shPerf.raf++;
         // 活动位读模块级 store：旧挂载遗留的监听器也能拿到当前真实活动会话
         if (session.ended || store.sessions[store.activeIdx] !== session) return;
         if (session.pane.style.display === "none") return;
         try {
+          window.__shPerf.fit++;
           fit.fit();
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
@@ -215,7 +224,10 @@ export async function mount(el) {
     };
     window.addEventListener("resize", syncSize);
     session._onWinResize = syncSize;
-    const ro = new ResizeObserver(syncSize);
+    const ro = new ResizeObserver((entries) => {
+      window.__shPerf.ro++;
+      syncSize();
+    });
     ro.observe(pane);
 
     Object.assign(session, { ws, term, fit });
@@ -238,4 +250,5 @@ export async function mount(el) {
     openSession(defaultShell.id);
   }
   store.initialized = true;
+  window.__shPerf.mountMs = Math.round(performance.now() - _mountT0);
 }

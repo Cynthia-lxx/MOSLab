@@ -25,6 +25,9 @@ export function query() {
 }
 
 let navigating = false;
+let pendingNav = false;   // 导航进行中到达的 hashchange：记一笔，当前渲染完成后补渲染
+// 之前直接 return 丢弃——慢 mount 期间用户的点击被静默吞掉，
+// 表现为「地址栏变了但页面不动」。
 
 export async function render(content) {
   const name = current();
@@ -49,9 +52,14 @@ export async function render(content) {
 
 export function start(content) {
   window.addEventListener("hashchange", () => {
-    if (navigating) return;
+    if (navigating) { pendingNav = true; return; }
     navigating = true;
-    render(content).finally(() => { navigating = false; });
+    (async () => {
+      do {
+        pendingNav = false;
+        await render(content);
+      } while (pendingNav);   // 渲染期间又来了新目标：用最新 hash 补一轮
+    })().finally(() => { navigating = false; });
   });
   return render(content);
 }
