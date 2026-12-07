@@ -109,7 +109,12 @@ def _rebuild_registry() -> None:
                                       "args": cand["args"], "source": "known"}
                     break
         wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
-        if wsl_exe.is_file() and _wsl_usable():
+        # WSL 只看缓存：快层绝不同步拉起 wsl.exe（未装发行版的机器上它可能
+        # 尝试启动 WSL 服务而阻塞数秒）。无缓存时由 detect_shells 触发后台
+        # 现查，结果对下一次调用可见。
+        cached = _wsl_cache
+        if wsl_exe.is_file() and cached is not None \
+                and time.monotonic() - cached[0] < 300 and cached[1]:
             _registry.setdefault("wsl", {"name": "WSL", "path": str(wsl_exe), "args": [],
                                          "source": "known"})
         for sid, item in {**_load_scan_cache(), **_load_custom()}.items():
@@ -122,6 +127,7 @@ def _rebuild_registry() -> None:
 def detect_shells() -> list[dict]:
     """快层：已知安装位置 + 缓存的扫描/自定义结果（毫秒级，随 /shells 自动调用）。"""
     _rebuild_registry()
+    _wsl_bg_refresh_if_stale()   # 非阻塞：后台线程现查 WSL，结果下次调用可见
     with _registry_lock:
         items = [{"id": sid, **meta} for sid, meta in sorted(_registry.items())]
     return items
@@ -138,6 +144,32 @@ def shell_argv(sid: str) -> list[str] | None:
 # ---------------------------------------------------------------- 深层扫描
 
 _wsl_cache: tuple[float, bool] | None = None   # (monotonic_ts, usable)
+_wsl_bg_lock = threading.Lock()
+_wsl_bg_running = False
+
+
+def _wsl_bg_refresh_if_stale() -> None:
+    """缓存缺失/过期时后台线程现查 WSL——快层调用方永不等待 wsl.exe。"""
+    global _wsl_bg_running
+    wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
+    if not wsl_exe.is_file():
+        return
+    if _wsl_cache is not None and time.monotonic() - _wsl_cache[0] < 300:
+        return
+    with _wsl_bg_lock:
+        if _wsl_bg_running:
+            return
+        _wsl_bg_running = True
+
+    def _run() -> None:
+        global _wsl_bg_running
+        try:
+            _wsl_usable(force=True)
+            _rebuild_registry()   # 缓存已更新，wsl 条目对后续调用可见
+        finally:
+            _wsl_bg_running = False
+
+    threading.Thread(target=_run, daemon=True, name="wsl-probe").start()
 
 
 def _wsl_usable(force: bool = False) -> bool:

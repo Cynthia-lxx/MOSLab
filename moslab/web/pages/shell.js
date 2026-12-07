@@ -12,7 +12,10 @@ const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
 // 会话持久化 store：SPA 内切页销毁页面 DOM，但模块状态常驻——
 // sessions/activeIdx 跨导航保留，重挂载时把原 pane 元素整体移回新容器，
 // xterm 缓冲、WebSocket 连接、结束态全部原地续用。
-const store = { sessions: [], activeIdx: -1, initialized: false };
+const store = { sessions: [], activeIdx: -1, initialized: false, shells: [] };
+
+// 默认 shell 兜底：列表未就绪也能开会话（WS ?shell= 未知 id 时服务端回退 powershell）
+const DEFAULT_SHELL = { id: "powershell", name: "PowerShell" };
 
 // 性能埋点：window.__shPerf 暴露累计计数（fit/sync/ro/rAF 次数与 mount 耗时），
 // 供无头诊断与人工 console 观察主线程是否被 RO→fit 反馈循环饱和
@@ -35,9 +38,10 @@ function themeColors() {
 
 export async function mount(el) {
   const _mountT0 = performance.now();
-  let { items: shells } = await apiGet("/api/shell/shells");
-  window.__shPerf.mountApiMs = Math.round(performance.now() - _mountT0);
-  let defaultShell = shells.find((s) => s.id === "powershell") ?? shells[0];
+  // 渐进就绪（提效准则）：骨架立即上屏，shell 列表后台跟进——
+  // mount 不 await 任何网络请求，首访延迟与探测耗时彻底解耦
+  let shells = store.shells;
+  let defaultShell = shells.find((s) => s.id === "powershell") ?? shells[0] ?? null;
 
   el.innerHTML = `
     <div class="page-head">
@@ -72,9 +76,18 @@ export async function mount(el) {
       pick.appendChild(opt);
     }
     pick.value = shells.some((s) => s.id === prev) ? prev : (shells[0]?.id ?? "");
-    defaultShell = shells.find((s) => s.id === pick.value) ?? shells[0];
+    defaultShell = shells.find((s) => s.id === pick.value) ?? shells[0] ?? DEFAULT_SHELL;
   }
   renderPicker();
+
+  // shell 列表后台刷新：到达即填充选择器（mount 期间同步零等待）
+  apiGet("/api/shell/shells").then(({ items }) => {
+    store.shells = items;
+    shells = items;
+    defaultShell = shells.find((s) => s.id === "powershell") ?? shells[0] ?? DEFAULT_SHELL;
+    renderPicker();
+    window.__shPerf.mountApiMs = Math.round(performance.now() - _mountT0);   // 实为列表就绪耗时
+  }).catch(() => {});
 
   // 深层扫描：秒级 PATH 全扫，仅手动触发；完成后刷新选择器
   scanBtn.addEventListener("click", async () => {
@@ -155,8 +168,7 @@ export async function mount(el) {
   }
 
   function openSession(shellId) {
-    const meta = shells.find((s) => s.id === shellId) ?? defaultShell;
-    if (!meta) return;
+    const meta = shells.find((s) => s.id === shellId) ?? defaultShell ?? DEFAULT_SHELL;
 
     const pane = document.createElement("div");
     pane.className = "sh-pane";
@@ -245,9 +257,9 @@ export async function mount(el) {
     sessions.forEach((s) => panesEl.appendChild(s.pane));
     renderTabs();
     activate(Math.min(Math.max(activeIdx, 0), sessions.length - 1));
-  } else if (!store.initialized && defaultShell) {
-    // 本页首次进入：自动开一个默认 shell 会话
-    openSession(defaultShell.id);
+  } else if (!store.initialized) {
+    // 本页首次进入：立即自动开默认会话（不等 shell 列表——ready 即上）
+    openSession(defaultShell?.id ?? DEFAULT_SHELL.id);
   }
   store.initialized = true;
   window.__shPerf.mountMs = Math.round(performance.now() - _mountT0);
