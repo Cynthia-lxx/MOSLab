@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from moslab.core.errors import MoslabError
 from moslab.core.errors import NotFoundError
 
+from . import addrspace as addrspace_api
 from . import app as app_api
 from . import shell as shell_api
 from . import syscalls as syscalls_api
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
     app.include_router(app_api.router, prefix="/api/app", tags=["app"])
     app.include_router(shell_api.router)
     app.include_router(winapi_api.router, prefix="/api/winapi", tags=["winapi"])
+    app.include_router(addrspace_api.router, prefix="/api/addrspace", tags=["addrspace"])
 
     @app.exception_handler(MoslabError)
     async def moslab_error_handler(_: Request, exc: MoslabError) -> JSONResponse:

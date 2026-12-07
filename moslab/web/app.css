@@ -2335,3 +2335,100 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .sh-scan:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
 .sh-scan:disabled { opacity: 0.6; cursor: wait; }
+
+/* ==== Address Space（地址空间只读检查器）====
+ * 布局：页头（目标选择器/刷新在 page-head-actions）+ as-wrap 双栏填充式，
+ * 左=汇总卡+区域表，右=hex 预览。区域表/预览各自内部滚动，视图本体不滚。
+ */
+
+.as-pick {
+  padding: 5px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
+  border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; font-family: inherit;
+  max-width: 260px;
+}
+.as-pick:focus { border-color: var(--ui-accent); outline: none; }
+.ntl-toggle-btn.on { color: var(--ui-accent); border-color: var(--ui-accent); }
+
+.as-wrap {
+  flex: 1; min-height: 0;
+  display: flex; gap: 14px;
+}
+.as-loading { padding: 40px 0; display: flex; justify-content: center; }
+
+.as-left {
+  flex: 1; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.as-right { flex: 0 0 380px; min-height: 0; display: flex; }
+.as-hex {
+  flex: 1; min-height: 0; overflow-y: auto;
+  background: var(--ui-surface, #161616);
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.as-target { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.as-target h3 { margin: 0; font-size: 14px; }
+.as-chip {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+  padding: 2px 8px; border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-accent) 18%, transparent); color: var(--ui-accent);
+}
+.as-chip.self { background: color-mix(in srgb, #66cc99 18%, transparent); color: #66cc99; }
+
+.as-summary { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.as-cards, .as-stats { display: flex; gap: 8px; flex-wrap: wrap; }
+.as-card, .as-stat {
+  display: flex; align-items: baseline; gap: 8px;
+  background: var(--ui-surface, #1c1c1c);
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px;
+  padding: 6px 10px;
+}
+.as-card .v { font-weight: 700; font-size: 13px; }
+.as-stat { padding: 3px 8px; }
+.as-stat .k, .as-card .k { color: var(--ui-text-muted, #888); font-size: 11px; }
+.as-stat .v { font-size: 12px; }
+
+.as-regions {
+  flex: 1; min-height: 0; overflow-y: auto;
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
+}
+.as-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.as-table th {
+  position: sticky; top: 0; z-index: 1;
+  text-align: left; padding: 7px 10px;
+  background: var(--ui-surface, #1c1c1c);
+  color: var(--ui-text-muted, #888); font-weight: 600; font-size: 11px;
+  border-bottom: 1px solid var(--ui-border, #2a2a2a);
+}
+.as-table td {
+  padding: 5px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ui-border, #333) 45%, transparent);
+  white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+}
+.as-table tr.rd { cursor: pointer; }
+.as-table tr.rd:hover { background: color-mix(in srgb, var(--ui-accent) 9%, transparent); }
+.as-table tr.sel { background: color-mix(in srgb, var(--ui-accent) 15%, transparent); }
+.as-table tr.nord { opacity: 0.45; }
+.as-table .mono { font-family: var(--moslab-font-mono, monospace); }
+.as-table td.mod { color: var(--ui-text-muted, #999); }
+
+.as-tag {
+  font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 7px;
+  background: color-mix(in srgb, var(--ui-accent) 15%, transparent); color: var(--ui-accent);
+}
+.as-tag.st-free { background: color-mix(in srgb, #888 15%, transparent); color: #999; }
+.as-tag.st-reserve { background: color-mix(in srgb, #ffcc66 16%, transparent); color: #ffcc66; }
+
+.as-more { flex: 0 0 auto; padding: 8px 0; display: flex; justify-content: center; }
+
+.as-hexhead {
+  font-size: 11px; color: var(--ui-text-muted, #888);
+  padding-bottom: 8px; margin-bottom: 8px;
+  border-bottom: 1px solid var(--ui-border, #2a2a2a);
+  font-family: var(--moslab-font-mono, monospace);
+}
+.as-hexbody { font-family: var(--moslab-font-mono, "Cascadia Code", Consolas, monospace); font-size: 11.5px; line-height: 1.7; }
+.as-hexline { white-space: pre; }
+.as-hexline .off { color: var(--ui-text-muted, #777); }
+.as-hexline .hx { color: var(--ui-text, #ccc); }
+.as-hexline .asc { color: #7fd0ff; }
