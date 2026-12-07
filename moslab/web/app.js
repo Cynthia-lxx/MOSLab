@@ -18,9 +18,7 @@ register("settings", () => import("./pages/settings.js"));
 register("appearance", () => import("./pages/appearance.js"));
 register("syscalls", () => import("./pages/syscalls.js"));
 register("shell", () => import("./pages/shell.js"));
-
-// Basics 基础：占位页（功能实现后把加载器指向真实页面模块即可，NAV_TREE 不动）
-register("win32api", () => import("./pages/placeholder.js").then((m) => m.makePage("w32.title")));
+register("win32api", () => import("./pages/win32api.js"));
 register("addressspace", () => import("./pages/placeholder.js").then((m) => m.makePage("as.title")));
 
 /* ---- 侧栏底部：主题色点 + 语言切换（主题定义复用 nav.js 的 THEMES） ---- */

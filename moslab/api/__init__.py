@@ -21,6 +21,7 @@ from . import app as app_api
 from . import shell as shell_api
 from . import syscalls as syscalls_api
 from . import system
+from . import winapi as winapi_api
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(syscalls_api.router, prefix="/api/syscalls", tags=["syscalls"])
     app.include_router(app_api.router, prefix="/api/app", tags=["app"])
     app.include_router(shell_api.router)
+    app.include_router(winapi_api.router, prefix="/api/winapi", tags=["winapi"])
 
     @app.exception_handler(MoslabError)
     async def moslab_error_handler(_: Request, exc: MoslabError) -> JSONResponse:
