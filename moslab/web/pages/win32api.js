@@ -1029,7 +1029,7 @@ export async function mount(el) {
 
   function paramTooltip(p) {
     const def = p.default != null ? translate("默认 {v}", { v: p.default }) : translate("无默认值");
-    return `${p.name} (${p.type}) — ${p.desc || translate("无说明")}；${def}；${translate("可写 $N / $N.ret / $N.out.字段 引用第 N 个调用块")}`;
+    return `${p.name} (${p.type}) — ${p.desc ? translate(p.desc) : translate("无说明")}；${def}；${translate("可写 $N / $N.ret / $N.out.字段 引用第 N 个调用块")}`;
   }
 
   /* ---- 编排树操作：path = [idx, "body", idx, "then", idx, ...] ---- */
@@ -1372,7 +1372,7 @@ export async function mount(el) {
       input.className = "filter-input";
       input.style.width = "260px";
       input.value = def;
-      input.placeholder = p.desc || p.type;
+      input.placeholder = p.desc ? translate(p.desc) : p.type;
       input.dataset.param = p.name;
       row.appendChild(input);
       rows.push(row);
@@ -1468,7 +1468,7 @@ export async function mount(el) {
     head.innerHTML = `${esc(a.module)}!<b>${esc(a.name)}</b> ${badge}`;
     const desc = document.createElement("p");
     desc.className = "table-meta";
-    desc.textContent = a.desc + (a.note ? ` · ${a.note}` : "");
+    desc.textContent = translate(a.desc) + (a.note ? ` · ${translate(a.note)}` : "");
     panel.append(head, desc);
 
     const { rows } = argInputs(a);
@@ -1541,7 +1541,7 @@ export async function mount(el) {
       const input = document.createElement("input");
       input.value = node.args[p.name] != null ? String(node.args[p.name]) : "";
       input.title = paramTooltip(p);
-      input.placeholder = p.desc || p.type;
+      input.placeholder = p.desc ? translate(p.desc) : p.type;
       input.addEventListener("input", () => {
         const v = input.value.trim();
         if (v === "") delete node.args[p.name];
@@ -2107,8 +2107,9 @@ export async function mount(el) {
       selected = spec;
     } else if (mod) {
       selected = dynSpec(pre, mod);
-      selected.desc = "来自 PE 分析器的动态导出"
-        + (pth ? `（按路径加载：${pth}）` : `（${mod}!${pre}，需在导出库中）`);
+      selected.desc = pth
+        ? translate("来自 PE 分析器的动态导出（按路径加载：{info}）", { info: pth })
+        : translate("来自 PE 分析器的动态导出（{info}，需在导出库中）", { info: `${mod}!${pre}` });
       if (pth) selected._path = pth;
     }
     if (selected) {
