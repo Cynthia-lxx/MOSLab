@@ -1,40 +1,27 @@
-/* MOSLab SPA bootstrap: import vendor elements, register pages, start router.
+/* MOSLab SPA bootstrap: register pages (lazy loaders), start router.
  *
- * NT 实验相关的页面（home/pe-viewer/objdir/resedit/playground）暂不注册——
- * 对应前端组件（vendor + 自建 ui-tree/ui-table/ui-codeview）已作为可调用
- * 资源就位，import 即注册 Custom Element，需要时直接 import 使用。
+ * 功能加载简并性约定：
+ * - 页面一律以 () => import(...) 加载器注册——模块只在首次访问该功能时
+ *   下载/解析/执行（router 缓存），启动零成本，功能间互不牵连；
+ * - 页面若依赖自定义元件（vendor ui-* / 自建 ui-tree 等），由该页面模块
+ *   在自身顶层 import（元件模块自带注册副作用），不在此处预注册；
+ * - NT 实验相关页面（home/pe-viewer/objdir/resedit/playground）实现后
+ *   按同约定注册即可。
  */
 
-// vendor custom elements (ES modules self-register on import)
-import "./vendor/components/ui-button/ui-button.js";
-import "./vendor/components/ui-tabs/ui-tabs.js";
-import "./vendor/components/ui-textbox/ui-textbox.js";
-import "./vendor/components/ui-spinner/ui-spinner.js";
-import "./vendor/components/ui-scroll/ui-scroll.js";
-
-// first-party elements (备用：已注册，不在当前页面中呈现)
-import "./components/ui-tree/ui-tree.js";
-import "./components/ui-table/ui-table.js";
-import "./components/ui-codeview/ui-codeview.js";
-
 import { apiGet } from "./api.js";
-import { current, register, render, start } from "./router.js";
-import { applyDom, getLang, setLang, t } from "./i18n.js";
+import { register, render, start } from "./router.js";
+import { applyDom, getLang, setLang } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
-import * as settings from "./pages/settings.js";
-import * as appearance from "./pages/appearance.js";
-import * as syscalls from "./pages/syscalls.js";
-import * as shell from "./pages/shell.js";
-import { makePage } from "./pages/placeholder.js";
 
-register("settings", settings);
-register("appearance", appearance);
-register("syscalls", syscalls);
-register("shell", shell);
+register("settings", () => import("./pages/settings.js"));
+register("appearance", () => import("./pages/appearance.js"));
+register("syscalls", () => import("./pages/syscalls.js"));
+register("shell", () => import("./pages/shell.js"));
 
-// Basics 基础：占位页（功能实现后替换为真实页面模块）
-register("win32api", makePage("w32.title"));
-register("addressspace", makePage("as.title"));
+// Basics 基础：占位页（功能实现后把加载器指向真实页面模块即可，NAV_TREE 不动）
+register("win32api", () => import("./pages/placeholder.js").then((m) => m.makePage("w32.title")));
+register("addressspace", () => import("./pages/placeholder.js").then((m) => m.makePage("as.title")));
 
 /* ---- 侧栏底部：主题色点 + 语言切换（主题定义复用 nav.js 的 THEMES） ---- */
 function initSidebarControls() {

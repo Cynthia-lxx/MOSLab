@@ -1,10 +1,17 @@
-/* Tiny hash router with page exit/enter orchestration (motion.js). */
+/* Tiny hash router with page exit/enter orchestration (motion.js).
+ *
+ * 功能加载简并性：register(name, pageOrLoader) 的 pageOrLoader 既可以是
+ * 页面模块对象（含 mount），也可以是 () => import(...) 加载器——加载器
+ * 只在页面首次被访问时执行并缓存（loaded），之后访问零额外开销。
+ * 新增功能=注册一个加载器，不增加启动成本，也不给其他功能添负担。
+ */
 
 import { enterPage, exitPage } from "./motion.js";
 import { applyDom } from "./i18n.js";
 import { syncNav } from "./nav.js";
 
 const routes = new Map();
+const loaded = new Map();   // name -> 已解析页面模块（加载器结果缓存）
 const DEFAULT_ROUTE = "settings";
 
 export function register(name, page) {
@@ -29,9 +36,36 @@ let pendingNav = false;   // 导航进行中到达的 hashchange：记一笔，�
 // 之前直接 return 丢弃——慢 mount 期间用户的点击被静默吞掉，
 // 表现为「地址栏变了但页面不动」。
 
+/** 解析注册项：加载器执行一次并缓存；返回带 mount 的页面对象。 */
+async function resolvePage(name, entry) {
+  if (typeof entry !== "function") return entry;
+  if (loaded.has(name)) return loaded.get(name);
+  const mod = await entry();
+  const resolved = (mod && typeof mod.mount === "function") ? mod
+    : (mod?.page && typeof mod.page.mount === "function") ? mod.page
+    : null;
+  if (!resolved) throw new Error(`page loader for "${name}" returned no mount()`);
+  loaded.set(name, resolved);
+  return resolved;
+}
+
+/** 加载/挂载失败时的兜底页（不吞错误信息，保证内容可见可导航）。 */
+function fallbackPage(name, err) {
+  return {
+    async mount(el) {
+      el.innerHTML = `
+        <div class="page-head"><h1>${name}</h1></div>
+        <div class="panel placeholder-panel">
+          <span class="ph-ico">⚠️</span>
+          <span>页面模块加载失败 / failed to load page module: ${String(err?.message ?? err)}</span>
+        </div>`;
+    },
+  };
+}
+
 export async function render(content) {
   const name = current();
-  const page = routes.get(name) ?? routes.get(DEFAULT_ROUTE);
+  const entry = routes.get(name) ?? routes.get(DEFAULT_ROUTE);
   document.querySelectorAll("#nav a").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === name);
   });
@@ -45,7 +79,13 @@ export async function render(content) {
   // page-hidden 继续锁定，enterPage 在 animationstart 时才摘除。
   el.className = `page page--${name} page-entering page-waiting page-hidden`;
   content.appendChild(el);
-  await page.mount(el);
+  try {
+    const page = await resolvePage(name, entry);
+    await page.mount(el);
+  } catch (err) {
+    const fb = fallbackPage(name, err);
+    await fb.mount(el);
+  }
   applyDom(el);   // 挂载后立即按当前语言刷新 [data-i18n-*]（静态骨架直接出译文）
   enterPage(el);
 }
