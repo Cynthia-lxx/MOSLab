@@ -279,12 +279,13 @@ export async function mount(el) {
   function regionRowHtml(row) {
     const modInspect = row.module_base
       ? ` data-inspect="m:${targetPid}:${row.module_base}"` : "";
+    const pt = row.protect.replace("+", "");
     return `
       <tr class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
         <td class="mono" data-inspect="a:${row.base}">${esc(row.base)}</td>
         <td data-inspect="s:${row.size}">${esc(row.size_h)}</td>
         <td><span class="as-tag st-${esc(row.state)}">${esc(row.state)}</span></td>
-        <td>${esc(row.protect)}</td>
+        <td><span class="as-tag pt-${esc(pt)}">${esc(row.protect)}</span></td>
         <td>${esc(row.type)}</td>
         <td class="mono mod" title="${esc(row.module)}"${modInspect}>${esc(row.module)}</td>
       </tr>`;
@@ -390,16 +391,19 @@ export async function mount(el) {
     const bytes = d.hex ? d.hex.split(" ").map((x) => parseInt(x, 16)) : [];
     const base = parseInt(d.addr, 16);
     const rows = [];
-    for (let i = 0; i < bytes.length; i += 16) {
-      const line = bytes.slice(i, i + 16);
-      const hexPart = line.map((b) => b.toString(16).padStart(2, "0")).join(" ");
+    for (let i = 0; i < bytes.length; i += 8) {
+      const line = bytes.slice(i, i + 8);
+      // 每行 8 字节：适配右栏宽度；零字节暗显
+      const hexPart = line
+        .map((b) => `<span${b === 0 ? ' class="z"' : ""}>${b.toString(16).padStart(2, "0")}</span>`)
+        .join(" ");
       // ascii 列逐字符可检视（data-inspect 带真实字节值；不可打印显示占位点）
       const asc = line.map((b) => {
         const ch = b >= 32 && b < 127 ? String.fromCharCode(b) : ".";
         return `<span data-inspect="c:${b}">${esc(ch)}</span>`;
       }).join("");
       const off = (base + i).toString(16).padStart(12, "0");
-      rows.push(`<div class="as-hexline"><span class="off" data-inspect="a:0x${off}">${off}</span>  <span class="hx">${esc(hexPart)}</span>  <span class="asc">${asc}</span></div>`);
+      rows.push(`<div class="as-hexline"><span class="off" data-inspect="a:0x${off}">${off}</span>  <span class="hx">${hexPart}</span>  <span class="asc">${asc}</span></div>`);
     }
     hexEl.innerHTML = `
       <div class="as-hexhead"><span data-inspect="a:${esc(d.addr)}">${esc(d.addr)}</span> · ${d.len} ${translate("字节")} · ${translate("可打印比 {r}", { r: d.printable_ratio })}</div>

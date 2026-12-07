@@ -196,6 +196,26 @@ export async function mount(el) {
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(termEl);
+    // Ctrl+C 语义（VS Code/Windows Terminal 同款）：有选区=复制并清选区（下一次
+    // Ctrl+C 即发 SIGINT）；无选区=xterm 默认发送 \x03。否则选区残留时反复
+    // 按 Ctrl+C 永远在复制，前台程序永远无法中断（用户实测踩坑）。
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === "keydown" && ev.ctrlKey && !ev.altKey && !ev.metaKey
+          && (ev.key === "c" || ev.key === "C")) {
+        if (term.hasSelection()) {
+          try {
+            navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+            window.__shPerf = window.__shPerf || {};
+            window.__shPerf.ctrlCopy = (window.__shPerf.ctrlCopy || 0) + 1;
+          } catch { /* 剪贴板不可用时静默 */ }
+          term.clearSelection();
+          return false;   // 已按复制处理，本次不发中断
+        }
+        window.__shPerf = window.__shPerf || {};
+        window.__shPerf.ctrlSigint = (window.__shPerf.ctrlSigint || 0) + 1;
+      }
+      return true;
+    });
     term.onData((d) => {
       if (session.ws && session.ws.readyState === WebSocket.OPEN) {
         session.ws.send(JSON.stringify({ type: "input", data: d }));

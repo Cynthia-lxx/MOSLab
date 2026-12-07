@@ -1392,12 +1392,20 @@ export async function mount(el) {
   function renderRet(part) {
     if (part == null) return "—";
     if (typeof part !== "object") return esc(String(part));
-    let s = `${esc(String(part.value))} <span class="dim">(${esc(part.hex ?? "")})</span>`;
+    // 数值结果轻触可检视（进制/类型/bit/时间戳）
+    const numOk = (v) => v != null && String(v).trim() !== "" && Number.isFinite(Number(v));
+    const wrapNum = (v) => (numOk(v)
+      ? `<span data-inspect="n:${esc(String(v).trim())}">${esc(String(v))}</span>`
+      : esc(String(v ?? "")));
+    let s = `${wrapNum(part.value)} <span class="dim">(${
+      /^0x/i.test(String(part.hex ?? "")) && numOk(String(part.hex).replace(/^0x/i, "0x"))
+        ? `<span data-inspect="n:${esc(String(part.hex))}">${esc(part.hex)}</span>`
+        : esc(part.hex ?? "")})</span>`;
     if (part.ntstatus) {
       s += ` · ${part.success ? "STATUS_SUCCESS" : translate("失败")}`;
       if (part.ntstatus.message) s += ` — ${esc(part.ntstatus.message)}`;
     }
-    if (part.last_error) s += ` · GetLastError=${esc(String(part.last_error))}`;
+    if (part.last_error) s += ` · GetLastError=${wrapNum(part.last_error)}`;
     if (part.valid === false) s += ' <span class="err">INVALID</span>';
     return s;
   }

@@ -2485,6 +2485,15 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .as-tag.st-free { background: color-mix(in srgb, #888 15%, transparent); color: #999; }
 .as-tag.st-reserve { background: color-mix(in srgb, #ffcc66 16%, transparent); color: #ffcc66; }
+/* 保护属性色板（与状态 tag 同风格） */
+.as-tag.pt-readonly { background: color-mix(in srgb, #66cc99 14%, transparent); color: #66cc99; }
+.as-tag.pt-readcopy { background: color-mix(in srgb, #7fd0ff 14%, transparent); color: #7fd0ff; }
+.as-tag.pt-execute_read { background: color-mix(in srgb, #66cc99 14%, transparent); color: #8fe0b8; }
+.as-tag.pt-writecopy { background: color-mix(in srgb, #6699ff 15%, transparent); color: #7f9fff; }
+.as-tag.pt-execute { background: color-mix(in srgb, #cc99ff 15%, transparent); color: #cc99ff; }
+.as-tag.pt-execute_readwrite { background: color-mix(in srgb, #ffcc66 16%, transparent); color: #ffcc66; }
+.as-tag.pt-execute_writecopy { background: color-mix(in srgb, #cc99ff 15%, transparent); color: #cc99ff; }
+.as-tag.pt-noaccess, .as-tag.pt-guard { background: color-mix(in srgb, #ff6677 15%, transparent); color: #ff6677; }
 
 .as-more { flex: 0 0 auto; padding: 8px 0; display: flex; justify-content: center; }
 
@@ -2498,6 +2507,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-hexline { white-space: pre; }
 .as-hexline .off { color: var(--ui-text-muted, #777); }
 .as-hexline .hx { color: var(--ui-text, #ccc); }
+.as-hexline .hx .z { color: var(--ui-text-muted, #555); }
 .as-hexline .asc { color: #7fd0ff; }
 
 /* ==== Inspector（检视叠加卡片）：轻触数字/地址/大小/字符/模块弹出解读 ==== */
@@ -2524,7 +2534,10 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .insp-bin { display: flex; gap: 10px; flex-wrap: wrap; }
 .insp-bin-group { display: inline-flex; flex-direction: column; align-items: center; }
 .insp-bin-group .rng { font-size: 9.5px; color: var(--ui-text-muted, #777); }
-.insp-bin-group .bits { font-family: var(--moslab-font-mono, monospace); letter-spacing: 1.5px; color: var(--ui-text, #ccc); }
+.insp-bin-group .bits { font-family: var(--moslab-font-mono, monospace); letter-spacing: 1.5px; color: var(--ui-text-muted, #666); }
+.insp-bin-group .bits b { font-weight: 400; color: var(--ui-accent, #7fd0ff); }
+.insp-accent { color: var(--ui-accent, #7fd0ff); }
+.insp-pop .as-tag { vertical-align: baseline; }
 .insp-sep { height: 1px; background: color-mix(in srgb, var(--ui-border, #333) 55%, transparent); margin: 5px 0; }
 .insp-char {
   display: flex; align-items: center; justify-content: center;

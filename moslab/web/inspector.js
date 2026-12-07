@@ -97,14 +97,15 @@ function kvRow(label, valueHtml, mono = true) {
 }
 
 function groupBin(big, bits) {
-  // 按 8 位分组显示二进制 + 每组 bit 范围标尺
+  // 按 8 位分组显示二进制 + 每组 bit 范围标尺；置位高亮
   const width = bits;
   const chunks = [];
   for (let hi = width - 1; hi >= 0; hi -= 8) {
     const lo = hi - 7;
     let s = "";
     for (let b = hi; b >= lo; b--) s += ((big >> BigInt(b)) & 1n).toString();
-    chunks.push({ label: `${hi}..${lo}`, bits: s });
+    const hl = [...s].map((c) => (c === "1" ? "<b>1</b>" : c)).join("");
+    chunks.push({ label: `${hi}..${lo}`, bits: hl });
   }
   return chunks.map((c) =>
     `<span class="insp-bin-group"><span class="rng">${c.label}</span><span class="bits">${c.bits}</span></span>`
@@ -161,12 +162,7 @@ function renderSize(raw) {
   }
   const pages = Math.ceil(n / 4096);
   const pow = Number.isInteger(Math.log2(n)) && n > 0 ? Math.log2(n) : null;
-  let rows = "";
-  rows += kvRow("精确大小", `${fmtInt(n)} ${translate("字节")}`);
-  rows += kvRow("换算", `${humanSize(n)}（1024 进制）`);
-  rows += kvRow("4KB 页数", pages === 1 ? "1" : `${fmtInt(pages)}（${translate("页内余量")} ${fmtInt(n % 4096)}）`);
-  if (pow !== null) rows += kvRow("2 的幂", `2^${pow}`);
-  // 参照：最近的上下两个锚点
+  // 参照：最近的锚点（二级信息，收进换算行的 tooltip）
   const ratios = SIZE_ANCHORS
     .map(([v, key]) => ({ key, r: n / v, abs: Math.abs(n / v - 1) }))
     .sort((a, b) => a.abs - b.abs)
@@ -175,28 +171,33 @@ function renderSize(raw) {
     .filter((x) => x.r > 1 / 1024)
     .map((x) => {
       const r = x.r >= 1 ? x.r : 1 / x.r;
-      const dir = x.r >= 1 ? "" : "1/";
       const shown = r >= 10 ? Math.round(r) : Number(r.toFixed(2));
-      return `<div class="insp-ref">${translate(x.key)} ${dir}≈ ×${fmtInt(shown)}</div>`;
+      return `${translate(x.key)} ≈ ×${x.r >= 1 ? fmtInt(shown) : `1/${fmtInt(shown)}`}`;
     })
-    .join("");
-  if (refs) rows += `<div class="insp-row col"><span class="k">${translate("参照")}</span><span class="insp-refs">${refs}</span></div>`;
+    .join("；");
+  let rows = "";
+  const convHtml = `<span class="insp-accent">${humanSize(n)}</span>`;
+  rows += kvRow("精确大小", `<span class="mono">${fmtInt(n)}</span> ${translate("字节")}`);
+  rows += refs
+    ? `<div class="insp-row"><span class="k">${translate("换算（1024 进制）")}</span><span class="v" title="${esc(refs)}">${convHtml}</span></div>`
+    : kvRow("换算（1024 进制）", convHtml);
+  rows += kvRow("4KB 页数", pages === 1 ? "1" : `${fmtInt(pages)}（${translate("页内余量")} ${fmtInt(n % 4096)}）`);
+  if (pow !== null) rows += kvRow("2 的幂", `<span class="insp-accent">2^${pow}</span>`);
   return rows;
 }
 
 function charInfo(cp) {
-  if (cp < 32) {
-    return { name: ASCII_NAMES[cp] || "control", ctrl: true, esc: ESCAPES[cp] || null };
-  }
-  if (cp === 127) {
-    return { name: "DEL", ctrl: true, esc: null };
+  if (cp <= 32 || cp === 127) {
+    // 不可见字符：显示标准缩写（Space/DEL/控制字符名），不显示引号包裸字符
+    const name = cp === 32 ? "Space" : cp === 127 ? "DEL" : (ASCII_NAMES[cp] || "control");
+    return { name, glyph: cp === 32 ? "␣" : (cp === 127 ? "ⓧ" : ASCII_NAMES[cp] || "?"),
+             ctrl: cp !== 32, esc: ESCAPES[cp] || null };
   }
   const ch = String.fromCharCode(cp);
   if (cp < 128) {
-    const esc = ESCAPES[cp];
-    return { name: `'${ch === "\\" || ch === "'" ? `\\${ch}` : ch}'`, ctrl: false, esc };
+    return { name: `'${ch === "\\" || ch === "'" ? `\\${ch}` : ch}'`, glyph: ch, ctrl: false, esc: ESCAPES[cp] || null };
   }
-  return { name: translate("非 ASCII 字符"), ctrl: false, esc: null };
+  return { name: translate("非 ASCII 字符"), glyph: ch, ctrl: false, esc: null };
 }
 
 function renderChar(raw) {
@@ -207,12 +208,12 @@ function renderChar(raw) {
   const info = charInfo(cp);
   const ch = String.fromCharCode(cp);
   let rows = "";
-  rows += `<div class="insp-char">${ch === " " ? "␠" : esc(ch)}</div>`;
+  rows += `<div class="insp-char${info.ctrl ? " ctrl" : ""}">${esc(info.glyph)}</div>`;
   rows += kvRow("码点", `U+${cp.toString(16).toUpperCase().padStart(4, "0")}（${fmtInt(cp)}）`);
   rows += kvRow("UTF-8", [...new TextEncoder().encode(ch)]
     .map((b) => "0x" + b.toString(16).toUpperCase().padStart(2, "0")).join(" "));
-  rows += kvRow("名称", esc(info.name), false);
-  rows += kvRow("类别", info.ctrl ? translate("控制字符") : translate("可打印"), false);
+  rows += kvRow("名称", `<span class="insp-accent">${esc(info.name)}</span>`, false);
+  rows += kvRow("类别", info.ctrl ? translate("控制字符") : (cp < 128 ? translate("可打印") : translate("非 ASCII 字符")), false);
   if (info.esc) rows += kvRow("转义", info.esc);
   return rows;
 }
@@ -257,10 +258,10 @@ async function fillAddress(rowsEl, addr) {
     const g = loc.region;
     rowsEl.insertAdjacentHTML("beforeend", `
       <div class="insp-sep"></div>
-      ${kvRow("所在区域", `0x${g.base.slice(2).replace(/^0+/, "") || "0"} … ${g.size_h}`)}
-      ${kvRow("区域偏移", `+0x${loc.region_offset.toString(16).toUpperCase()}`)}
-      ${kvRow("区域属性", `${g.state} · ${g.protect} · ${g.type}`, false)}
-      ${loc.module ? kvRow("所属模块", esc(loc.module.name)
+      ${kvRow("所在区域", `<span class="mono">0x${g.base.slice(2).replace(/^0+/, "") || "0"}</span> … ${g.size_h}`)}
+      ${kvRow("区域偏移", `<span class="mono">+0x${loc.region_offset.toString(16).toUpperCase()}</span>`)}
+      ${kvRow("区域属性", `<span class="as-tag st-${esc(g.state)}">${esc(g.state)}</span> <span class="as-tag">${esc(g.protect)}</span> <span class="as-tag">${esc(g.type)}</span>`, false)}
+      ${loc.module ? kvRow("所属模块", `<span class="insp-accent">${esc(loc.module.name)}</span>`
         + ` <span class="dim">+0x${loc.module.offset.toString(16).toUpperCase()}</span>`) : ""}
     `);
   } catch {

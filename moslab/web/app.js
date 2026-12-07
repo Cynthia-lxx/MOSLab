@@ -13,6 +13,10 @@ import { apiGet } from "./api.js";
 import { register, render, start } from "./router.js";
 import { applyDom, getLang, setLang } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
+import { installInspector } from "./inspector.js";
+
+/* 检视卡片：全局安装一次（document 级委托，任何页面的 [data-inspect] 元素均可轻触弹出） */
+installInspector();
 
 register("settings", () => import("./pages/settings.js"));
 register("appearance", () => import("./pages/appearance.js"));
