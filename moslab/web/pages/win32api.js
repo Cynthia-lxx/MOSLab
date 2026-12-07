@@ -1770,49 +1770,6 @@ export async function mount(el) {
     // 根列表 = 投放区（追加到末尾）
     attachDropZone(list, () => ({ arr: program, idx: program.length, mark: "pg-into", markEl: list }));
 
-    const btns = document.createElement("div");
-    btns.style.cssText = "display:flex;gap:8px;margin:10px 0;flex-wrap:wrap";
-    const runBtn = document.createElement("ui-button");
-    runBtn.setAttribute("data-i18n-key", "执行");
-    runBtn.setAttribute("variant", "accent");
-    runBtn.addEventListener("click", async () => {
-      if (!program.length) return;
-      try {
-        session = await apiPost("/api/winapi/run", { program });
-      } catch (err) {
-        session = { id: "error", steps: [{ api: "program", error: err.message }], ok: 0, failed: 1 };
-      }
-      refreshCompose();
-    });
-    const clrBtn = document.createElement("ui-button");
-    clrBtn.setAttribute("data-i18n-key", "清空");
-    clrBtn.addEventListener("click", () => {
-      program = []; session = null; editingPath = null;
-      programChanged(); refreshCompose();
-    });
-    const nameInput = document.createElement("input");
-    nameInput.className = "filter-input";
-    nameInput.type = "text";
-    nameInput.placeholder = translate("编排名称（保存到 SQLite）");
-    nameInput.style.cssText = "width:180px;margin:0";
-    const saveBtn = document.createElement("ui-button");
-    saveBtn.setAttribute("label", translate("保存"));
-    saveBtn.addEventListener("click", async () => {
-      const name = (nameInput.value || "").trim()
-        || translate("编排 {time}", { time: new Date().toLocaleString("zh-CN", { hour12: false }) });
-      try {
-        await apiPost("/api/winapi/programs", { name, program, asm_text: asmText });
-        nameInput.value = name;
-        saveBtn.setAttribute("label", translate("已保存"));
-        setTimeout(() => saveBtn.setAttribute("label", translate("保存")), 1600);
-      } catch (err) {
-        saveBtn.setAttribute("label", translate("保存失败"));
-        setTimeout(() => saveBtn.setAttribute("label", translate("保存")), 1600);
-      }
-    });
-    btns.append(runBtn, clrBtn, nameInput, saveBtn);
-    panel.appendChild(btns);
-
     wrap.appendChild(panel);
 
     if (asmDirty) {
@@ -1961,6 +1918,7 @@ export async function mount(el) {
   function showTab(v) {
     currentTab = v;
     tabsEl.setAttribute("value", v);
+    composeBtns.style.display = v === "queue" ? "" : "none";   // 编排按钮仅编排页可见
     swapContent(bodyEl, () => viewFor(v), { outMs: 90, inMs: 320 });
   }
   tabsEl.addEventListener("ui-select", (e) => showTab(e.detail.value));
@@ -2001,6 +1959,51 @@ export async function mount(el) {
   const headActions = document.createElement("div");
   headActions.className = "page-head-actions";
   el.querySelector(".page-head").append(headActions, histPanel);
+
+  /* 编排操作行：常驻页头右侧，仅「编排」tab 可见——免去滚动画布底部长距离摸按钮 */
+  const composeBtns = document.createElement("div");
+  composeBtns.className = "pg-compose-actions";
+  composeBtns.style.display = "none";   // 初始 tab 是调用卡
+  const runBtn = document.createElement("ui-button");
+  runBtn.setAttribute("data-i18n-key", "执行");
+  runBtn.setAttribute("variant", "accent");
+  runBtn.addEventListener("click", async () => {
+    if (!program.length) return;
+    try {
+      session = await apiPost("/api/winapi/run", { program });
+    } catch (err) {
+      session = { id: "error", steps: [{ api: "program", error: err.message }], ok: 0, failed: 1 };
+    }
+    refreshCompose();
+  });
+  const clrBtn = document.createElement("ui-button");
+  clrBtn.setAttribute("data-i18n-key", "清空");
+  clrBtn.addEventListener("click", () => {
+    program = []; session = null; editingPath = null;
+    programChanged(); refreshCompose();
+  });
+  const nameInput = document.createElement("input");
+  nameInput.className = "filter-input";
+  nameInput.type = "text";
+  nameInput.placeholder = translate("编排名称（保存到 SQLite）");
+  nameInput.style.cssText = "width:180px;margin:0";
+  const saveBtn = document.createElement("ui-button");
+  saveBtn.setAttribute("label", translate("保存"));
+  saveBtn.addEventListener("click", async () => {
+    const name = (nameInput.value || "").trim()
+      || translate("编排 {time}", { time: new Date().toLocaleString("zh-CN", { hour12: false }) });
+    try {
+      await apiPost("/api/winapi/programs", { name, program, asm_text: asmText });
+      nameInput.value = name;
+      saveBtn.setAttribute("label", translate("已保存"));
+      setTimeout(() => saveBtn.setAttribute("label", translate("保存")), 1600);
+    } catch (err) {
+      saveBtn.setAttribute("label", translate("保存失败"));
+      setTimeout(() => saveBtn.setAttribute("label", translate("保存")), 1600);
+    }
+  });
+  composeBtns.append(runBtn, clrBtn, nameInput, saveBtn);
+  headActions.appendChild(composeBtns);
 
   /* ---- 我的编排：SQLite 持久化保存/载入/删除 ---- */
   const myToggle = document.createElement("button");
@@ -2067,6 +2070,7 @@ export async function mount(el) {
   });
   headActions.append(histToggle);
   headActions.append(myToggle);
+  headActions.appendChild(composeBtns);   // 编排操作行最右（靠右对齐）
   el.querySelector(".page-head").append(myPanel);
 
   /* ---- 启动 ---- */

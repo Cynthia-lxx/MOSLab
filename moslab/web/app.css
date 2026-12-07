@@ -236,6 +236,15 @@ html, body {
   margin-top: 8px;
 }
 
+/* 编排操作行：页头右侧（仅编排 tab 可见） */
+.pg-compose-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
 /* PE 资源页签：工具条 + 数据库存档列表 */
 .res-toolbar {
   display: flex;
