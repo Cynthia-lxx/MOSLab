@@ -241,9 +241,13 @@ export async function mount(el) {
         <span class="as-chip${s.self ? " self" : ""}">${s.self ? translate("本进程") : `PID ${s.pid}`}</span>
       </div>
       <div class="as-mini">
-        ${statRow(translate("工作集"), s.working_set_mb === null ? "—" : `${s.working_set_mb} MB`)}
-        ${statRow(translate("模块"), String(s.modules))}
-        ${statRow(translate("区域总数"), String(s.regions_total))}
+        <table class="as-mini-table">
+          <tbody>
+            ${statRow(translate("工作集"), s.working_set_mb === null ? "—" : `${s.working_set_mb} MB`)}
+            ${statRow(translate("模块"), String(s.modules))}
+            ${statRow(translate("区域总数"), String(s.regions_total))}
+          </tbody>
+        </table>
       </div>
       <div class="as-twin">
         <table class="as-mini-table">
