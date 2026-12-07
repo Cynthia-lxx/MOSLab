@@ -2,6 +2,7 @@
 """Address Space core/api tests（全部只读路径；不依赖特定第三方进程）。"""
 import os
 import sys
+import time
 
 import pytest
 
@@ -15,6 +16,30 @@ def test_list_processes_contains_self():
     assert r["self"] == os.getpid()
     me = [p for p in r["items"] if p["pid"] == os.getpid()]
     assert me and me[0]["name"], "self process should be listed with a name"
+
+
+def test_file_description_known_dll():
+    p = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "kernel32.dll")
+    assert AS._file_description(p), "kernel32.dll must carry a FileDescription"
+
+
+def test_file_description_missing_file():
+    assert AS._file_description(r"C:\no\such\file.exe") == ""
+
+
+def test_list_processes_desc_flow():
+    r1 = AS.list_processes()
+    assert all("desc" in it for it in r1["items"])
+    assert r1["desc_ready"] in (True, False)
+    # 后台补拉完成后 desc_ready 应为 True（首个进程集合覆盖完成）
+    deadline = time.time() + 20
+    r = r1
+    while time.time() < deadline and not r["desc_ready"]:
+        time.sleep(0.3)
+        r = AS.list_processes()
+    assert r["desc_ready"], "background desc fill should finish"
+    me = next(it for it in r["items"] if it["pid"] == os.getpid())
+    assert isinstance(me["desc"], str)
 
 
 def test_summary_self():

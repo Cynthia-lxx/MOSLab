@@ -345,6 +345,12 @@ const DICTS = {
     "搜索进程名或 PID": "Search by name or PID",
     "无匹配进程": "No matching process",
     "还有 {n} 项，继续输入缩小范围": "{n} more; keep typing to narrow down",
+    "按 PID": "By PID",
+    "按映像名": "By image name",
+    "按进程名": "By process name",
+    "进程名": "Process name",
+    "映像名": "Image name",
+    "进程名后台加载中…": "Process names loading in background…",
     "未知错误": "Unknown error",
   },
 };

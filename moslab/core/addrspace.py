@@ -14,11 +14,13 @@ import ctypes
 import ctypes.wintypes as wt
 import os
 import string
+import threading
 
 from moslab.core.errors import MoslabError
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
+ver = ctypes.WinDLL("version", use_last_error=True)
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_VM_READ = 0x0010
@@ -84,27 +86,94 @@ def _close(h: int) -> None:
         k32.CloseHandle(h)
 
 
+# ---- 进程友好名（exe 版本资源 FileDescription，即任务管理器显示名） ----
+# 渐进策略：list_processes 本体毫秒级返回（desc 仅回填缓存中已有的）；
+# 缺失项交给后台 daemon 线程补（每 exe 一次版本资源读取，路径级缓存），
+# 补完置 desc_ready，前端延迟后补拉一次即可拿到。
+_desc_lock = threading.Lock()
+_desc_by_path: dict[str, str] = {}     # exe 完整路径 -> FileDescription（"" = 无版本信息）
+_desc_pending: set[str] = set()        # 已 kick、尚未完成读取的路径
+
+
+def _file_description(path: str) -> str:
+    """读 exe/dll 版本资源的 FileDescription；任何失败返回 ""（只读文件访问）。"""
+    try:
+        size = ver.GetFileVersionInfoSizeW(path, None)
+        if not size:
+            return ""
+        data = ctypes.create_string_buffer(size)
+        if not ver.GetFileVersionInfoW(path, 0, size, data):
+            return ""
+        p = ctypes.c_void_p()
+        vlen = wt.UINT()
+        if (not ver.VerQueryValueW(data, "\\VarFileInfo\\Translation",
+                                   ctypes.byref(p), ctypes.byref(vlen))
+                or vlen.value < 4 or not p.value):
+            return ""
+        lang_cp = ctypes.cast(p, ctypes.POINTER(wt.DWORD)).contents.value
+        # Translation DWORD：低字 = langID，高字 = codepage（子键形如 040904B0）
+        sub = f"\\StringFileInfo\\{(lang_cp & 0xFFFF):04X}{(lang_cp >> 16):04X}\\FileDescription"
+        if not ver.VerQueryValueW(data, sub, ctypes.byref(p), ctypes.byref(vlen)) or not p.value:
+            return ""
+        return ctypes.wstring_at(p, max(0, vlen.value - 1)).strip()
+    except Exception:
+        return ""
+
+
+def _fill_desc_thread(paths: list[str]) -> None:
+    for path in paths:
+        desc = _file_description(path)
+        with _desc_lock:
+            _desc_by_path[path] = desc
+            _desc_pending.discard(path)
+    with _desc_lock:
+        if not _desc_pending:
+            pass   # 全部补完；desc_ready 由调用方按 pending/缓存判定
+
+
+def _desc_ready_for(paths: list[str]) -> bool:
+    """当前这批进程的友好名是否全部就绪（缓存命中或判定为无版本信息）。"""
+    with _desc_lock:
+        return all((not p) or (p in _desc_by_path and p not in _desc_pending) for p in paths)
+
+
+def _kick_desc_fill(paths: list[str]) -> None:
+    """把缺 desc 的路径交给后台线程补（不阻塞调用方）。"""
+    with _desc_lock:
+        missing = [p for p in paths if p and p not in _desc_by_path and p not in _desc_pending]
+        _desc_pending.update(missing)
+    if missing:
+        threading.Thread(target=_fill_desc_thread, args=(missing,), daemon=True).start()
+
+
 def list_processes() -> dict:
-    """可枚举的进程列表（打不开的只给名字尽力而为）。"""
+    """可枚举的进程列表（打不开的只给名字尽力而为；desc 渐进回填）。"""
     n = 4096
     arr = (wt.DWORD * n)()
     needed = wt.DWORD()
     if not psapi.EnumProcesses(ctypes.byref(arr), ctypes.sizeof(arr), ctypes.byref(needed)):
         raise MoslabError("as_enum_failed", "EnumProcesses 失败")
     pids = [arr[i] for i in range(min(n, needed.value // ctypes.sizeof(wt.DWORD))) if arr[i]]
-    items = []
+    items, paths = [], []
     for pid in pids:
-        name = ""
+        name, path = "", ""
         h = _open(pid)
         if h:
             buf = ctypes.create_unicode_buffer(1024)
             size = wt.DWORD(1024)
             if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                name = os.path.basename(buf.value)
+                path = buf.value
+                name = os.path.basename(path)
             _close(h)
-        items.append({"pid": pid, "name": name or "(access denied)"})
+        items.append({"pid": pid, "name": name or "(access denied)", "_path": path})
+        paths.append(path)
     items.sort(key=lambda x: (x["name"] == "(access denied)", x["name"].lower(), x["pid"]))
-    return {"items": items, "self": os.getpid()}
+    _kick_desc_fill(paths)
+    ready = _desc_ready_for(paths)
+    with _desc_lock:
+        out = [{"pid": it["pid"], "name": it["name"], "desc": _desc_by_path.get(it["_path"], "")}
+               for it in items]
+    return {"items": out, "self": os.getpid(), "desc_ready": ready}
 
 
 def _walk_regions(h: int, max_addr: int):
