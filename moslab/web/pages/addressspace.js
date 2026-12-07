@@ -1,8 +1,11 @@
 /* Address Space：只读的进程虚拟内存检查器。
  *
  * 形态（沿用 shell/win32api 范式）：
- * - 页头：标题 + hint + 目标进程选择器（页头右侧，含刷新与自动刷新）
- * - 内容区（fill 布局）：左=汇总卡+区域表（内部滚动），右=hex 预览
+ * - 页头：标题 + hint 圆徽标 + taskmgr 式可搜索进程选择器（页头右侧，含刷新/自动刷新）
+ * - 汇总：系统宏观独立排布（与进程无关）；进程数据用小表（状态/类型聚合）
+ * - 区域表：滚动到底自动懒加载下一页（IntersectionObserver 哨兵），
+ *   DOM 行数封顶、及时丢弃最旧页防止从头拉到尾时的累积
+ * - 右栏：hex 预览（点击可读区域行）
  * - 只读哲学：全部能力基于 VirtualQueryEx/ReadProcessMemory 只读原语
  *
  * 深链：#/addressspace?pid=1234
@@ -10,11 +13,15 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
-import { swapContent, motionScale } from "../motion.js";
-// 本页依赖的自定义元件：页面模块顶层 import（懒加载约定）
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
 const HEX_LEN = 128;
+const PAGE = 400;          // 每页区域行数
+const MAX_DOM_ROWS = 800;  // 区域表 DOM 行数上限（超出丢弃最旧页）
+// 测试可下调上限以触发丢弃路径：window.__asMaxRows
+function maxRows() {
+  return window.__asMaxRows ?? MAX_DOM_ROWS;
+}
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -23,11 +30,9 @@ function esc(s) {
 }
 
 export async function mount(el) {
-  const _t0 = performance.now();
-  window.__asPerf = { mountMs: 0, regionsMs: 0 };
-
   const deepPid = Number(query().get("pid") || 0) || null;
   let targetPid = null;
+  let targetName = "";
   let autoTimer = null;
 
   /* ---- 页头骨架（立即上屏，不 await 网络——渐进就绪） ---- */
@@ -35,7 +40,14 @@ export async function mount(el) {
     <div class="page-head">
       <h1>${translate("地址空间")}<span class="page-hint" title="${esc(translate("只读检查器：遍历目标进程的虚拟内存区域与模块映射，支持有界内容预览；不包含任何写入能力。点击可读区域行查看内容预览。"))}">?</span></h1>
       <div class="page-head-actions">
-        <select id="as-pick" class="as-pick" title="${translate("目标进程")}"></select>
+        <div class="as-picker" id="as-picker">
+          <button type="button" class="as-btn" id="as-pick-btn" title="${translate("目标进程")}">…</button>
+          <div class="as-pop" id="as-pop" style="display:none">
+            <input type="text" class="filter-input" id="as-search"
+                   placeholder="${translate("搜索进程名或 PID")}">
+            <div class="as-pop-list" id="as-pop-list"></div>
+          </div>
+        </div>
         <button id="as-refresh" type="button" class="as-btn" title="${translate("重新加载当前进程的区域数据")}">${translate("刷新")}</button>
         <button id="as-auto" type="button" class="as-btn" title="${translate("每 3 秒自动刷新汇总与区域表")}">${translate("自动刷新")}</button>
       </div>
@@ -44,7 +56,7 @@ export async function mount(el) {
       <section class="as-left">
         <div id="as-summary" class="as-summary"></div>
         <div id="as-regions" class="as-regions"></div>
-        <div id="as-more" class="as-more"></div>
+        <!-- 哨兵由 installSentinel 动态创建并挂进 .as-regions（innerHTML 重写后须挂回），模板不放静态副本 -->
       </section>
       <aside class="as-right">
         <div id="as-hex" class="as-hex"><p class="table-meta">${translate("点击左侧可读区域查看内容预览")}</p></div>
@@ -52,69 +64,143 @@ export async function mount(el) {
     </div>
     <div id="as-loading" class="as-loading"><ui-spinner></ui-spinner></div>
   `;
-  window.__asPerf.mountMs = Math.round(performance.now() - _t0);
 
   const wrapEl = el.querySelector(".as-wrap");
-  const pick = el.querySelector("#as-pick");
+  const pickBtn = el.querySelector("#as-pick-btn");
+  const pop = el.querySelector("#as-pop");
+  const search = el.querySelector("#as-search");
+  const popList = el.querySelector("#as-pop-list");
   const refreshBtn = el.querySelector("#as-refresh");
   const autoBtn = el.querySelector("#as-auto");
   const summaryEl = el.querySelector("#as-summary");
   const regionsEl = el.querySelector("#as-regions");
-  const moreEl = el.querySelector("#as-more");
   const hexEl = el.querySelector("#as-hex");
 
-  /* ---- 目标选择器：后台加载（渐进就绪） ---- */
+  /* ---- taskmgr 式进程选择器（可搜索） ---- */
   let procs = null;
+  let popOpen = false;
+
+  function sortProcs(items) {
+    // taskmgr 式：名称不区分大小写升序，同名按 PID 升序
+    return [...items].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.pid - b.pid);
+  }
+
+  function pickLabel() {
+    return targetPid === null ? "…" : `${targetPid} · ${targetName || "…"}`;
+  }
+
+  function renderPickerBtn() {
+    pickBtn.textContent = pickLabel();
+  }
+
+  function renderPopList(filter) {
+    if (!procs) return;
+    const q = (filter || "").trim().toLowerCase();
+    let items = sortProcs(procs.items);
+    if (q) {
+      items = items.filter((p) =>
+        p.name.toLowerCase().includes(q) || String(p.pid).includes(q));
+    }
+    const rows = items.slice(0, 300).map((p) => `
+      <div class="as-pop-item${p.pid === targetPid ? " sel" : ""}" data-pid="${p.pid}" data-name="${esc(p.name)}">
+        <span class="pid">${p.pid}</span><span class="nm">${esc(p.name)}</span>
+      </div>`).join("");
+    popList.innerHTML = rows
+      + (items.length > 300 ? `<div class="as-pop-more">${translate("还有 {n} 项，继续输入缩小范围", { n: items.length - 300 })}</div>` : "")
+      || `<div class="as-pop-more">${translate("无匹配进程")}</div>`;
+    popList.querySelectorAll(".as-pop-item").forEach((d) => {
+      d.addEventListener("click", () => {
+        selectTarget(Number(d.dataset.pid), d.dataset.name);
+        closePop();
+      });
+    });
+  }
+
+  function openPop() {
+    popOpen = true;
+    pop.style.display = "";
+    search.value = "";
+    renderPopList("");
+    search.focus();
+  }
+  function closePop() {
+    popOpen = false;
+    pop.style.display = "none";
+  }
+  pickBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    popOpen ? closePop() : openPop();
+  });
+  search.addEventListener("input", () => renderPopList(search.value));
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePop();
+  });
+  pop.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => { if (popOpen) closePop(); });
+
+  function selectTarget(pid, name) {
+    targetPid = pid;
+    targetName = name || "";
+    renderPickerBtn();
+    loadAll(true);
+  }
+
+  /* ---- 进程列表：后台加载（渐进就绪） ---- */
   apiGet("/api/addrspace/processes").then(({ items, self }) => {
-    procs = { items, self };
-    targetPid = targetPid || deepPid || self;
-    renderPicker();
+    procs = { items: sortProcs(items), self };
+    const me = items.find((p) => p.pid === (targetPid ?? self)) ;
+    targetPid = targetPid ?? deepPid ?? self;
+    targetName = me?.name ?? (procs.items.find((p) => p.pid === targetPid)?.name ?? "");
+    renderPickerBtn();
     loadAll();
   }).catch(() => {
-    pick.innerHTML = `<option>${translate("进程列表加载失败")}</option>`;
+    pickBtn.textContent = translate("进程列表加载失败");
   });
 
-  function renderPicker() {
-    pick.innerHTML = "";
-    for (const p of procs.items) {
-      const o = document.createElement("option");
-      o.value = p.pid;
-      o.textContent = `${p.pid} · ${p.name}`;
-      if (p.pid === targetPid) o.selected = true;
-      pick.appendChild(o);
-    }
+  /* ---- 汇总：系统宏观独立排布；进程数据用小表 ---- */
+  function statRow(label, val) {
+    return `<tr><td class="k">${esc(label)}</td><td class="v">${esc(val)}</td></tr>`;
   }
-  pick.addEventListener("change", () => {
-    targetPid = Number(pick.value);
-    loadAll(true);
-  });
 
-  /* ---- 汇总卡 + 区域表 ---- */
   function renderSummary(s) {
-    const chip = (label, val) =>
-      `<div class="as-card"><span class="k">${esc(label)}</span><span class="v">${esc(val)}</span></div>`;
-    const stat = (label, val) =>
-      `<div class="as-stat"><span class="k">${esc(label)}</span><span class="v">${esc(val)}</span></div>`;
-    summaryEl.innerHTML = `
+    const sysHtml = `
+      <div class="as-sys">
+        <span class="k">${translate("系统内存负载")}</span><span class="v">${s.memory_load}%</span>
+        <span class="k">${translate("可用物理内存")}</span><span class="v">${esc(s.avail_phys)} / ${esc(s.total_phys)}</span>
+      </div>`;
+    const procHtml = `
       <div class="as-target">
         <h3>${esc(s.name)}</h3>
         <span class="as-chip${s.self ? " self" : ""}">${s.self ? translate("本进程") : `PID ${s.pid}`}</span>
       </div>
-      <div class="as-cards">
-        ${chip(translate("系统内存负载"), `${s.memory_load}%`)}
-        ${chip(translate("可用物理内存"), `${s.avail_phys} / ${s.total_phys}`)}
-        ${chip(translate("工作集"), s.working_set_mb === null ? "—" : `${s.working_set_mb} MB`)}
-        ${chip(translate("模块"), String(s.modules))}
+      <div class="as-mini">
+        ${statRow(translate("工作集"), s.working_set_mb === null ? "—" : `${s.working_set_mb} MB`)}
+        ${statRow(translate("模块"), String(s.modules))}
+        ${statRow(translate("区域总数"), String(s.regions_total))}
       </div>
-      <div class="as-stats">
-        ${stat(translate("区域总数"), String(s.regions_total))}
-        ${Object.entries(s.by_state).map(([k, v]) => stat(translate("状态 {k}", { k }), v)).join("")}
-        ${Object.entries(s.by_type).map(([k, v]) => stat(translate("类型 {k}", { k }), v)).join("")}
+      <div class="as-twin">
+        <table class="as-mini-table">
+          <thead><tr><th colspan="2">${translate("按状态")}</th></tr></thead>
+          <tbody>${Object.entries(s.by_state).map(([k, v]) => statRow(translate("状态 {k}", { k }), v)).join("")}</tbody>
+        </table>
+        <table class="as-mini-table">
+          <thead><tr><th colspan="2">${translate("按类型")}</th></tr></thead>
+          <tbody>${Object.entries(s.by_type).map(([k, v]) => statRow(translate("类型 {k}", { k }), v)).join("")}</tbody>
+        </table>
       </div>`;
+    summaryEl.innerHTML = sysHtml + procHtml;
   }
 
-  function renderRegions(r) {
-    const rows = r.items.map((row) => `
+  /* ---- 区域表：滚动哨兵懒加载 + 及时丢弃最旧页 ---- */
+  let nextOffset = 0;
+  let totalRegions = 0;
+  let domRows = 0;
+  let trimmed = 0;
+  let loadingPage = false;
+
+  function regionRowHtml(row) {
+    return `
       <tr class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
         <td class="mono">${esc(row.base)}</td>
         <td>${esc(row.size_h)}</td>
@@ -122,33 +208,109 @@ export async function mount(el) {
         <td>${esc(row.protect)}</td>
         <td>${esc(row.type)}</td>
         <td class="mono mod" title="${esc(row.module)}">${esc(row.module)}</td>
-      </tr>`).join("");
-    regionsEl.innerHTML = `
-      <table class="as-table">
-        <thead><tr>
-          <th>${translate("基址")}</th><th>${translate("大小")}</th><th>${translate("状态")}</th>
-          <th>${translate("保护")}</th><th>${translate("类型")}</th><th>${translate("映射")}</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-    moreEl.innerHTML = r.truncated
-      ? `<button type="button" class="as-btn" id="as-morebtn">${translate("加载更多（{a}/{b}）", { a: r.items.length, b: r.total })}</button>`
-      : "";
-    const mb = moreEl.querySelector("#as-morebtn");
-    if (mb) mb.addEventListener("click", () => loadRegions(r.items.length));
-    regionsEl.querySelectorAll("tr[data-rd='1']").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        regionsEl.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
-        tr.classList.add("sel");
-        loadHex(tr.dataset.addr);
-      });
+      </tr>`;
+  }
+
+  function bindRowEvents(tr) {
+    if (tr.dataset.rd !== "1") return;
+    tr.addEventListener("click", () => {
+      regionsEl.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+      tr.classList.add("sel");
+      loadHex(tr.dataset.addr);
     });
   }
 
+  function appendRegions(r) {
+    let tbody = regionsEl.querySelector("tbody");
+    if (!tbody) {
+      regionsEl.innerHTML = `
+        <table class="as-table">
+          <thead><tr>
+            <th>${translate("基址")}</th><th>${translate("大小")}</th><th>${translate("状态")}</th>
+            <th>${translate("保护")}</th><th>${translate("类型")}</th><th>${translate("映射")}</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>`;
+      tbody = regionsEl.querySelector("tbody");
+      regionsEl.appendChild(sentEl);   // innerHTML 重写会抹掉哨兵，必须挂回
+    }
+    const frag = document.createElement("tbody");
+    frag.innerHTML = r.items.map(regionRowHtml).join("");
+    for (const tr of [...frag.children]) {
+      bindRowEvents(tr);
+      tbody.appendChild(tr);
+      domRows++;
+    }
+    // 及时丢弃：DOM 行数超上限时移除最旧的行（从头拉到尾不累积）
+    if (domRows > maxRows()) {
+      const drop = domRows - maxRows();
+      for (let i = 0; i < drop; i++) tbody.firstElementChild?.remove();
+      domRows -= drop;
+      trimmed += drop;
+    }
+    totalRegions = r.total;
+    renderStatus();
+  }
+
+  function loadRegionsPage() {
+    if (loadingPage) return;
+    loadingPage = true;
+    const t0 = performance.now();
+    apiGet(`/api/addrspace/regions?pid=${targetPid}&offset=${nextOffset}&limit=${PAGE}`).then((r) => {
+      window.__asPerf = window.__asPerf || {};
+      window.__asPerf.regionsMs = Math.round(performance.now() - t0);
+      totalRegions = r.total;
+      if (nextOffset >= r.total && nextOffset > 0) {
+        renderStatus();   // 已到底
+        return;
+      }
+      nextOffset += r.items.length;
+      appendRegions(r);
+    }).catch((err) => {
+      regionsEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }).finally(() => { loadingPage = false; });
+  }
+
+  function resetRegions() {
+    nextOffset = 0;
+    totalRegions = 0;
+    domRows = 0;
+    trimmed = 0;
+    regionsEl.innerHTML = "";
+    installSentinel();
+    loadRegionsPage();
+  }
+
+  // 滚动哨兵：必须位于滚动容器（.as-regions）内部，进入视口即加载下一页
+  let io = null;
+  const sentEl = document.createElement("div");
+  sentEl.className = "as-sentinel";
+  sentEl.innerHTML = `<span class="table-meta"></span>`;
+  const statusEl = sentEl.querySelector(".table-meta");
+
+  function installSentinel() {
+    if (io) io.disconnect();
+    if (sentEl.isConnected) sentEl.remove();
+    regionsEl.appendChild(sentEl);
+    io = new IntersectionObserver((entries) => {
+      if (entries.some((en) => en.isIntersecting) && el.isConnected
+          && targetPid !== null && nextOffset < (totalRegions || Number.MAX_SAFE_INTEGER)) {
+        loadRegionsPage();
+      }
+    }, { rootMargin: "120px" });
+    io.observe(sentEl);
+  }
+
+  function renderStatus() {
+    statusEl.textContent = translate("已显示 {a} / {b} 个已跟踪区域", {
+      a: domRows + trimmed, b: totalRegions,
+    }) + (trimmed ? ` · ${translate("已丢弃 {n} 行", { n: trimmed })}` : "");
+  }
+
   function renderHex(d) {
-    const rows = [];
     const bytes = d.hex ? d.hex.split(" ").map((x) => parseInt(x, 16)) : [];
     const base = parseInt(d.addr, 16);
+    const rows = [];
     for (let i = 0; i < bytes.length; i += 16) {
       const line = bytes.slice(i, i + 16);
       const hexPart = line.map((b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -160,35 +322,23 @@ export async function mount(el) {
       <div class="as-hexbody">${rows.join("")}</div>`;
   }
 
-  /* ---- 数据加载（渐进：汇总先上、区域随后） ---- */
-  let regionOffset = 0;
-  let loading = false;
+  /* ---- 数据加载 ---- */
   function loadAll(reset = true) {
-    if (!targetPid || loading) return;
-    loading = true;
-    if (reset) regionOffset = 0;
+    if (!targetPid) return;
     wrapEl.style.display = "";
     el.querySelector("#as-loading").style.display = "none";
     apiGet(`/api/addrspace/summary?pid=${targetPid}`).then((s) => {
+      targetName = s.name;
+      renderPickerBtn();
       renderSummary(s);
-      window.__asPerf.summaryMs = Math.round(performance.now() - _t0);
     }).catch((err) => {
       summaryEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     });
-    loadRegions(0);
-    loading = false;
-  }
-
-  function loadRegions(offset) {
-    regionOffset = offset;
-    const t0 = performance.now();
-    apiGet(`/api/addrspace/regions?pid=${targetPid}&offset=${offset}&limit=400`).then((r) => {
-      window.__asPerf.regionsMs = Math.round(performance.now() - t0);
-      renderRegions(r);
-    }).catch((err) => {
-      regionsEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
-      moreEl.innerHTML = "";
-    });
+    if (reset) {
+      resetRegions();   // 内部已调用 loadRegionsPage
+    } else {
+      loadRegionsPage();
+    }
   }
 
   function loadHex(addr) {
@@ -200,7 +350,6 @@ export async function mount(el) {
 
   refreshBtn.addEventListener("click", () => loadAll(true));
 
-  autoBtn.classList.toggle("on", false);
   autoBtn.addEventListener("click", () => {
     const on = autoBtn.classList.toggle("on");
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
@@ -218,11 +367,4 @@ export async function mount(el) {
     targetPid = deepPid;
     loadAll();
   }
-
-  // 深链/语言切换等场景的重渲染由 router 统一处理；本页定时器随元素销毁自动失效
-  el.addEventListener("page-exit", () => {
-    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-  });
-
-  window.__asPerf.mountMs = Math.round(performance.now() - _t0);
 }

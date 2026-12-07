@@ -2386,17 +2386,61 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-chip.self { background: color-mix(in srgb, #66cc99 18%, transparent); color: #66cc99; }
 
 .as-summary { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
-.as-cards, .as-stats { display: flex; gap: 8px; flex-wrap: wrap; }
-.as-card, .as-stat {
-  display: flex; align-items: baseline; gap: 8px;
-  background: var(--ui-surface, #1c1c1c);
-  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px;
-  padding: 6px 10px;
+
+/* 系统宏观数据：独立排布（与进程无关），弱化色调 */
+.as-sys {
+  display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  font-size: 12px; color: var(--ui-text-muted, #999);
+  border: 1px solid color-mix(in srgb, var(--ui-border, #333) 60%, transparent);
+  border-radius: 6px; padding: 6px 10px;
 }
-.as-card .v { font-weight: 700; font-size: 13px; }
-.as-stat { padding: 3px 8px; }
-.as-stat .k, .as-card .k { color: var(--ui-text-muted, #888); font-size: 11px; }
-.as-stat .v { font-size: 12px; }
+.as-sys .k { color: var(--ui-text-muted, #888); font-size: 11px; }
+.as-sys .v { color: var(--ui-text, #ccc); font-weight: 600; margin-right: 6px; }
+
+/* 进程数据小表 */
+.as-mini { display: flex; flex-direction: column; }
+.as-mini .k { color: var(--ui-text-muted, #888); font-size: 11px; }
+.as-mini .v { font-size: 12px; font-weight: 600; }
+.as-twin { display: flex; gap: 10px; flex-wrap: wrap; }
+.as-mini-table {
+  border-collapse: collapse; font-size: 12px;
+  background: var(--ui-surface, #1c1c1c);
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; overflow: hidden;
+}
+.as-mini-table th {
+  text-align: left; padding: 4px 12px; font-size: 10.5px; font-weight: 600;
+  color: var(--ui-text-muted, #888);
+  border-bottom: 1px solid var(--ui-border, #2a2a2a);
+  background: color-mix(in srgb, var(--ui-accent) 6%, transparent);
+}
+.as-mini-table td { padding: 3px 12px; border-bottom: 1px solid color-mix(in srgb, var(--ui-border, #333) 40%, transparent); }
+.as-mini-table tr:last-child td { border-bottom: none; }
+.as-mini-table td.k { color: var(--ui-text-muted, #999); font-size: 11px; }
+.as-mini-table td.v { font-weight: 600; font-family: var(--moslab-font-mono, monospace); font-size: 11.5px; }
+
+/* taskmgr 式进程选择器 */
+.as-picker { position: relative; }
+.as-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  width: 340px; max-height: 420px; display: flex; flex-direction: column;
+  background: var(--ui-surface, #1c1c1c);
+  border: 1px solid var(--ui-border, #3a3a3a); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.as-pop .filter-input { margin: 8px; width: auto; }
+.as-pop-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 6px; }
+.as-pop-item {
+  display: flex; gap: 10px; align-items: baseline;
+  padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px;
+}
+.as-pop-item:hover { background: color-mix(in srgb, var(--ui-accent) 10%, transparent); }
+.as-pop-item.sel { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
+.as-pop-item .pid { font-family: var(--moslab-font-mono, monospace); color: var(--ui-text-muted, #999); flex: 0 0 auto; }
+.as-pop-item .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-pop-more { padding: 6px 10px; font-size: 11px; color: var(--ui-text-muted, #888); }
+
+/* 区域表滚动哨兵（位于滚动容器底部） */
+.as-sentinel { padding: 6px 0 2px; text-align: center; min-height: 26px; }
 
 .as-regions {
   flex: 1; min-height: 0; overflow-y: auto;
