@@ -218,47 +218,96 @@ def scan_shells() -> dict:
 
 DEFAULT_SHELL_ARGV = ["powershell.exe", "-NoLogo"]
 
+# 调试日志：环境变量 MOSLAB_SHELL_DEBUG=1 时逐步记录会话生命周期到 data/shell_debug.log
+# （最高级别逐步追踪：spawn 参数 / pid / 读循环逐次 / write / resize / 退出，全部带时间戳）
+_DEBUG = os.environ.get("MOSLAB_SHELL_DEBUG", "") == "1"
+_DEBUG_LOG = base_dir() / "data" / "shell_debug.log"
+
+
+def _dbg(msg: str) -> None:
+    if not _DEBUG:
+        return
+    try:
+        _DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(_DEBUG_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} +{time.monotonic()%1000:07.3f} {msg}\n")
+    except Exception:
+        pass
+
 
 class ShellSession:
-    """一个交互式 shell 会话（ConPTY，经 pywinpty）。
+    """一个交互式 shell 会话（伪终端，经 pywinpty）。
 
-    on_output(str) 由后台读线程回调；read() 阻塞，读到 EOF 返回空串后线程退出。
+    读循环运行在后台线程。pywinpty 以 PYWINPTY_BLOCK=0（非阻塞模式）实例化：
+    原生阻塞读（默认）在 conpty 后端输出管道异常时会永久挂死且无任何观测点，
+    非阻塞模式空数据返回 ''，真 EOF 走 EOFError——可观测、可恢复。
+    MOSLAB_SHELL_BACKEND=1 可切换老 winpty 后端（0=conpty，默认）做 A/B。
     """
 
     def __init__(self, argv: list[str] = None, cols: int = 100, rows: int = 30,
                  on_output=None, cwd: str | None = None) -> None:
         self.argv = argv or DEFAULT_SHELL_ARGV
+        self.on_output = on_output or (lambda data: None)
         self._lock = threading.Lock()
         self._closed = False
         self.exited = False
         self.exitstatus: int | None = None
+        self._first_output: float | None = None
+        self._t0 = time.monotonic()
 
+        _dbg(f"spawn begin argv={self.argv} cwd={cwd!r} dims=({rows},{cols})")
+        os.environ["PYWINPTY_BLOCK"] = "0"
+        backend = int(os.environ.get("MOSLAB_SHELL_BACKEND", "0") or 0)
         try:
-            self._pty = PtyProcess.spawn(self.argv, dimensions=(rows, cols), cwd=cwd)
+            self._pty = PtyProcess.spawn(self.argv, dimensions=(rows, cols), cwd=cwd,
+                                         backend=backend)
         except Exception as exc:
+            _dbg(f"spawn FAILED {exc!r}")
             raise MoslabError("shell_spawn_failed", f"shell 启动失败：{exc}") from exc
         self.pid = self._pty.pid
+        _dbg(f"spawn ok pid={self.pid} backend={backend} "
+             f"setup={time.monotonic()-self._t0:.3f}s")
 
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
 
     def _read_loop(self) -> None:
+        idle_spins = 0
         while True:
             try:
                 data = self._pty.read(4096)
-            except Exception:
+            except EOFError:
+                _dbg(f"pid={self.pid} read EOF after {time.monotonic()-self._t0:.3f}s")
                 break
-            if not data:   # EOF
+            except Exception as exc:
+                _dbg(f"pid={self.pid} read error {exc!r} after {time.monotonic()-self._t0:.3f}s")
                 break
+            if "0011Ignore" in data:
+                # 非阻塞模式下 pywinpty 内部线程的空读标记与真实数据合并时剥离
+                data = data.replace("0011Ignore", "")
+            if not data:
+                idle_spins += 1
+                if idle_spins % 250 == 0:   # 每 ~5s 一次心跳，避免刷屏
+                    _dbg(f"pid={self.pid} idle {time.monotonic()-self._t0:.1f}s "
+                         f"alive={self._pty.isalive()}")
+                time.sleep(0.02)
+                continue
+            idle_spins = 0
+            if self._first_output is None:
+                self._first_output = time.monotonic()
+                _dbg(f"pid={self.pid} FIRST OUTPUT at "
+                     f"{self._first_output-self._t0:.3f}s ({len(data)} bytes)")
             try:
                 self.on_output(data)
-            except Exception:
-                pass
+            except Exception as exc:
+                _dbg(f"pid={self.pid} on_output error {exc!r}")
         self.exited = True
         try:
             self.exitstatus = self._pty.exitstatus
         except Exception:
             self.exitstatus = None
+        _dbg(f"pid={self.pid} reader exited status={self.exitstatus} "
+             f"total={time.monotonic()-self._t0:.3f}s")
         if not self._closed:
             self.close()
 
@@ -267,8 +316,10 @@ class ShellSession:
             return
         with self._lock:
             try:
+                _dbg(f"pid={self.pid} write {len(data)} bytes")
                 self._pty.write(data)
             except Exception as exc:
+                _dbg(f"pid={self.pid} write FAILED {exc!r}")
                 raise MoslabError("shell_write_failed", f"写入失败：{exc}") from exc
 
     def resize(self, cols: int, rows: int) -> None:
@@ -278,14 +329,17 @@ class ShellSession:
         rows = max(2, min(int(rows), 200))
         with self._lock:
             try:
+                _dbg(f"pid={self.pid} resize {cols}x{rows}")
                 self._pty.setwinsize(rows, cols)
             except Exception as exc:
+                _dbg(f"pid={self.pid} resize FAILED {exc!r}")
                 raise MoslabError("shell_resize_failed", f"resize 失败：{exc}") from exc
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        _dbg(f"pid={self.pid} close alive={self._pty.isalive()}")
         try:
             if self._pty.isalive():
                 self._pty.terminate(force=True)

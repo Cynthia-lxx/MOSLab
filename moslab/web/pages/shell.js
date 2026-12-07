@@ -9,6 +9,11 @@ import { t } from "../i18n.js";
 
 const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
 
+// 会话持久化 store：SPA 内切页销毁页面 DOM，但模块状态常驻——
+// sessions/activeIdx 跨导航保留，重挂载时把原 pane 元素整体移回新容器，
+// xterm 缓冲、WebSocket 连接、结束态全部原地续用。
+const store = { sessions: [], activeIdx: -1, initialized: false };
+
 function readToken(name, fallback) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
@@ -47,8 +52,8 @@ export async function mount(el) {
   const newBtn = el.querySelector("#sh-new");
   const scanBtn = el.querySelector("#sh-scan");
 
-  const sessions = [];   // {shellId, name, ws, term, fit, pane, ended}
-  let activeIdx = -1;
+  const sessions = store.sessions;   // 与模块级 store 共享同一数组：旧监听器依然有效
+  let activeIdx = store.activeIdx;
 
   // shell 选择下拉
   function renderPicker() {
@@ -108,6 +113,7 @@ export async function mount(el) {
   function activate(i) {
     if (i < 0 || i >= sessions.length) return;
     activeIdx = i;
+    store.activeIdx = i;
     sessions.forEach((s, k) => {
       s.pane.style.display = k === i ? "" : "none";
     });
@@ -127,12 +133,14 @@ export async function mount(el) {
   function closeSession(i) {
     const s = sessions[i];
     if (!s) return;
+    if (s._onWinResize) window.removeEventListener("resize", s._onWinResize);
     try { s.ws.close(); } catch { /* 已断开 */ }
     try { s.term.dispose(); } catch { /* 已释放 */ }
     s.pane.remove();
     sessions.splice(i, 1);
     if (sessions.length === 0) {
       activeIdx = -1;
+      store.activeIdx = -1;
     } else {
       activate(Math.min(i, sessions.length - 1));
       return;
@@ -194,7 +202,8 @@ export async function mount(el) {
       rafPending = true;
       requestAnimationFrame(() => {
         rafPending = false;
-        if (session.ended || session !== sessions[activeIdx]) return;
+        // 活动位读模块级 store：旧挂载遗留的监听器也能拿到当前真实活动会话
+        if (session.ended || store.sessions[store.activeIdx] !== session) return;
         if (session.pane.style.display === "none") return;
         try {
           fit.fit();
@@ -205,6 +214,7 @@ export async function mount(el) {
       });
     };
     window.addEventListener("resize", syncSize);
+    session._onWinResize = syncSize;
     const ro = new ResizeObserver(syncSize);
     ro.observe(pane);
 
@@ -216,6 +226,16 @@ export async function mount(el) {
   newBtn.addEventListener("click", () => openSession(pick.value));
   pick.addEventListener("change", () => { defaultShell = shells.find((s) => s.id === pick.value); });
 
-  // 首次进入自动开一个默认 shell 会话
-  if (defaultShell) openSession(defaultShell.id);
+  if (sessions.length > 0) {
+    // 重挂载：把既有会话的 pane 元素整体移回新容器（appendChild 对已挂载
+    // 节点是移动语义），xterm 缓冲/WS/结束态随之原地恢复；此前处于
+    // 活动位的标签保持活动，激活路径会触发 fit + resize 重同步
+    sessions.forEach((s) => panesEl.appendChild(s.pane));
+    renderTabs();
+    activate(Math.min(Math.max(activeIdx, 0), sessions.length - 1));
+  } else if (!store.initialized && defaultShell) {
+    // 本页首次进入：自动开一个默认 shell 会话
+    openSession(defaultShell.id);
+  }
+  store.initialized = true;
 }
