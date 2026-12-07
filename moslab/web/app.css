@@ -2284,11 +2284,13 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .sh-tab-close:hover { color: #ff8787; background: color-mix(in srgb, #ff8787 14%, transparent); }
 .sh-shellpick {
+  margin-bottom: 7px;   /* 抬离 tabbar 下边线（标签保持贴线） */
   padding: 5px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
   border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; font-family: inherit;
 }
 .sh-shellpick:focus { border-color: var(--ui-accent); outline: none; }
 .sh-add {
+  margin-bottom: 7px;
   width: 26px; height: 26px; border: 1px solid var(--ui-border, #333); border-radius: 5px;
   background: none; color: var(--ui-text-muted, #888); font-size: 15px; line-height: 1;
   cursor: pointer; font-family: inherit;
@@ -2299,6 +2301,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sh-pane { display: block; }
 .sh-pane .sh-term { height: calc(100vh - 300px); min-height: 320px; padding: 8px 10px; background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a); border-radius: 6px; overflow: hidden; }
 .sh-scan {
+  margin-bottom: 7px;
   padding: 5px 10px; border: 1px solid var(--ui-border, #333); border-radius: 5px;
   background: none; color: var(--ui-text-muted, #888); font-size: 11.5px; font-family: inherit;
   cursor: pointer;
