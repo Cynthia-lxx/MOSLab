@@ -1750,9 +1750,9 @@ export async function mount(el) {
   function composeView() {
     countSlots();
     const wrap = document.createElement("div");
+    wrap.className = "pg-fill";   // 视图占满内容区：画布与结果各自内部滚动，视图本体不滚
     const panel = document.createElement("div");
     panel.className = "panel pg-steps";
-    panel.style.marginBottom = "12px";
     const h = document.createElement("h3");
     h.textContent = translate("编排（{n} 个顶层块）", { n: program.length });
     panel.appendChild(h);
@@ -1783,10 +1783,13 @@ export async function mount(el) {
       wrap.appendChild(bn);
     }
     if (session) {
+      const resBlock = document.createElement("div");
+      resBlock.className = "pg-session-block";
       const h2 = document.createElement("h3");
       h2.textContent = translate("最近一次执行");
       h2.style.margin = "0 0 10px";
-      wrap.append(h2, renderSession(session));
+      resBlock.append(h2, renderSession(session));
+      wrap.appendChild(resBlock);
     }
     return wrap;
   }
@@ -1794,9 +1797,9 @@ export async function mount(el) {
   /* ---- ASM：同一编排的汇编形态（可编辑，自动双向同步） ---- */
   function asmView() {
     const wrap = document.createElement("div");
+    wrap.className = "pg-fill";   // 视图占满内容区：编辑器内部滚动，结果区固定可见
     const panel = document.createElement("div");
     panel.className = "panel";
-    panel.style.marginBottom = "12px";
     const headRow = document.createElement("div");
     headRow.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px";
     const h = document.createElement("h3");
@@ -1820,7 +1823,7 @@ export async function mount(el) {
     ta.id = "pg-asm-ta";
     ta.spellcheck = false;
     ta.setAttribute("wrap", "off");
-    ta.style.cssText = "height:420px;resize:vertical";
+    ta.style.cssText = "height:100%;resize:none";   // 高度由弹性布局接管，编辑器内部滚动
     const pre = document.createElement("pre");
     pre.id = "pg-asm-hl";
     const editor = document.createElement("div");
@@ -1843,31 +1846,7 @@ export async function mount(el) {
       pre.scrollLeft = ta.scrollLeft;
     });
     syncHl();
-    const btnRow = document.createElement("div");
-    btnRow.style.cssText = "display:flex;gap:8px;margin:10px 0;flex-wrap:wrap";
-    const checkBtn = document.createElement("ui-button");
-    checkBtn.setAttribute("data-i18n-key", "组装校验");
-    const out = document.createElement("div");
-    out.style.marginTop = "8px";
-    checkBtn.addEventListener("click", async () => {
-      // 占位地址组装：跳过数据/标签/伪指令，call 与跳转目标替换为 0，内存标签替换为 [rip]
-      const body = asmText.split("\n").map((l) => l.replace(/;.*$/, "").trim())
-        .filter((l) => l && !/^\.L/.test(l) && !/^(entry:|ret|BITS|default|section|align|global)/.test(l)
-          && !/\b(dq|du|dw|times)\b/.test(l))
-        .map((l) => l.replace(/^(j\w+|call)\s+\S+$/, "$1 0").replace(/\[(slot|buf|str)[^\]]*\]/g, "[rip]"));
-      if (!body.length) {
-        out.innerHTML = `<p class="table-meta">${translate("（没有可校验的指令）")}</p>`;
-        return;
-      }
-      try {
-        const r = await apiPost("/api/winapi/asm", { text: body.join("\n") });
-        out.innerHTML = `<p class="table-meta">${translate("组装校验通过：{n} 条指令 / {size} 字节（占位地址组装，仅验证每条都是合法 x86-64）", { n: r.roundtrip.length, size: r.size })}</p>`;
-      } catch (err) {
-        out.innerHTML = `<div class="error-box"><span class="code">${esc(err.code)}</span> — ${esc(err.message)}</div>`;
-      }
-    });
-    btnRow.appendChild(checkBtn);
-    panel.append(editor, btnRow, out);
+    panel.append(editor, asmOut);
     wrap.appendChild(panel);
     return wrap;
   }
@@ -1921,6 +1900,7 @@ export async function mount(el) {
     currentTab = v;
     tabsEl.setAttribute("value", v);
     composeBtns.style.display = v === "queue" ? "" : "none";   // 编排按钮仅编排页可见
+    asmCheckBtn.style.display = v === "asm" ? "" : "none";     // 组装校验仅汇编页可见
     swapContent(bodyEl, () => viewFor(v), { outMs: 90, inMs: 320 });
   }
   tabsEl.addEventListener("ui-select", (e) => showTab(e.detail.value));
@@ -2006,6 +1986,31 @@ export async function mount(el) {
   });
   composeBtns.append(runBtn, clrBtn, nameInput, saveBtn);
   headActions.appendChild(composeBtns);
+
+  /* 组装校验按钮 + 结果区：页头右侧（仅「汇编」tab 可见），结果区留在汇编面板内 */
+  const asmOut = document.createElement("div");
+  asmOut.style.marginTop = "8px";
+  const asmCheckBtn = document.createElement("ui-button");
+  asmCheckBtn.setAttribute("data-i18n-key", "组装校验");
+  asmCheckBtn.style.display = "none";   // 初始 tab 是调用卡
+  asmCheckBtn.addEventListener("click", async () => {
+    // 占位地址组装：跳过数据/标签/伪指令，call 与跳转目标替换为 0，内存标签替换为 [rip]
+    const body = asmText.split("\n").map((l) => l.replace(/;.*$/, "").trim())
+      .filter((l) => l && !/^\.L/.test(l) && !/^(entry:|ret|BITS|default|section|align|global)/.test(l)
+        && !/\b(dq|du|dw|times)\b/.test(l))
+      .map((l) => l.replace(/^(j\w+|call)\s+\S+$/, "$1 0").replace(/\[(slot|buf|str)[^\]]*\]/g, "[rip]"));
+    if (!body.length) {
+      asmOut.innerHTML = `<p class="table-meta">${translate("（没有可校验的指令）")}</p>`;
+      return;
+    }
+    try {
+      const r = await apiPost("/api/winapi/asm", { text: body.join("\n") });
+      asmOut.innerHTML = `<p class="table-meta">${translate("组装校验通过：{n} 条指令 / {size} 字节（占位地址组装，仅验证每条都是合法 x86-64）", { n: r.roundtrip.length, size: r.size })}</p>`;
+    } catch (err) {
+      asmOut.innerHTML = `<div class="error-box"><span class="code">${esc(err.code)}</span> — ${esc(err.message)}</div>`;
+    }
+  });
+  headActions.appendChild(asmCheckBtn);
 
   /* ---- 我的编排：SQLite 持久化保存/载入/删除 ---- */
   const myToggle = document.createElement("button");

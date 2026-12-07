@@ -1455,9 +1455,26 @@ html, body {
 .pg-badge.warn { background: color-mix(in srgb, #ffcc22 20%, transparent); color: #ffcc22; }
 .pg-right { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .pg-body { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; padding-right: 4px; }
-/* 编排画布：固定最小高度（空编排时也是完整投放区），内容超出由 .pg-body 滚动 */
+
+/* 填充式视图（编排/汇编）：占满 .pg-body，不产生整体滚动；
+   超界滚动收敛到画布（编排）/编辑器与结果区（汇编）内部 */
+.pg-fill {
+  height: 100%; min-height: 0;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.pg-fill > .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pg-fill .pg-steps { gap: 0; }
+.pg-session-block {
+  flex: 0 0 auto; max-height: 38%; overflow-y: auto;
+  padding-right: 4px;
+}
+.asm-editor { flex: 1; min-height: 160px; }
+.asm-editor textarea { height: 100%; }
+.pg-fill > .panel .pg-desync-banner { flex: 0 0 auto; }
+.pg-fill .pg-asm-result, .pg-fill #pg-asm-banner { flex: 0 0 auto; }
+/* 编排画布：弹性占满剩余高度，块多时画布内部滚动（视图本体不滚） */
 .pg-canvas {
-  min-height: 560px; padding: 10px;
+  flex: 1; min-height: 140px; overflow-y: auto; padding: 10px;
   border: 1px dashed color-mix(in srgb, var(--ui-border) 85%, transparent);
   border-radius: 8px;
   background: color-mix(in srgb, var(--ui-accent) 3%, transparent);
