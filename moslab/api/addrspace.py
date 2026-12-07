@@ -1,11 +1,20 @@
 # -*- coding: utf-8 -*-
 """Address Space 只读检查器的 REST 层（薄转发，范式同 api/shell.py：错误直接 raise）。"""
 from fastapi import APIRouter, Query
+from fastapi.responses import FileResponse
 
-from moslab.core.addrspace import hex_preview, list_processes, regions, summary
+from moslab.core.addrspace import (hex_preview, list_processes, locate,
+                                   module_info, regions, summary)
 from moslab.core.errors import MoslabError
 
 router = APIRouter()
+
+
+def _parse_hex(value: str, what: str) -> int:
+    try:
+        return int(value, 16)
+    except (ValueError, TypeError) as exc:
+        raise MoslabError("as_bad_addr", f"{what}格式无效（需十六进制）") from exc
 
 
 @router.get("/processes")
@@ -27,7 +36,21 @@ def get_regions(pid: int = Query(...), limit: int = 400, offset: int = 0,
 
 @router.get("/hex")
 def get_hex(pid: int = Query(...), addr: str = Query(...), length: int = 128):
-    try:
-        return hex_preview(pid, int(addr, 16), length)
-    except ValueError as exc:
-        raise MoslabError("as_bad_addr", "地址格式无效（需十六进制）") from exc
+    return hex_preview(pid, _parse_hex(addr, "地址"), length)
+
+
+@router.get("/locate")
+def get_locate(pid: int = Query(...), addr: str = Query(...)):
+    return locate(pid, _parse_hex(addr, "地址"))
+
+
+@router.get("/module")
+def get_module(pid: int = Query(...), base: str = Query(...)):
+    return module_info(pid, _parse_hex(base, "基址"))
+
+
+@router.get("/module-file")
+def get_module_file(pid: int = Query(...), base: str = Query(...)):
+    # 白名单：仅限目标进程已加载的模块文件本身
+    info = module_info(pid, _parse_hex(base, "基址"))
+    return FileResponse(info["path"], filename=info["name"])

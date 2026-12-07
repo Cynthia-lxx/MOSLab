@@ -95,29 +95,102 @@ _desc_by_path: dict[str, str] = {}     # exe 完整路径 -> FileDescription（"
 _desc_pending: set[str] = set()        # 已 kick、尚未完成读取的路径
 
 
-def _file_description(path: str) -> str:
-    """读 exe/dll 版本资源的 FileDescription；任何失败返回 ""（只读文件访问）。"""
+def _version_fields(path: str) -> dict:
+    """读 exe/dll 版本资源的常用 StringFileInfo 字段；任何失败返回 {}（只读文件访问）。"""
     try:
         size = ver.GetFileVersionInfoSizeW(path, None)
         if not size:
-            return ""
+            return {}
         data = ctypes.create_string_buffer(size)
         if not ver.GetFileVersionInfoW(path, 0, size, data):
-            return ""
+            return {}
         p = ctypes.c_void_p()
         vlen = wt.UINT()
         if (not ver.VerQueryValueW(data, "\\VarFileInfo\\Translation",
                                    ctypes.byref(p), ctypes.byref(vlen))
                 or vlen.value < 4 or not p.value):
-            return ""
+            return {}
         lang_cp = ctypes.cast(p, ctypes.POINTER(wt.DWORD)).contents.value
         # Translation DWORD：低字 = langID，高字 = codepage（子键形如 040904B0）
-        sub = f"\\StringFileInfo\\{(lang_cp & 0xFFFF):04X}{(lang_cp >> 16):04X}\\FileDescription"
-        if not ver.VerQueryValueW(data, sub, ctypes.byref(p), ctypes.byref(vlen)) or not p.value:
-            return ""
-        return ctypes.wstring_at(p, max(0, vlen.value - 1)).strip()
+        prefix = f"\\StringFileInfo\\{(lang_cp & 0xFFFF):04X}{(lang_cp >> 16):04X}\\"
+        out = {}
+        for key in ("FileDescription", "FileVersion", "ProductName", "CompanyName"):
+            sub = prefix + key
+            if ver.VerQueryValueW(data, sub, ctypes.byref(p), ctypes.byref(vlen)) and p.value:
+                val = ctypes.wstring_at(p, max(0, vlen.value - 1)).strip()
+                if val:
+                    out[key] = val
+        return out
     except Exception:
-        return ""
+        return {}
+
+
+def _file_description(path: str) -> str:
+    """读 exe/dll 版本资源的 FileDescription；任何失败返回 ""（只读文件访问）。"""
+    return _version_fields(path).get("FileDescription", "")
+
+
+def locate(pid: int, addr: int) -> dict:
+    """地址定位：addr 落在哪个区域 / 哪个模块内（含偏移）。只读。"""
+    h = _open(pid, PROCESS_VM_READ)
+    if not h:
+        raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
+    try:
+        mods = _module_records(h)
+        for mbi in _walk_regions(h, 0x7FFFFFFEFFFF):
+            base = mbi.BaseAddress or 0
+            if base <= addr < base + mbi.RegionSize:
+                mod = next((m for m in mods
+                            if m["base"] and m["base"] <= addr < m["base"] + m["size"]), None)
+                return {
+                    "addr": f"0x{addr:012X}",
+                    "found": True,
+                    "region": {
+                        "base": f"0x{base:012X}",
+                        "size": mbi.RegionSize,
+                        "size_h": _human(mbi.RegionSize),
+                        "state": _STATE_NAME.get(mbi.State, hex(mbi.State)),
+                        "protect": _protect_name(mbi.Protect),
+                        "type": _TYPE_NAME.get(mbi.Type, hex(mbi.Type)) if mbi.State == MEM_COMMIT else "-",
+                        "readable": _is_readable(mbi.Protect, mbi.State),
+                    },
+                    "region_offset": addr - base,
+                    "module": ({"name": mod["name"], "path": mod["path"],
+                                "size": mod["size"], "offset": addr - mod["base"]}
+                               if mod else None),
+                }
+        return {"addr": f"0x{addr:012X}", "found": False}
+    finally:
+        _close(h)
+
+
+def module_info(pid: int, base: int) -> dict:
+    """模块档案：路径 / 映像大小 / 文件 stat / 版本信息。只读。"""
+    h = _open(pid, PROCESS_VM_READ)
+    if not h:
+        raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
+    try:
+        recs = _module_records(h)
+        mod = next((m for m in recs if m["base"] == base), None)
+        if not mod:
+            raise MoslabError("as_no_module", "指定基址不是该进程的模块")
+        file_stat = None
+        try:
+            s = os.stat(mod["path"])
+            file_stat = {"size": s.st_size, "mtime": int(s.st_mtime)}
+        except OSError:
+            pass
+        return {
+            "pid": pid,
+            "base": f"0x{base:012X}",
+            "name": mod["name"],
+            "path": mod["path"],
+            "size": mod["size"],
+            "file": file_stat,
+            "version": _version_fields(mod["path"]),
+        }
+    finally:
+        _close(h)
 
 
 def _fill_desc_thread(paths: list[str]) -> None:
@@ -190,8 +263,13 @@ def _walk_regions(h: int, max_addr: int):
         addr += mbi.RegionSize   # 64 位线性推进（32 位截断会在 4GB 边界回卷死循环）
 
 
+class MODULEINFO(ctypes.Structure):
+    _fields_ = [("lpBaseOfDll", ctypes.c_void_p), ("SizeOfImage", wt.DWORD),
+                ("EntryPoint", ctypes.c_void_p)]
+
+
 def _module_map(h: int) -> dict:
-    """模块基址 -> 名字（打不开 VM_READ 的进程返回空表）。"""
+    """模块基址 -> {name, path}（打不开 VM_READ 的进程返回空表）。"""
     needed = wt.DWORD()
     arr = (ctypes.c_void_p * 4096)()
     LIST_MODULES_ALL = 0x03
@@ -201,11 +279,23 @@ def _module_map(h: int) -> dict:
     count = min(4096, needed.value // ctypes.sizeof(ctypes.c_void_p))
     out = {}
     buf = ctypes.create_unicode_buffer(1024)
+    mi = MODULEINFO()
     for i in range(count):
         base = arr[i]
-        if psapi.GetModuleFileNameExW(h, ctypes.c_void_p(base), buf, 1024):
-            out[base] = os.path.basename(buf.value)
+        hmod = ctypes.c_void_p(base)
+        if not psapi.GetModuleFileNameExW(h, hmod, buf, 1024):
+            continue
+        path = buf.value
+        size = 0
+        if psapi.GetModuleInformation(h, hmod, ctypes.byref(mi), ctypes.sizeof(mi)):
+            size = mi.SizeOfImage
+        out[base] = {"name": os.path.basename(path), "path": path, "size": size}
     return out
+
+
+def _module_records(h: int) -> list:
+    """[{base, name, path, size}]，按基址升序。"""
+    return [{"base": b, **v} for b, v in sorted(_module_map(h).items())]
 
 
 def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = True) -> dict:
@@ -232,6 +322,7 @@ def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = Tru
             total += 1
             if offset <= idx < offset + limit:
                 base = mbi.BaseAddress or 0
+                mod = mods.get(mbi.AllocationBase or 0)
                 rows.append({
                     "base": f"0x{base:012X}",
                     "size": mbi.RegionSize,
@@ -239,7 +330,8 @@ def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = Tru
                     "state": state,
                     "protect": _protect_name(mbi.Protect),
                     "type": _TYPE_NAME.get(mbi.Type, "-") if mbi.State == MEM_COMMIT else "-",
-                    "module": mods.get(mbi.AllocationBase or 0, ""),
+                    "module": mod["name"] if mod else "",
+                    "module_base": (f"0x{(mbi.AllocationBase or 0):012X}") if mod else None,
                     "readable": _is_readable(mbi.Protect, mbi.State),
                     "_base": base,
                 })

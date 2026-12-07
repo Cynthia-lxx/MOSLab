@@ -1,13 +1,17 @@
-"""System info / health check endpoints."""
+"""System info / health check / shell-out helpers."""
 
 from __future__ import annotations
 
+import os
 import platform
+import subprocess
 import sys
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 
 from moslab import __version__
+from moslab.core.errors import MoslabError
 
 router = APIRouter()
 
@@ -28,3 +32,17 @@ def system_info() -> dict:
 @router.get("/health")
 def health() -> dict:
     return {"ok": True}
+
+
+class ExploreBody(BaseModel):
+    path: str
+
+
+@router.post("/explore")
+def explore(body: ExploreBody) -> dict:
+    """在资源管理器中定位本地文件/目录（无害 shell-out，仅 explorer /select）。"""
+    path = os.path.abspath(body.path)
+    if not os.path.exists(path):
+        raise MoslabError("sys_path_missing", "文件不存在")
+    subprocess.Popen(["explorer", f"/select,{path}"])
+    return {"ok": True, "path": path}

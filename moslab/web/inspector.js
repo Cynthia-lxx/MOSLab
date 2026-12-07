@@ -1,0 +1,410 @@
+/* 检视叠加卡片（inspector popover）：
+ *
+ * 轻触页面上的数字 / 地址 / 大小 / 字符 / 模块，弹出一张小卡片给出解读。
+ * 通用组件：任何页面 import 本模块并 installInspector() 即可；
+ * 可检视元素用 data-inspect 属性标注（事件委托，一次安装全站生效）：
+ *   data-inspect="n:0xA871633"     数字（dec/hex 均可）：进制、类型、bit、时间戳解读
+ *   data-inspect="a:0x000064180000" 地址：数值换算 + 4K 页拆解 + 所在区域/模块（钩子）
+ *   data-inspect="s:659456"        字节数：精确值、页数、2 的幂、参照物比例
+ *   data-inspect="c:100"           字符（码点数值）：名称、类别、转义
+ *   data-inspect="m:19644:0x7FFA1230000"  模块：路径/大小/版本 + 资源管理器定位/下载
+ *
+ * 地址定位钩子：页面可注册 registerAddressLocator(fn(addr:number) → Promise)，
+ * 注册后 a: 卡片会异步补上目标进程的区域/模块定位信息（如地址空间页）。
+ * 形式参考 NTLab resedit-imgedit 的 overlay（本组件为轻量 popover 版）：
+ * 每次调用新建卡片、关闭即销毁；Esc/点击外部关闭；动效走 --motion-scale。
+ */
+import { apiGet, apiPost } from "./api.js";
+import { t as translate } from "./i18n.js";
+
+/* ---- 常量表 ---- */
+
+const ASCII_NAMES = [
+  "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "TAB", "LF",
+  "VT", "FF", "CR", "SO", "SI", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK",
+  "SYN", "ETB", "CAN", "EM", "SUB", "ESC", "FS", "GS", "RS", "US",
+];
+
+const ESCAPES = { 0: "\\0", 8: "\\b", 9: "\\t", 10: "\\n", 13: "\\r", 27: "\\e" };
+
+// 大小参照锚点（字节数 -> i18n 键）
+const SIZE_ANCHORS = [
+  [1, "1 个字符"],
+  [512, "MBR 扇区"],
+  [4096, "1 个内存页"],
+  [65536, "区域分配粒度"],
+  [1440 * 1024, '3.5" 软盘'],
+  [700 * 1024 * 1024, "CD-ROM"],
+  [4700 * 1024 * 1024, "DVD-5"],
+  [25 * 1024 * 1024 * 1024, "蓝光单层"],
+  [128 * 1024 * 1024 * 1024 * 1024, "64 位用户地址空间"],
+];
+
+const INT_TYPES = [
+  ["int8", -0x80, 0x7f], ["uint8", 0, 0xff],
+  ["int16", -0x8000, 0x7fff], ["uint16", 0, 0xffff],
+  ["int32", -0x80000000, 0x7fffffff], ["uint32", 0, 0xffffffff],
+  ["int64", -0x8000000000000000, 0x7fffffffffffffff], ["uint64", 0, 0xffffffffffffffff],
+];
+
+/* ---- 工具 ---- */
+
+function fmtInt(n) {
+  return n.toLocaleString("en-US");
+}
+
+// 解析为 BigInt（64 位精度安全）；支持 0x 前缀与十进制，失败返回 null
+function parseBig(text) {
+  const t = String(text).replace(/[() ]/g, "");
+  try {
+    if (/^0x[0-9a-f]+$/i.test(t)) return BigInt(t);
+    if (/^\d+$/.test(t)) return BigInt(t);
+  } catch { /* fallthrough */ }
+  return null;
+}
+
+function fmtBig(b) {
+  // < 2^53 走本地化数字，更大时十进制直出（少见）
+  return b < 9007199254740992n ? fmtInt(Number(b)) : b.toString(10);
+}
+
+function humanSize(n) {
+  // 进入 return 时 n 已是当前单位的值（KB 起每轮迭代已除过 1024）
+  for (const unit of ["B", "KB", "MB", "GB", "TB"]) {
+    if (n < 1024 || unit === "TB") {
+      return unit === "B" ? `${n} B` : `${n.toFixed(1)} ${unit}`;
+    }
+    n /= 1024;
+  }
+  return `${n.toFixed(1)} TB`;
+}
+
+function fmtDate(ms) {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium", timeStyle: "short",
+    }).format(new Date(ms));
+  } catch {
+    return String(ms);
+  }
+}
+
+/* ---- 行构造 ---- */
+
+function kvRow(label, valueHtml, mono = true) {
+  return `<div class="insp-row"><span class="k">${translate(label)}</span>`
+    + `<span class="v${mono ? " mono" : ""}">${valueHtml}</span></div>`;
+}
+
+function groupBin(big, bits) {
+  // 按 8 位分组显示二进制 + 每组 bit 范围标尺
+  const width = bits;
+  const chunks = [];
+  for (let hi = width - 1; hi >= 0; hi -= 8) {
+    const lo = hi - 7;
+    let s = "";
+    for (let b = hi; b >= lo; b--) s += ((big >> BigInt(b)) & 1n).toString();
+    chunks.push({ label: `${hi}..${lo}`, bits: s });
+  }
+  return chunks.map((c) =>
+    `<span class="insp-bin-group"><span class="rng">${c.label}</span><span class="bits">${c.bits}</span></span>`
+  ).join("");
+}
+
+function renderNumber(raw) {
+  const B = parseBig(raw);
+  if (B === null || B < 0n) {
+    return `<div class="insp-empty">${translate("无法解析为非负整数")}</div>`;
+  }
+  const n = Number(B);
+  const bits = B > 0xffffffffn ? 64 : 32;
+  const fits = INT_TYPES.filter(([, lo, hi]) => n >= lo && n <= hi)
+    .map(([name]) => `<code>${name}</code>`).join(" ");
+  const le = [];
+  let v = B;
+  for (let i = 0; i < 8; i++) {
+    le.push((Number(v & 0xffn)).toString(16).padStart(2, "0").toUpperCase());
+    v >>= 8n;
+  }
+  const bytes = B <= 0xffn ? 1 : B <= 0xffffn ? 2 : B <= 0xffffffffn ? 4 : 8;
+  const popcount = (B.toString(2).match(/1/g) || []).length;
+  const isPow2 = B > 0n && (B & (B - 1n)) === 0n;
+
+  let rows = "";
+  rows += kvRow("十六进制", `0x${B.toString(16).toUpperCase().padStart(bytes * 2, "0")}`);
+  rows += kvRow("十进制", fmtBig(B));
+  rows += kvRow("八进制", `0o${B.toString(8)}`);
+  rows += `<div class="insp-row col"><span class="k">${translate("二进制")}（${bits} 位）</span>`
+    + `<span class="insp-bin">${groupBin(B, bits)}</span></div>`;
+  rows += kvRow(translate("字节序（小端 / {b} B）", { b: bytes }), le.slice(0, bytes).join(" "));
+  if (fits) rows += kvRow("可容纳类型", fits, false);
+  rows += kvRow("置位 / 是否 2 的幂", `${popcount} / ${isPow2 ? translate("是") + (B > 1n ? `（2^${B.toString(2).length - 1}）` : "") : translate("否")}`);
+
+  // 时间戳解读（条件显示）
+  const tsRows = [];
+  if (B >= 100000000n && B < 4102444800n) {
+    tsRows.push(kvRow("Unix 时间戳（秒）", fmtDate(Number(B) * 1000), false));
+  }
+  if (B >= 1000000000000n && B < 4102444800000n) {
+    tsRows.push(kvRow("Unix 时间戳（毫秒）", fmtDate(Number(B)), false));
+  }
+  if (B > 0xffffffffn && B < 2650467744000000000n) {
+    tsRows.push(kvRow("Windows FILETIME（1601 起 100ns）", fmtDate(Number(B / 10000n) - 116444736000), false));
+  }
+  return rows + tsRows.join("");
+}
+
+function renderSize(raw) {
+  const n = parseInt(String(raw).replace(/[() ]/g, ""), 10);
+  if (!Number.isFinite(n) || n < 0) {
+    return `<div class="insp-empty">${translate("无法解析为字节数")}</div>`;
+  }
+  const pages = Math.ceil(n / 4096);
+  const pow = Number.isInteger(Math.log2(n)) && n > 0 ? Math.log2(n) : null;
+  let rows = "";
+  rows += kvRow("精确大小", `${fmtInt(n)} ${translate("字节")}`);
+  rows += kvRow("换算", `${humanSize(n)}（1024 进制）`);
+  rows += kvRow("4KB 页数", pages === 1 ? "1" : `${fmtInt(pages)}（${translate("页内余量")} ${fmtInt(n % 4096)}）`);
+  if (pow !== null) rows += kvRow("2 的幂", `2^${pow}`);
+  // 参照：最近的上下两个锚点
+  const ratios = SIZE_ANCHORS
+    .map(([v, key]) => ({ key, r: n / v, abs: Math.abs(n / v - 1) }))
+    .sort((a, b) => a.abs - b.abs)
+    .slice(0, 2);
+  const refs = ratios
+    .filter((x) => x.r > 1 / 1024)
+    .map((x) => {
+      const r = x.r >= 1 ? x.r : 1 / x.r;
+      const dir = x.r >= 1 ? "" : "1/";
+      const shown = r >= 10 ? Math.round(r) : Number(r.toFixed(2));
+      return `<div class="insp-ref">${translate(x.key)} ${dir}≈ ×${fmtInt(shown)}</div>`;
+    })
+    .join("");
+  if (refs) rows += `<div class="insp-row col"><span class="k">${translate("参照")}</span><span class="insp-refs">${refs}</span></div>`;
+  return rows;
+}
+
+function charInfo(cp) {
+  if (cp < 32) {
+    return { name: ASCII_NAMES[cp] || "control", ctrl: true, esc: ESCAPES[cp] || null };
+  }
+  if (cp === 127) {
+    return { name: "DEL", ctrl: true, esc: null };
+  }
+  const ch = String.fromCharCode(cp);
+  if (cp < 128) {
+    const esc = ESCAPES[cp];
+    return { name: `'${ch === "\\" || ch === "'" ? `\\${ch}` : ch}'`, ctrl: false, esc };
+  }
+  return { name: translate("非 ASCII 字符"), ctrl: false, esc: null };
+}
+
+function renderChar(raw) {
+  const cp = parseInt(String(raw), 10);
+  if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff) {
+    return `<div class="insp-empty">${translate("无效码点")}</div>`;
+  }
+  const info = charInfo(cp);
+  const ch = String.fromCharCode(cp);
+  let rows = "";
+  rows += `<div class="insp-char">${ch === " " ? "␠" : esc(ch)}</div>`;
+  rows += kvRow("码点", `U+${cp.toString(16).toUpperCase().padStart(4, "0")}（${fmtInt(cp)}）`);
+  rows += kvRow("UTF-8", [...new TextEncoder().encode(ch)]
+    .map((b) => "0x" + b.toString(16).toUpperCase().padStart(2, "0")).join(" "));
+  rows += kvRow("名称", esc(info.name), false);
+  rows += kvRow("类别", info.ctrl ? translate("控制字符") : translate("可打印"), false);
+  if (info.esc) rows += kvRow("转义", info.esc);
+  return rows;
+}
+
+function renderAddressBase(raw) {
+  const text = String(raw).replace(/[() ]/g, "");
+  const n = parseInt(text, 16);
+  if (!Number.isFinite(n) || n < 0) {
+    return `<div class="insp-empty">${translate("无法解析为十六进制地址")}</div>`;
+  }
+  let rows = "";
+  rows += kvRow("十六进制", `0x${n.toString(16).toUpperCase().padStart(12, "0")}`);
+  rows += kvRow("十进制", fmtInt(n));
+  rows += kvRow("4KB 页 / 页内偏移", `#${fmtInt(n >> 12)} + 0x${(n & 0xfff).toString(16).toUpperCase()}`);
+  return rows;
+}
+
+/* ---- 地址定位钩子与模块卡 ---- */
+
+let addressLocator = null;   // fn(addr:number) -> Promise<{found,...}>
+
+export function registerAddressLocator(fn) {
+  addressLocator = fn;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+async function fillAddress(rowsEl, addr) {
+  if (!addressLocator) return;
+  try {
+    const loc = await addressLocator(addr);
+    if (!rowsEl.isConnected) return;
+    if (!loc || !loc.found) {
+      rowsEl.insertAdjacentHTML("beforeend",
+        kvRow("所在区域", translate("未在已枚举区域中"), false));
+      return;
+    }
+    const g = loc.region;
+    rowsEl.insertAdjacentHTML("beforeend", `
+      <div class="insp-sep"></div>
+      ${kvRow("所在区域", `0x${g.base.slice(2).replace(/^0+/, "") || "0"} … ${g.size_h}`)}
+      ${kvRow("区域偏移", `+0x${loc.region_offset.toString(16).toUpperCase()}`)}
+      ${kvRow("区域属性", `${g.state} · ${g.protect} · ${g.type}`, false)}
+      ${loc.module ? kvRow("所属模块", esc(loc.module.name)
+        + ` <span class="dim">+0x${loc.module.offset.toString(16).toUpperCase()}</span>`) : ""}
+    `);
+  } catch {
+    if (rowsEl.isConnected) {
+      rowsEl.insertAdjacentHTML("beforeend", kvRow("所在区域", translate("定位失败"), false));
+    }
+  }
+}
+
+async function fillModule(rowsEl, pid, base) {
+  try {
+    const info = await apiGet("/api/addrspace/module", { pid, base });
+    if (!rowsEl.isConnected) return;
+    const verRows = Object.entries(info.version || {})
+      .map(([k, v]) => kvRow(k, esc(v), false)).join("");
+    rowsEl.innerHTML = `
+      <div class="insp-modname mono">${esc(info.name)}</div>
+      <div class="insp-path mono">${esc(info.path)}</div>
+      <div class="insp-sep"></div>
+      ${kvRow("映像大小", info.size ? humanSize(info.size) : "—")}
+      ${info.file ? kvRow("文件大小", humanSize(info.file.size)) : ""}
+      ${info.file ? kvRow("修改时间", fmtDate(info.file.mtime * 1000), false) : ""}
+      ${verRows ? `<div class="insp-sep"></div>${verRows}` : ""}
+      <div class="insp-actions">
+        <button type="button" class="as-btn" data-act="explore">${translate("在资源管理器中显示")}</button>
+        <button type="button" class="as-btn" data-act="copy">${translate("复制路径")}</button>
+        <a class="as-btn" href="/api/addrspace/module-file?pid=${pid}&base=${base}" download>${translate("下载")}</a>
+      </div>`;
+    rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
+      try {
+        await apiPost("/api/system/explore", { path: info.path });
+      } catch { /* explorer 打开失败静默 */ }
+    });
+    rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
+      try {
+        await navigator.clipboard.writeText(info.path);
+        e.target.textContent = translate("已复制");
+        setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
+      } catch { /* 剪贴板不可用静默 */ }
+    });
+  } catch (err) {
+    if (rowsEl.isConnected) {
+      rowsEl.innerHTML = `<div class="insp-empty">${esc(err.message || translate("加载失败"))}</div>`;
+    }
+  }
+}
+
+/* ---- popover 生命周期 ---- */
+
+let popEl = null;
+let anchorEl = null;
+let currentKey = "";
+
+function ensurePop() {
+  if (popEl) return popEl;
+  popEl = document.createElement("div");
+  popEl.className = "insp-pop";
+  popEl.style.display = "none";
+  document.body.appendChild(popEl);
+  return popEl;
+}
+
+function positionPop(anchor) {
+  if (!popEl || popEl.style.display === "none") return;
+  const r = anchor.getBoundingClientRect();
+  popEl.style.visibility = "hidden";
+  popEl.style.display = "block";
+  const pw = popEl.offsetWidth, ph = popEl.offsetHeight;
+  let x = Math.min(Math.max(8, r.left), window.innerWidth - pw - 8);
+  let y = r.bottom + 6;
+  if (y + ph > window.innerHeight - 8) y = Math.max(8, r.top - ph - 6);
+  popEl.style.left = `${Math.round(x)}px`;
+  popEl.style.top = `${Math.round(y)}px`;
+  popEl.style.visibility = "";
+}
+
+function closePop() {
+  if (!popEl || popEl.style.display === "none") return;
+  const el = popEl;
+  popEl = null;
+  anchorEl = null;
+  currentKey = "";
+  el.classList.add("closing");
+  setTimeout(() => el.remove(), 140);
+  document.removeEventListener("keydown", onKey, true);
+}
+
+function onKey(e) {
+  if (e.key === "Escape") closePop();
+}
+
+function openPop(anchor, type, value) {
+  closePop();
+  const pop = ensurePop();
+  anchorEl = anchor;
+  currentKey = `${type}:${value}`;
+  const rows = document.createElement("div");
+  rows.className = "insp-rows";
+  if (type === "n") rows.innerHTML = renderNumber(value);
+  else if (type === "s") rows.innerHTML = renderSize(value);
+  else if (type === "c") rows.innerHTML = renderChar(value);
+  else if (type === "a") {
+    rows.innerHTML = renderAddressBase(value);
+    fillAddress(rows, parseInt(String(value).replace(/[() ]/g, ""), 16));
+  } else if (type === "m") {
+    const [pid, base] = String(value).split(":");
+    rows.innerHTML = `<div class="insp-empty">${translate("加载中…")}</div>`;
+    fillModule(rows, pid, base);
+  } else {
+    rows.innerHTML = `<div class="insp-empty">${translate("未知检视类型")}</div>`;
+  }
+  pop.innerHTML = "";
+  pop.appendChild(rows);
+  pop.style.display = "block";
+  pop.classList.remove("closing");
+  positionPop(anchor);
+  document.addEventListener("keydown", onKey, true);
+}
+
+function onDocClick(e) {
+  const trg = e.target.closest("[data-inspect]");
+  if (trg) {
+    const key = trg.dataset.inspect;
+    if (popEl && currentKey === key && anchorEl === trg) {
+      closePop();               // 轻触同一元素 = 切换
+    } else {
+      openPop(trg, key.slice(0, 1), key.slice(2));
+    }
+    return;                     // 不阻止冒泡：行级 click（如 hex 预览）仍生效
+  }
+  if (popEl && !popEl.contains(e.target)) closePop();
+}
+
+function onScroll() {
+  if (popEl && anchorEl && anchorEl.isConnected) {
+    requestAnimationFrame(() => positionPop(anchorEl));
+  } else if (popEl) {
+    closePop();
+  }
+}
+
+export function installInspector() {
+  if (installInspector.done) return;
+  installInspector.done = true;
+  document.addEventListener("click", onDocClick, true);
+  document.addEventListener("scroll", onScroll, true);
+}

@@ -13,6 +13,7 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
+import { installInspector, registerAddressLocator } from "../inspector.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
 const HEX_LEN = 128;
@@ -34,6 +35,12 @@ export async function mount(el) {
   let targetPid = null;
   let targetName = "";
   let autoTimer = null;
+
+  installInspector();
+  registerAddressLocator(async (addr) => {
+    if (!targetPid) return { found: false };
+    return apiGet("/api/addrspace/locate", { pid: targetPid, addr: addr.toString(16) });
+  });
 
   /* ---- 页头骨架（立即上屏，不 await 网络——渐进就绪） ---- */
   el.innerHTML = `
@@ -270,14 +277,16 @@ export async function mount(el) {
   let loadingPage = false;
 
   function regionRowHtml(row) {
+    const modInspect = row.module_base
+      ? ` data-inspect="m:${targetPid}:${row.module_base}"` : "";
     return `
       <tr class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
-        <td class="mono">${esc(row.base)}</td>
-        <td>${esc(row.size_h)}</td>
+        <td class="mono" data-inspect="a:${row.base}">${esc(row.base)}</td>
+        <td data-inspect="s:${row.size}">${esc(row.size_h)}</td>
         <td><span class="as-tag st-${esc(row.state)}">${esc(row.state)}</span></td>
         <td>${esc(row.protect)}</td>
         <td>${esc(row.type)}</td>
-        <td class="mono mod" title="${esc(row.module)}">${esc(row.module)}</td>
+        <td class="mono mod" title="${esc(row.module)}"${modInspect}>${esc(row.module)}</td>
       </tr>`;
   }
 
@@ -384,11 +393,16 @@ export async function mount(el) {
     for (let i = 0; i < bytes.length; i += 16) {
       const line = bytes.slice(i, i + 16);
       const hexPart = line.map((b) => b.toString(16).padStart(2, "0")).join(" ");
-      const asc = line.map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : ".")).join("");
-      rows.push(`<div class="as-hexline"><span class="off">${(base + i).toString(16).padStart(12, "0")}</span>  <span class="hx">${esc(hexPart)}</span>  <span class="asc">${esc(asc)}</span></div>`);
+      // ascii 列逐字符可检视（data-inspect 带真实字节值；不可打印显示占位点）
+      const asc = line.map((b) => {
+        const ch = b >= 32 && b < 127 ? String.fromCharCode(b) : ".";
+        return `<span data-inspect="c:${b}">${esc(ch)}</span>`;
+      }).join("");
+      const off = (base + i).toString(16).padStart(12, "0");
+      rows.push(`<div class="as-hexline"><span class="off" data-inspect="a:0x${off}">${off}</span>  <span class="hx">${esc(hexPart)}</span>  <span class="asc">${asc}</span></div>`);
     }
     hexEl.innerHTML = `
-      <div class="as-hexhead">${esc(d.addr)} · ${d.len} ${translate("字节")} · ${translate("可打印比 {r}", { r: d.printable_ratio })}</div>
+      <div class="as-hexhead"><span data-inspect="a:${esc(d.addr)}">${esc(d.addr)}</span> · ${d.len} ${translate("字节")} · ${translate("可打印比 {r}", { r: d.printable_ratio })}</div>
       <div class="as-hexbody">${rows.join("")}</div>`;
   }
 

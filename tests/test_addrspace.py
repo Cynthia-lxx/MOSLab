@@ -103,6 +103,41 @@ def test_regions_bad_pid():
         AS.regions(4_000_000, limit=10)
 
 
+def test_locate_module_region():
+    # 取一个模块区域的基址附近地址，定位应命中该区域与模块
+    r = AS.regions(os.getpid(), limit=2000)
+    row = next((x for x in r["items"] if x["module"] and x["module_base"]), None)
+    assert row, "self process should have module-backed regions"
+    base = int(row["module_base"], 16)
+    loc = AS.locate(os.getpid(), base + 0x10)
+    assert loc["found"] and loc["module"], "module base must resolve into a module"
+    assert loc["module"]["name"] == row["module"]
+    assert loc["module"]["offset"] == 0x10
+    assert loc["region_offset"] >= 0x10
+
+
+def test_locate_unmapped_low_address():
+    # 0x10000 附近通常是 free/unmapped：应返回 found=False 而非报错
+    loc = AS.locate(os.getpid(), 0x10000)
+    assert loc["found"] is False or loc["region"]["state"] != "commit"
+
+
+def test_module_info_and_file_whitelist():
+    r = AS.regions(os.getpid(), limit=2000)
+    row = next((x for x in r["items"] if x["module"] and x["module_base"]), None)
+    base = int(row["module_base"], 16)
+    info = AS.module_info(os.getpid(), base)
+    assert info["name"] == row["module"] and info["path"].lower().endswith(".dll")
+    assert info["file"] and info["file"]["size"] > 0
+    # 白名单：非模块基址必须被拒
+    from moslab.core.errors import MoslabError
+    try:
+        AS.module_info(os.getpid(), 0x10000)
+        raise AssertionError("non-module base must be rejected")
+    except MoslabError as e:
+        assert e.code == "as_no_module"
+
+
 def test_no_write_primitives_in_module():
     src = open(AS.__file__, "r", encoding="utf-8").read()
     # 只查实际 API 调用形态（文档字符串里提到禁用名单是允许的）
