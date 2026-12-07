@@ -995,14 +995,15 @@ export async function mount(el) {
     if (chip) {
       chip.textContent = asmDirty ? translate("已脱钩") : translate("已同步");
       chip.className = "pg-sync-chip" + (asmDirty ? " off" : "");
-      chip.title = asmDirty && asmErr ? translate("第 {ln} 行：{msg}", { ln: asmErr.ln, msg: asmErr.msg }) : translate("积木与汇编是同一程序的两种形态");
+      chip.title = asmDirty && asmErr ? translate("第 {ln} 行：{msg}", { ln: asmErr.ln, msg: asmErr.msg }) : translate("汇编与编排自动同步");
     }
     const banner = document.getElementById("pg-asm-banner");
     if (banner) {
       if (asmDirty && asmErr) {
         banner.style.display = "";
-        banner.innerHTML = translate("汇编第 {ln} 行无法还原为积木：{line}", { ln: asmErr.ln, line: esc(asmErr.line) }) + "<br>"
-          + `<span class="pg-dim">${translate("原因：{msg}。继续编辑至可解析即自动复联；也可回「编排」做任意修改（以积木为准重新生成汇编）。", { msg: esc(asmErr.msg) })}</span>`;
+        banner.innerHTML = translate("汇编第 {ln} 行无法还原为积木：{line}", { ln: asmErr.ln, line: esc(asmErr.line) })
+          + ` <span class="pg-dim">${translate("原因：{msg}", { msg: esc(asmErr.msg) })}</span>`;
+        banner.title = translate("改回可解析格式后自动重新同步；编排页的修改会以积木为准重新生成汇编");
       } else banner.style.display = "none";
     }
   }
@@ -1428,7 +1429,7 @@ export async function mount(el) {
   function renderSession(session) {
     const wrap = document.createElement("div");
     if (!session) {
-      wrap.innerHTML = `<p class="table-meta">${translate("尚无执行结果。选择左侧 API，或在编排区搭好后执行。")}</p>`;
+      wrap.innerHTML = `<p class="table-meta">${translate("尚无执行结果")}</p>`;
       return wrap;
     }
     const h = document.createElement("h3");
@@ -1445,7 +1446,7 @@ export async function mount(el) {
   function renderCallCard(result = null) {
     const wrap = document.createElement("div");
     if (!selected) {
-      wrap.innerHTML = `<p class="table-meta">${translate("从左侧选择一个 API 构建调用。")}</p>`;
+      wrap.innerHTML = `<p class="table-meta">${translate("从左侧选择 API")}</p>`;
       return wrap;
     }
     const a = selected;
@@ -1762,7 +1763,7 @@ export async function mount(el) {
     if (!program.length) {
       const empty = document.createElement("p");
       empty.className = "table-meta";
-      empty.textContent = translate("编排为空：从左侧积木库拖入 API 或控制流块。");
+      empty.textContent = translate("编排为空");
       list.appendChild(empty);
     }
     panel.appendChild(list);
@@ -1775,10 +1776,10 @@ export async function mount(el) {
     if (asmDirty) {
       const bn = document.createElement("div");
       bn.className = "pg-desync-banner";
-      bn.innerHTML = translate("汇编侧与积木已脱钩{detail}", {
+      bn.innerHTML = translate("汇编与编排已脱钩{detail}", {
         detail: asmErr ? translate("（第 {ln} 行：{msg}）", { ln: asmErr.ln, msg: esc(asmErr.msg) }) : "",
-      })
-        + ` — ${translate("此处任意修改将以积木为准并重新生成汇编；去「汇编」页继续编辑至可解析则自动复联。")}`;
+      });
+      bn.title = translate("以积木为准重新生成汇编；汇编改回可解析格式后自动重新同步");
       wrap.appendChild(bn);
     }
     if (session) {
@@ -1797,9 +1798,9 @@ export async function mount(el) {
     panel.className = "panel";
     panel.style.marginBottom = "12px";
     const headRow = document.createElement("div");
-    headRow.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
+    headRow.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px";
     const h = document.createElement("h3");
-    h.textContent = translate("汇编 ⇄ 编排（同一程序的两种形态，自动同步）");
+    h.textContent = translate("汇编");
     h.style.margin = "0";
     const chip = document.createElement("span");
     chip.id = "pg-asm-chip";
@@ -1812,7 +1813,8 @@ export async function mount(el) {
     panel.appendChild(banner);
     const hint = document.createElement("p");
     hint.className = "table-meta";
-    hint.textContent = translate("x86-64（Intel 语法）：参数装 rcx/rdx/r8/r9 + call + mov [slot_N], rax；循环/条件以标签与跳转表达。积木改动会自动重写此处；编辑此处会自动尝试还原为积木（超出规范子集则脱钩，改回可解析即复联）。仅展示与组装校验，绝不执行。");
+    hint.textContent = translate("x86-64 · Intel 语法 · 与编排自动同步");
+    hint.title = translate("x64 调用约定：rcx/rdx/r8/r9 + 栈；字符串 str_K 为 UTF-16LE；超出可还原格式时暂时脱钩，恢复后自动重新同步；仅展示与组装校验");
     panel.appendChild(hint);
     const ta = document.createElement("textarea");
     ta.id = "pg-asm-ta";
@@ -1985,7 +1987,7 @@ export async function mount(el) {
   const nameInput = document.createElement("input");
   nameInput.className = "filter-input";
   nameInput.type = "text";
-  nameInput.placeholder = translate("编排名称（保存到 SQLite）");
+  nameInput.placeholder = translate("编排名称");
   nameInput.style.cssText = "width:180px;margin:0";
   const saveBtn = document.createElement("ui-button");
   saveBtn.setAttribute("label", translate("保存"));
@@ -2026,7 +2028,7 @@ export async function mount(el) {
       const r = await apiGet("/api/winapi/programs");
       const list = r.programs ?? [];
       if (!list.length) {
-        myInner.innerHTML = `<p class="table-meta">${translate("还没有保存的编排。在「编排」页输入名称并点「保存」。")}</p>`;
+        myInner.innerHTML = `<p class="table-meta">${translate("尚无保存的编排")}</p>`;
         return;
       }
       const h = document.createElement("h3");
