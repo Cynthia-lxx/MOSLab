@@ -141,8 +141,14 @@ function renderDetail(el) {
         out.innerHTML = `
           <table class="sc-rtable mono">
             <tbody>
-              ${entries.map(([k, v], i) => `
-                <tr style="--i:${Math.min(i, 16)}"><td class="k">${esc(k)}</td><td class="v">${esc(String(v))}</td></tr>`).join("")}
+              ${entries.map(([k, v], i) => {
+                const numLike = v !== null && v !== "" && Number.isFinite(Number(v)) && typeof v === "number";
+                const valHtml = numLike
+                  ? `<span data-inspect="n:${Number(v)}">${esc(String(v))}</span>`
+                  : esc(String(v));
+                return `
+                <tr style="--i:${Math.min(i, 16)}"><td class="k">${esc(k)}</td><td class="v">${valHtml}</td></tr>`;
+              }).join("")}
             </tbody>
           </table>`;
       } else {

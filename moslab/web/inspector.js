@@ -16,6 +16,7 @@
  */
 import { apiGet, apiPost } from "./api.js";
 import { t as translate } from "./i18n.js";
+import { openCalc } from "./calc.js";
 
 /* ---- 常量表 ---- */
 
@@ -152,6 +153,7 @@ function renderNumber(raw) {
   if (B > 0xffffffffn && B < 2650467744000000000n) {
     tsRows.push(kvRow("Windows FILETIME（1601 起 100ns）", fmtDate(Number(B / 10000n) - 116444736000), false));
   }
+  tsRows.push(`<div class="insp-actions"><button type="button" class="as-btn" data-act="calc" data-val="0x${B.toString(16)}">${translate("打开计算器")}</button></div>`);
   return rows + tsRows.join("");
 }
 
@@ -375,6 +377,14 @@ function openPop(anchor, type, value) {
   }
   pop.innerHTML = "";
   pop.appendChild(rows);
+  // 数字卡的计算器按钮：打开叠加计算器并带入当前值
+  const calcBtn = rows.querySelector('button[data-act="calc"]');
+  if (calcBtn) {
+    calcBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openCalc(e.currentTarget.dataset.val);
+    });
+  }
   pop.style.display = "block";
   pop.classList.remove("closing");
   positionPop(anchor);
