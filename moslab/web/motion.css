@@ -263,9 +263,10 @@
 .swap-parallel { position: relative; overflow: hidden; }
 .swap-pin { position: absolute; inset: 0; pointer-events: none; }
 .swap-out-left, .swap-out-right, .swap-in-left, .swap-in-right {
-  /* 胶带翻页节奏对齐 osu! footerButtons（enter 240 / outCubic，motion.json） */
-  animation-duration: calc(240ms * var(--motion-scale, 1));
-  animation-timing-function: var(--ease-out-cubic);
+  /* 胶带翻页：较久时长 + 陡峭 ease-out（osu outExpo）——前段速度极高，
+     长尾减速收尾，观感比 outCubic 更丝滑 */
+  animation-duration: calc(320ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
   animation-fill-mode: both;
 }
 .swap-out-left { animation-name: ntl-swap-out-left; }
