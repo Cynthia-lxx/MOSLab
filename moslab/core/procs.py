@@ -295,3 +295,31 @@ def threads(pid: int) -> dict:
         "workingSet": hit["workingSet"],
         "threads": tlist,
     }
+
+
+def image_info(pid: int) -> dict:
+    """按需：进程映像文件的快速检视（路径 + os.stat 元数据）。
+
+    检视是用户单点行为，只查单个进程（毫秒级），绝不放进快层批量做。
+    打不开的进程（受保护系统进程）path 诚实留空；文件已删除则只有路径。
+    """
+    path = ""
+    h = addrspace._open(pid)
+    if h:
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = wt.DWORD(1024)
+            if _k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                path = buf.value
+        finally:
+            addrspace._close(h)
+    info = {"pid": pid, "path": path or None}
+    if path:
+        try:
+            st = os.stat(path)
+            info["size"] = st.st_size
+            info["created"] = st.st_ctime
+            info["modified"] = st.st_mtime
+        except OSError:
+            pass
+    return info

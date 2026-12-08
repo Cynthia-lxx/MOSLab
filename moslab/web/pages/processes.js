@@ -2,8 +2,13 @@
  *
  * 快层：/api/procs/list 全量快照（NtQuerySystemInformation，毫秒级），
  *       挂载即加载，树由前端按 ppid 自建；自动刷新默认关闭（手动按钮）。
- * 深层：点击进程 → /api/procs/threads（线程详情 + 起始地址模块归属）。
+ * 深层：点击进程 → 全屏叠加界面（overlay）展示线程详情 + 起始地址模块归属。
  * 通用能力：数值/地址/大小一律打 data-inspect（检视）与计算器入口全站可用。
+ *
+ * 列布局借鉴 TaskExplorer（GPL-3.0）的列布局持久化 + 版本号约定：
+ * localStorage key 带版本，列定义变更时 bump 作废旧布局。
+ * Name 列 minmax(0,1fr)：0 下限消除 min-content 约束，树的深度缩进
+ * 只影响 Name 单元格内部，不会撑宽列推挤全行；其余列可拖拽调宽。
  */
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
@@ -41,6 +46,14 @@ const WAIT_REASONS = {
   33: "WrYieldExecution", 34: "WrFastMutex", 35: "WrGuardedMutex",
 };
 
+const COLS_KEY = "moslab-proc-cols-v2";
+const DEF_COLS = "minmax(0,1fr) 72px 76px 60px 92px 64px";
+let cols = DEF_COLS;
+try {
+  const saved = localStorage.getItem(COLS_KEY);
+  if (saved && saved.split(/\s+/).length === DEF_COLS.split(/\s+/).length) cols = saved;
+} catch {}
+
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
@@ -54,16 +67,17 @@ export async function mount(el) {
       <button id="proc-auto" type="button" class="as-btn"
               title="${translate("每 3 秒刷新列表并统计 CPU 占用")}">${translate("自动刷新")}</button>
     </div>
-    <div class="proc-layout">
+    <div class="proc-layout" style="--proc-cols:${cols}">
       <section class="proc-left"><div id="proc-rows" class="proc-rows"></div></section>
-      <aside class="proc-right" id="proc-detail"></aside>
-    </div>`;
+    </div>
+    <div class="proc-overlay" id="proc-overlay" hidden></div>`;
 
+  const layoutEl = el.querySelector(".proc-layout");
   const rowsEl = el.querySelector("#proc-rows");
-  const detailEl = el.querySelector("#proc-detail");
   const searchEl = el.querySelector("#proc-search");
   const modeBtn = el.querySelector("#proc-mode");
   const autoBtn = el.querySelector("#proc-auto");
+  const overlayEl = el.querySelector("#proc-overlay");
 
   let items = [];            // 快层快照
   let selPid = null;
@@ -73,6 +87,46 @@ export async function mount(el) {
   let lastSnap = null;       // CPU% 统计基线（上一次快照的 items）
   let lastSnapAt = 0;        // 上一次快照的获取时刻（差分的 dt 基准）
   let fetchedAt = 0;
+  let newPids = new Set();   // 两次快照之间新出现的 pid（着色提示）
+
+  /* ---- 列宽拖拽（表头右缘 handle，rAF 合并；借鉴 TaskExplorer 列布局持久化） ---- */
+  function saveCols() {
+    try { localStorage.setItem(COLS_KEY, cols); } catch {}
+  }
+  function bindColResize(head) {
+    head.querySelectorAll(":scope > span").forEach((cell, i) => {
+      if (i === 0) return;   // Name 列自动占余，不拖
+      const hd = document.createElement("span");
+      hd.className = "col-hd";
+      hd.title = translate("拖动调整列宽");
+      cell.appendChild(hd);
+      hd.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        hd.setPointerCapture(e.pointerId);
+        const w0 = cell.getBoundingClientRect().width;
+        const x0 = e.clientX;
+        const tracks = cols.split(/\s+/);
+        let raf = 0, next = null;
+        const move = (ev) => {
+          next = Math.max(40, Math.round(w0 + ev.clientX - x0)) + "px";
+          if (raf) return;
+          raf = requestAnimationFrame(() => {
+            raf = 0;
+            tracks[i] = next;
+            cols = tracks.join(" ");
+            layoutEl.style.setProperty("--proc-cols", cols);
+            saveCols();
+          });
+        };
+        const up = () => {
+          hd.removeEventListener("pointermove", move);
+          hd.removeEventListener("pointerup", up);
+        };
+        hd.addEventListener("pointermove", move);
+        hd.addEventListener("pointerup", up);
+      });
+    });
+  }
 
   /* ---- 列表渲染：树状（ppid 归并）/ 平铺 ---- */
   function match(it) {
@@ -92,9 +146,9 @@ export async function mount(el) {
   function rowHtml(it, depth) {
     const pct = cpuPct(it);
     return `
-      <div class="proc-row${it.pid === selPid ? " on" : ""}" data-pid="${it.pid}"
-           style="--depth:${depth}">
-        <span class="nm mono">${esc(it.name)}</span>
+      <div class="proc-row${it.pid === selPid ? " on" : ""}${newPids.has(it.pid) ? " row-new" : ""}"
+           data-pid="${it.pid}" style="--depth:${depth}">
+        <span class="nm mono"><span data-inspect="f:${it.pid}">${esc(it.name)}</span></span>
         <span class="pid mono"><span data-inspect="n:${it.pid}">${it.pid}</span></span>
         <span class="ppid mono">${it.ppid || ""}</span>
         <span class="th mono">${it.threadsCount}</span>
@@ -143,18 +197,35 @@ export async function mount(el) {
       for (const it of shown) emit(it.pid, 0);   // 孤儿环兜底
     }
     rowsEl.innerHTML = html;
+    bindColResize(rowsEl.querySelector(".proc-head"));
     rowsEl.querySelectorAll(".proc-row").forEach((row) => {
-      row.addEventListener("click", () => select(Number(row.dataset.pid)));
+      row.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-inspect]")) return;   // 检视点击不进详情
+        openDetail(Number(row.dataset.pid));
+      });
     });
   }
 
-  /* ---- 深层：选中进程的线程详情 ---- */
-  async function select(pid) {
+  /* ---- 深层：全屏叠加界面（osu! 式）展示线程详情 ---- */
+  async function openDetail(pid) {
     selPid = pid;
     renderList();
-    detailEl.innerHTML = `<div class="loading-row">${translate("加载中…")}</div>`;
+    overlayEl.hidden = false;
+    requestAnimationFrame(() => overlayEl.classList.add("open"));
+    overlayEl.innerHTML = `
+      <div class="proc-ov-bar">
+        <button id="proc-ov-back" type="button" class="as-btn">${translate("返回")}</button>
+        <div class="proc-ov-title">
+          <h3 class="mono">${esc("…")} <span class="pid-tag"><span data-inspect="n:${pid}">${pid}</span></span></h3>
+          <p class="proc-ov-path mono"></p>
+          <p class="proc-ov-meta"></p>
+        </div>
+      </div>
+      <div class="proc-ov-body"><div class="loading-row">${translate("加载中…")}</div></div>`;
+    overlayEl.querySelector("#proc-ov-back").addEventListener("click", closeDetail);
     try {
       const d = await apiGet(`/api/procs/threads?pid=${pid}`);
+      if (selPid !== pid) return;   // 等待期间用户已切换/关闭
       const rows = d.threads.map((th) => `
         <tr>
           <td class="mono"><span data-inspect="n:${th.tid}">${th.tid}</span></td>
@@ -169,32 +240,43 @@ export async function mount(el) {
             ? `${esc(th.module)} <span class="mod-off">+${th.offset}</span>` : "—"}</td>
           <td class="mono num"><span data-inspect="n:${th.kernelTime + th.userTime}">${(th.kernelTime + th.userTime).toFixed(3)}</span></td>
         </tr>`).join("");
-      detailEl.innerHTML = `
-        <div class="proc-d-head">
-          <h3 class="mono">${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span></h3>
-          <p class="proc-d-path mono" title="${esc(d.path)}">${esc(d.path || "—")}</p>
-          <p class="proc-d-meta">
-            ${translate("基本优先级")} <b class="mono">${d.basePriority}</b>
-            · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
-            · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
-            · ${translate("线程")} <b class="mono">${d.threads.length}</b>
-          </p>
-        </div>
-        <div class="proc-d-table">
-          <table class="proc-table mono">
-            <thead><tr>
-              <th>${translate("TID")}</th><th>${translate("状态")}</th><th>${translate("等待原因")}</th>
-              <th>${translate("优先级")}</th><th>${translate("基本")}</th><th>${translate("上下文切换")}</th>
-              <th>${translate("起始地址")}</th><th>${translate("模块归属")}</th><th>${translate("CPU 秒")}</th>
-            </tr></thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>`;
-      appear(detailEl);
+      overlayEl.querySelector("h3").innerHTML =
+        `${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span>`;
+      const pathEl = overlayEl.querySelector(".proc-ov-path");
+      pathEl.textContent = d.path || "—";
+      if (d.path) pathEl.title = d.path;
+      overlayEl.querySelector(".proc-ov-meta").innerHTML = `
+        ${translate("基本优先级")} <b class="mono">${d.basePriority}</b>
+        · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
+        · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
+        · ${translate("线程")} <b class="mono">${d.threads.length}</b>`;
+      const bodyEl = overlayEl.querySelector(".proc-ov-body");
+      bodyEl.innerHTML = `
+        <table class="proc-table mono">
+          <thead><tr>
+            <th>${translate("TID")}</th><th>${translate("状态")}</th><th>${translate("等待原因")}</th>
+            <th>${translate("优先级")}</th><th>${translate("基本")}</th><th>${translate("上下文切换")}</th>
+            <th>${translate("起始地址")}</th><th>${translate("模块归属")}</th><th>${translate("CPU 秒")}</th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+      appear(bodyEl);
     } catch (err) {
-      detailEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+      overlayEl.querySelector(".proc-ov-body").innerHTML =
+        `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     }
   }
+
+  function closeDetail() {
+    selPid = null;
+    renderList();
+    overlayEl.classList.remove("open");
+    setTimeout(() => { overlayEl.hidden = true; overlayEl.innerHTML = ""; }, 90);
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && overlayEl.isConnected && !overlayEl.hidden) closeDetail();
+  });
 
   /* ---- 快层加载 + 自动刷新（默认关；CPU% 需两次快照差分） ---- */
   async function refresh(silent = true) {
@@ -205,11 +287,11 @@ export async function mount(el) {
       lastSnapAt = fetchedAt;
       fetchedAt = t0;
       items = s.items;
-      renderList();
-      if (selPid !== null && !items.some((it) => it.pid === selPid)) {
-        selPid = null;
-        detailEl.innerHTML = "";
+      if (lastSnap.size) {
+        newPids = new Set(items.filter((it) => !lastSnap.has(it.pid)).map((it) => it.pid));
       }
+      renderList();
+      if (selPid !== null && !items.some((it) => it.pid === selPid)) closeDetail();
     } catch (err) {
       rowsEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     }
@@ -237,5 +319,5 @@ export async function mount(el) {
   });
 
   await refresh(false);
-  assembleOnce(el.querySelector(".proc-layout"), ":scope > *");
+  assembleOnce(layoutEl, ":scope > *");
 }

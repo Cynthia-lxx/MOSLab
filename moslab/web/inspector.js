@@ -8,6 +8,7 @@
  *   data-inspect="s:659456"        字节数：精确值、页数、2 的幂、参照物比例
  *   data-inspect="c:100"           字符（码点数值）：名称、类别、转义
  *   data-inspect="m:19644:0x7FFA1230000"  模块：路径/大小/版本 + 资源管理器定位/下载
+ *   data-inspect="f:19644"         映像文件：进程映像的路径 + os.stat 元数据（按需单点调用）
  *
  * 地址定位钩子：页面可注册 registerAddressLocator(fn(addr:number) → Promise)，
  * 注册后 a: 卡片会异步补上目标进程的区域/模块定位信息（如地址空间页）。
@@ -311,9 +312,44 @@ async function fillModule(rowsEl, pid, base) {
   }
 }
 
-/* ---- popover 生命周期 ---- */
+async function fillImage(rowsEl, pid) {
+  try {
+    const info = await apiGet("/api/procs/image", { pid });
+    if (!rowsEl.isConnected) return;
+    if (!info.path) {
+      rowsEl.innerHTML = `<div class="insp-empty">${translate("映像路径不可用")}</div>`;
+      return;
+    }
+    rowsEl.innerHTML = `
+      <div class="insp-path mono">${esc(info.path)}</div>
+      <div class="insp-sep"></div>
+      ${kvRow("文件大小", info.size !== undefined ? humanSize(info.size) : "—")}
+      ${info.modified ? kvRow("修改时间", fmtDate(info.modified * 1000), false) : ""}
+      ${info.created ? kvRow("创建时间", fmtDate(info.created * 1000), false) : ""}
+      <div class="insp-actions">
+        <button type="button" class="as-btn" data-act="explore">${translate("在资源管理器中显示")}</button>
+        <button type="button" class="as-btn" data-act="copy">${translate("复制路径")}</button>
+      </div>`;
+    rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
+      try {
+        await apiPost("/api/system/explore", { path: info.path });
+      } catch { /* explorer 打开失败静默 */ }
+    });
+    rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
+      try {
+        await navigator.clipboard.writeText(info.path);
+        e.target.textContent = translate("已复制");
+        setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
+      } catch { /* 剪贴板不可用静默 */ }
+    });
+  } catch (err) {
+    if (rowsEl.isConnected) {
+      rowsEl.innerHTML = `<div class="insp-empty">${esc(err.message || translate("加载失败"))}</div>`;
+    }
+  }
+}
 
-let popEl = null;
+/* ---- popover 生命周期 ---- */let popEl = null;
 let anchorEl = null;
 let currentKey = "";
 
@@ -372,6 +408,9 @@ function openPop(anchor, type, value) {
     const [pid, base] = String(value).split(":");
     rows.innerHTML = `<div class="insp-empty">${translate("加载中…")}</div>`;
     fillModule(rows, pid, base);
+  } else if (type === "f") {
+    rows.innerHTML = `<div class="insp-empty">${translate("加载中…")}</div>`;
+    fillImage(rows, value);
   } else {
     rows.innerHTML = `<div class="insp-empty">${translate("未知检视类型")}</div>`;
   }

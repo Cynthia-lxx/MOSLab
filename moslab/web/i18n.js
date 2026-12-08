@@ -133,6 +133,8 @@ const DICTS = {
     "起始地址": "Start address",
     "模块归属": "Module",
     "CPU 秒": "CPU s",
+    "返回": "Back",
+    "拖动调整列宽": "Drag to resize column",
 
     "sys.title": "Syscalls",
 
@@ -170,7 +172,7 @@ const DICTS = {
     "对照": "Mapping",
     "系统调用": "Syscalls",
     "共 {n} 个导出 · 命中 {m} 个 · 显示前 {lim} 个": "{n} exports · {m} matched · showing first {lim}",
-    "进程": "Process",
+    "进程": "Processes",
     "内存": "Memory",
     "文件": "File",
     "系统": "System",
@@ -452,6 +454,9 @@ const DICTS = {
     "映像大小": "Image size",
     "文件大小": "File size",
     "修改时间": "Modified",
+    "创建时间": "Created",
+    "映像路径不可用": "Image path unavailable",
+    "进程、线程与作业的枚举与状态。": "Enumerate processes, threads, and jobs.",
     "加载失败": "Load failed",
     "在资源管理器中显示": "Show in Explorer",
     "复制路径": "Copy path",

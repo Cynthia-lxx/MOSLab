@@ -2521,7 +2521,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-hexline .hx .z { color: var(--ui-text-muted, #555); }
 .as-hexline .asc { color: #7fd0ff; }
 
-/* ---------- 进程版块（Processes）：taskmgr 式列表 + 线程详情 ---------- */
+/* ---------- 进程版块（Processes）：taskmgr 式列表 + 全屏叠加详情 ---------- */
 .proc-toolbar { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .proc-toolbar .dbg-input { width: 260px; }
 .proc-toolbar .as-btn.on { border-color: var(--ui-accent); color: var(--ui-accent); }
@@ -2533,15 +2533,11 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
   background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
 }
-.proc-right {
-  flex: 0 0 520px; min-width: 0; overflow: auto;
-  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
-  background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
-  padding: 10px 12px;
-}
+/* 列模板来自 --proc-cols（Name 列 minmax(0,1fr) 消除 min-content 撑爆，
+   深度缩进只作用于 Name 单元格内部；其余列可拖拽调宽并持久化） */
 .proc-head, .proc-row {
   display: grid;
-  grid-template-columns: 1fr 76px 76px 56px 84px 64px;
+  grid-template-columns: var(--proc-cols, minmax(0,1fr) 72px 76px 60px 92px 64px);
   gap: 8px; align-items: center;
   padding: 4px 10px;
   font-size: 12.5px;
@@ -2552,27 +2548,55 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   background: var(--ui-surface, #141414);
   border-bottom: 1px solid var(--ui-border, #2a2a2a);
 }
+.proc-head > span { position: relative; }
+.proc-head .col-hd {
+  position: absolute; top: 0; right: -7px; width: 11px; height: 100%;
+  cursor: col-resize; touch-action: none;
+}
+.proc-head .col-hd:hover { background: color-mix(in srgb, var(--ui-accent) 30%, transparent); }
 .proc-row {
-  padding-left: calc(10px + var(--depth, 0) * 18px);
+  padding-left: 10px;
   cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 40%, transparent);
 }
 .proc-row:hover { background: color-mix(in srgb, var(--ui-accent) 6%, transparent); }
 .proc-row.on { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); }
-.proc-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proc-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: calc(var(--depth, 0) * 18px); }
 .proc-row .pid, .proc-row .ppid { color: var(--ui-text-muted, #888); }
 .proc-row .ws, .proc-row .cpu { color: var(--ui-text-muted, #888); text-align: right; }
 .proc-row .th { text-align: right; }
-.proc-d-head h3 { margin: 0; font-size: 14px; }
-.proc-d-head .pid-tag {
-  color: var(--ui-accent); font-size: 12px; margin-left: 6px;
+/* 新进程着色（借鉴 TaskExplorer：新增行 #00FF7F 绿色渐隐） */
+.proc-row.row-new { animation: proc-new 2s ease-out both; }
+@keyframes proc-new {
+  0% { background: color-mix(in srgb, #00ff7f 20%, transparent); }
+  100% { background: transparent; }
 }
-.proc-d-path {
+/* 全屏叠加详情（osu! 式：整屏滑入，返回/Esc 关闭） */
+.proc-overlay {
+  position: fixed; inset: 0; z-index: 2900;
+  display: flex; flex-direction: column;
+  background: var(--ui-bg, #0d0d0d);
+  transform: translateX(28px); opacity: 0;
+  transition: transform calc(160ms * var(--motion-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1),
+              opacity calc(160ms * var(--motion-scale, 1)) ease-out;
+}
+.proc-overlay.open { transform: none; opacity: 1; }
+.proc-overlay[hidden] { display: none; }
+.proc-ov-bar {
+  display: flex; align-items: center; gap: 18px;
+  padding: 14px 20px; border-bottom: 1px solid var(--ui-border, #2a2a2a);
+  background: var(--ui-surface, #141414);
+}
+.proc-ov-title h3 { margin: 0; font-size: 15px; }
+.proc-ov-title .pid-tag { color: var(--ui-accent); font-size: 12px; margin-left: 6px; }
+.proc-ov-path {
   margin: 4px 0 0; font-size: 11.5px; color: var(--ui-text-muted, #888);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.proc-d-meta { margin: 6px 0 0; font-size: 12px; color: var(--ui-text-muted, #999); }
-.proc-d-meta b { color: var(--ui-text, #ccc); font-weight: 600; }
-.proc-d-table { margin-top: 10px; overflow: auto; max-height: calc(100% - 72px); }
+.proc-ov-meta { margin: 6px 0 0; font-size: 12px; color: var(--ui-text-muted, #999); }
+.proc-ov-meta b { color: var(--ui-text, #ccc); font-weight: 600; }
+/* 顶部 padding 必须为 0：body 是滚动容器，sticky 表头粘在其可视区顶，
+   若有上内边距，滚过的行会从表头与顶栏之间的缝隙露出 */
+.proc-ov-body { flex: 1; overflow: auto; padding: 0 20px 12px; }
 .proc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .proc-table th {
   text-align: left; padding: 5px 8px; font-weight: 600; font-size: 11.5px;
