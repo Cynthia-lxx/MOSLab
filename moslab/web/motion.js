@@ -175,25 +175,59 @@ export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } 
   }
 }
 
-/** 差速拼装入场：每块独立飞升（不挤占布局，纯 transform）——自下方 30px
- * 带初始倾角（--asm-rot 左右交替）起飞，途中旋转归中，落位过冲回弹。
- * animationend + 兜底计时器摘 class（防 display:none 块收不到事件残留）。 */
+/** 差速拼装入场：「坠入虚空的反放」——每块从视口底之外（自身位置到
+ * 屏幕外的实测距离）反重力减速升空，倾角旋转归中，落位带物理回弹。
+ * 关键实现约束：
+ * - 立即隐形（inline opacity:0）→ rAF 内测量归位距离后再起跳，杜绝
+ *   「先画一帧原始位置再跳下去」的闪现；
+ * - 大位移会瞬时撑大滚动祖先的滚动范围 → 动画期间给滚动祖先加
+ *   .motion-clip，播完摘除；
+ * - 播完刻意不摘 .asm-in（fill both 定格在 identity）：摘类销毁合成层
+ *   会整块重光栅化，视觉上就是「播完闪一下」。拼装目标每次都是
+ *   innerHTML 重建的新节点，残留 class 无害。 */
 export function assembleIn(container, selector = ":scope > *") {
   if (!container || motionScale() === 0) return;
-  const kids = container.querySelectorAll(selector);
   const scale = motionScale();
-  kids.forEach((el, i) => {
-    if (i >= 16) return;   // 错峰封顶，超大列表不做拼装
-    el.style.setProperty("--ui-index", i);
-    // 倾角左右交替、成对缓增（2.2°→3.4°→4.6°…封顶 ~6°）
-    const side = i % 2 ? 1 : -1;
-    const mag = 2.2 + Math.min(Math.floor(i / 2), 3) * 1.2;
-    el.style.setProperty("--asm-rot", `${side * mag}deg`);
-    el.classList.add("asm-in");
-    const cleanup = () => el.classList.remove("asm-in");
-    el.addEventListener("animationend", cleanup, { once: true });
-    setTimeout(cleanup, dur(440) + i * 40 * scale + 160);
-  });
+  const kids = [...container.querySelectorAll(selector)].slice(0, 16);   // 错峰封顶
+  if (!kids.length) return;
+  kids.forEach((el) => { el.style.opacity = "0"; });   // 立即隐形，等 rAF 测量起跳
+  let tries = 0;
+  const apply = () => {
+    if (!container.isConnected) {
+      if (++tries <= 10) requestAnimationFrame(apply);   // makeNew 场景：等宿主挂载
+      else kids.forEach((el) => { el.style.opacity = ""; });   // 放弃起跳，恢复可见
+      return;
+    }
+    // 大位移撑大滚动祖先滚动范围 → 动画期间临时裁剪
+    const clips = [];
+    let node = container.parentElement;
+    while (node && node !== document.documentElement) {
+      const oy = getComputedStyle(node).overflowY;
+      if (oy === "auto" || oy === "scroll") {
+        node.classList.add("motion-clip");
+        clips.push(node);
+      }
+      node = node.parentElement;
+    }
+    kids.forEach((el, i) => {
+      const rect = el.getBoundingClientRect();
+      // 起跳点 = 视口底之外（块顶到视口底的实测距离 + 旋转余量）
+      const travel = Math.max(window.innerHeight - rect.top, 160) + 80;
+      el.style.setProperty("--ui-index", i);
+      el.style.setProperty("--asm-y", `${Math.round(travel)}px`);
+      // 倾角左右交替、成对缓增（2.4°→3.6°→4.8°…封顶 ~6°）
+      const side = i % 2 ? 1 : -1;
+      const mag = 2.4 + Math.min(Math.floor(i / 2), 3) * 1.2;
+      el.style.setProperty("--asm-rot", `${side * mag}deg`);
+      el.style.opacity = "";          // 交给动画的 0%→28% 淡入
+      el.classList.add("asm-in");
+    });
+    if (clips.length) {
+      setTimeout(() => clips.forEach((n) => n.classList.remove("motion-clip")),
+        dur(640) + kids.length * 24 * scale + 240);
+    }
+  };
+  requestAnimationFrame(apply);
 }
 
 /** Assign --ui-index to children so .motion-stagger / ui-table rows can stagger. */

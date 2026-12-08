@@ -426,7 +426,7 @@ export async function mount(el) {
     asmRegions = animate;
     if (animate && !hexRevealed) {
       hexRevealed = true;
-      assembleIn(hexEl);   // 右栏预览面板差速飞升
+      assembleIn(el.querySelector(".as-right"));   // 右栏预览面板整块飞升
     }
     apiGet(`/api/addrspace/summary?pid=${targetPid}`).then((s) => {
       targetName = s.name;

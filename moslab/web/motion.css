@@ -269,22 +269,23 @@
 .swap-in-right { animation-name: ntl-swap-in-right; }
 .swap-in-left { animation-name: ntl-swap-in-left; }
 
-/* 差速拼装：每块独立、纯 transform 不挤占布局——自下方带初始倾角飞升，
- * 途中旋转归中，落位那一下过冲回弹（55% 处略过头顶，再回落微沉），有物理落地感。
- * 倾角/方向由 motion.js assembleIn() 写入 --asm-rot（左右交替）。 */
+/* 差速拼装：每块独立、纯 transform 不挤占布局——「坠入虚空的反放」：
+ * 起点在视口底之外（--asm-y 由 motion.js 按块顶到视口底的实测距离写入），
+ * 反重力式减速升空（坠落的倒放），途中倾角旋转归中，62% 处带剩余动能
+ * 略微过冲，再回沉 3px 物理落定。起跳倾角 --asm-rot 左右交替。 */
 @keyframes ntl-asm-in {
   0% {
     opacity: 0;
-    transform: translateY(30px) rotate(var(--asm-rot, 2deg));
-    animation-timing-function: var(--ease-out-expo);
+    transform: translateY(var(--asm-y, 90vh)) rotate(var(--asm-rot, 3deg));
+    animation-timing-function: cubic-bezier(0.2, 0.82, 0.24, 1);
   }
-  55% {
-    opacity: 1;
-    transform: translateY(-6px) rotate(calc(var(--asm-rot, 2deg) * -0.3));
-    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  28% { opacity: 1; }
+  62% {
+    transform: translateY(calc(var(--asm-y, 90vh) * -0.018)) rotate(calc(var(--asm-rot, 3deg) * -0.12));
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
   }
-  76% {
-    transform: translateY(3px) rotate(calc(var(--asm-rot, 2deg) * 0.1));
+  80% {
+    transform: translateY(3px) rotate(calc(var(--asm-rot, 3deg) * 0.04));
     animation-timing-function: var(--ease-out-expo);
   }
   100% {
@@ -294,10 +295,14 @@
 }
 .asm-in {
   animation-name: ntl-asm-in;
-  animation-duration: calc(440ms * var(--motion-scale, 1));
+  animation-duration: calc(640ms * var(--motion-scale, 1));
   animation-fill-mode: both;
-  animation-delay: calc(var(--ui-index, 0) * 40ms * var(--motion-scale, 1));
+  animation-delay: calc(var(--ui-index, 0) * 24ms * var(--motion-scale, 1));
 }
+/* 拼装期间临时裁剪内部滚动容器（位移会瞬时撑大其滚动范围）；
+ * 播完由 motion.js 摘除。另：asm-in 播完刻意不摘类——摘类销毁合成层
+ * 会触发整块重光栅化（AA 切换），视觉上就是「播完闪一下」。 */
+.motion-clip { overflow: hidden !important; }
 
 /* 加载行淡入 */
 .loading-row {
