@@ -21,6 +21,7 @@ from . import addrspace as addrspace_api
 from . import app as app_api
 from . import procs as procs_api
 from . import shell as shell_api
+from . import sync as sync_api
 from . import syscalls as syscalls_api
 from . import system
 from . import winapi as winapi_api
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(winapi_api.router, prefix="/api/winapi", tags=["winapi"])
     app.include_router(addrspace_api.router, prefix="/api/addrspace", tags=["addrspace"])
     app.include_router(procs_api.router, prefix="/api/procs", tags=["procs"])
+    app.include_router(sync_api.router, prefix="/api/sync", tags=["sync"])
 
     @app.exception_handler(MoslabError)
     async def moslab_error_handler(_: Request, exc: MoslabError) -> JSONResponse:

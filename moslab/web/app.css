@@ -2609,6 +2609,92 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .proc-table td.num { text-align: right; color: var(--ui-text-muted, #888); }
 .proc-table .mod-off { color: var(--ui-text-muted, #777); font-size: 11px; }
 
+/* ---------- 同步对象版块（Sync Objects）：实验台 + 系统枚举 ---------- */
+.sync-lab, .sync-scan {
+  margin-top: 14px; padding: 12px 14px;
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
+}
+.sync-sec-head { display: flex; align-items: center; gap: 10px; }
+.sync-sec-head h2 { margin: 0; font-size: 14px; }
+.sync-sec-hint { color: var(--ui-text-muted, #888); font-size: 11.5px; flex: 1; }
+.sync-scan-meta { color: var(--ui-text-muted, #888); font-size: 11.5px; }
+.sync-cards {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px; margin-top: 10px;
+}
+.sync-card {
+  border: 1px solid color-mix(in srgb, var(--ui-border, #2a2a2a) 70%, transparent);
+  border-radius: 8px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sync-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sync-kind {
+  flex: 0 0 auto; font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-accent) 14%, transparent);
+  color: var(--ui-accent, #7fd0ff);
+}
+.sync-name { font-size: 11.5px; color: var(--ui-text-muted, #999); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-big { font-size: 26px; line-height: 1.1; color: var(--ui-text, #eee); }
+.sync-big .sync-max { font-size: 14px; color: var(--ui-text-muted, #777); }
+.sync-status { font-size: 12px; color: var(--ui-text-muted, #999); display: flex; align-items: center; gap: 8px; }
+.sync-tag {
+  font-size: 11px; padding: 1px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-border, #333) 60%, transparent);
+  color: var(--ui-text-muted, #aaa);
+}
+.sync-tag.on { background: color-mix(in srgb, #00ff7f 16%, transparent); color: #6ee7a0; }
+.sync-tag.off { background: color-mix(in srgb, #f08080 14%, transparent); color: #e8a0a0; }
+.sync-ops { display: flex; gap: 6px; flex-wrap: wrap; }
+.sync-ops .as-btn { padding: 3px 12px; font-size: 11.5px; }
+.sync-desc { font-size: 11px; color: var(--ui-text-muted, #777); }
+.sync-typebar { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.sync-chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+.sync-chip {
+  padding: 3px 12px; font-size: 11.5px; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--ui-text-muted, #999);
+  border: 1px solid var(--ui-border, #2a2a2a);
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+.sync-chip b { font-weight: 600; color: var(--ui-text, #ccc); }
+.sync-chip:hover { border-color: var(--ui-accent, #7fd0ff); color: var(--ui-text, #ddd); }
+.sync-chip.on { border-color: var(--ui-accent, #7fd0ff); color: var(--ui-accent, #7fd0ff); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+.sync-procs {
+  margin-top: 10px; overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #2a2a2a) 70%, transparent);
+  border-radius: 8px;
+}
+.sync-procs .proc-head, .sync-procs .proc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(5, minmax(64px, 84px));
+  gap: 8px; align-items: center; padding: 4px 10px; font-size: 12.5px;
+}
+.sync-procs .proc-head {
+  position: sticky; top: 0; z-index: 1; color: var(--ui-text-muted, #888);
+  font-weight: 600; font-size: 11.5px; background: var(--ui-surface, #141414);
+  border-bottom: 1px solid var(--ui-border, #2a2a2a);
+}
+.sync-procs .proc-head .num, .sync-procs .proc-row .num { text-align: right; }
+.sync-procs .proc-row { cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 40%, transparent); }
+.sync-procs .proc-row:hover { background: color-mix(in srgb, var(--ui-accent) 6%, transparent); }
+.sync-procs .proc-row.on { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); }
+.sync-procs .proc-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-procs .dim { color: var(--ui-text-muted, #666); }
+.sync-hwrap { background: color-mix(in srgb, var(--ui-surface, #101010) 55%, transparent); }
+.sync-hrow {
+  display: grid; grid-template-columns: 110px 110px minmax(0, 1fr);
+  gap: 10px; padding: 3px 10px 3px 24px; font-size: 12px; cursor: pointer;
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 30%, transparent);
+}
+.sync-hrow:hover { background: color-mix(in srgb, var(--ui-accent) 6%, transparent); }
+.sync-hrow.open, .sync-hrow.open:hover { background: color-mix(in srgb, var(--ui-accent) 10%, transparent); }
+.sync-hrow .sync-h { color: var(--ui-accent, #7fd0ff); }
+.sync-hrow .sync-htype { color: var(--ui-text, #ccc); }
+.sync-hrow .sync-haccess { color: var(--ui-text-muted, #888); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-hdetail { padding: 6px 14px 8px 34px; border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 30%, transparent); }
+.sync-more { padding: 5px 10px; font-size: 11.5px; color: var(--ui-text-muted, #888); }
+.sync-placeholder { padding: 26px 10px; text-align: center; font-size: 12.5px; color: var(--ui-text-muted, #777); }
+
 /* ==== Inspector（检视叠加卡片）：轻触数字/地址/大小/字符/模块弹出解读 ==== */
 [data-inspect] { cursor: zoom-in; transition: color 120ms ease; }
 [data-inspect]:hover { color: var(--ui-accent, #7fd0ff); }
