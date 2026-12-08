@@ -15,6 +15,9 @@
   --ease-out-sine: cubic-bezier(0.39, 0.575, 0.565, 1);
   --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
   --ease-out-pow10: cubic-bezier(0.1, 1, 0.2, 1);
+  --ease-out-cubic: cubic-bezier(0.33, 1, 0.68, 1);   /* motion.json easings.outCubic */
+  --ease-in-out-cubic: cubic-bezier(0.65, 0, 0.35, 1);   /* motion.json easings.inOutCubic */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);   /* motion.json easings.out（modSelectColumns 等入场用） */
   /* stagger constants from motion.json sequences */
   --stagger-column: 30ms;
   --stagger-sidebar: 40ms;
@@ -260,8 +263,9 @@
 .swap-parallel { position: relative; overflow: hidden; }
 .swap-pin { position: absolute; inset: 0; pointer-events: none; }
 .swap-out-left, .swap-out-right, .swap-in-left, .swap-in-right {
-  animation-duration: calc(300ms * var(--motion-scale, 1));
-  animation-timing-function: var(--ease-in-out-quart);
+  /* 胶带翻页节奏对齐 osu! footerButtons（enter 240 / outCubic，motion.json） */
+  animation-duration: calc(240ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-cubic);
   animation-fill-mode: both;
 }
 .swap-out-left { animation-name: ntl-swap-out-left; }
@@ -271,20 +275,22 @@
 
 /* 差速拼装：每块独立、纯 transform 不挤占布局——「坠入虚空的反放」：
  * 起点在视口底之外（--asm-y 由 motion.js 按块顶到视口底的实测距离写入），
- * 反重力式减速升空（坠落的倒放），途中倾角旋转归中，62% 处带剩余动能
- * 略微过冲，再回沉 3px 物理落定。起跳倾角 --asm-rot 左右交替。 */
+ * 反重力式减速升空（坠落的倒放），途中倾角旋转归中，58% 处带剩余动能
+ * 略微过冲，再回沉 3px 物理落定。起跳倾角 --asm-rot 左右交替。
+ * 节奏对齐 osu! modSelectColumns（distance 700 / enter 400 / easing out /
+ * stagger 30 / alternateDirection，motion.json sequences.overlays）。 */
 @keyframes ntl-asm-in {
   0% {
     opacity: 0;
     transform: translateY(var(--asm-y, 90vh)) rotate(var(--asm-rot, 3deg));
-    animation-timing-function: cubic-bezier(0.2, 0.82, 0.24, 1);
+    animation-timing-function: var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   }
-  28% { opacity: 1; }
-  62% {
+  22% { opacity: 1; }
+  58% {
     transform: translateY(calc(var(--asm-y, 90vh) * -0.018)) rotate(calc(var(--asm-rot, 3deg) * -0.12));
-    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+    animation-timing-function: var(--ease-in-out-cubic);
   }
-  80% {
+  76% {
     transform: translateY(3px) rotate(calc(var(--asm-rot, 3deg) * 0.04));
     animation-timing-function: var(--ease-out-expo);
   }
@@ -295,9 +301,9 @@
 }
 .asm-in {
   animation-name: ntl-asm-in;
-  animation-duration: calc(640ms * var(--motion-scale, 1));
+  animation-duration: calc(400ms * var(--motion-scale, 1));
   animation-fill-mode: both;
-  animation-delay: calc(var(--ui-index, 0) * 24ms * var(--motion-scale, 1));
+  animation-delay: calc(var(--ui-index, 0) * 30ms * var(--motion-scale, 1));
 }
 /* 拼装期间临时裁剪内部滚动容器（位移会瞬时撑大其滚动范围）；
  * 播完由 motion.js 摘除。另：asm-in 播完刻意不摘类——摘类销毁合成层

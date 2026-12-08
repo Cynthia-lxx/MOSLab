@@ -114,8 +114,8 @@ function onceOwnAnimation(el, name, cb) {
 
 const SWAP_SEQ = {
   0: { out: "ntl-swap-out", in: "ntl-swap-in", outCls: "swap-out", inCls: "swap-in", outMs: 120, inMs: 300 },
-  1: { out: "ntl-swap-out-left", in: "ntl-swap-in-right", outCls: "swap-out-left", inCls: "swap-in-right", outMs: 300 },
-  "-1": { out: "ntl-swap-out-right", in: "ntl-swap-in-left", outCls: "swap-out-right", inCls: "swap-in-left", outMs: 300 },
+  1: { out: "ntl-swap-out-left", in: "ntl-swap-in-right", outCls: "swap-out-left", inCls: "swap-in-right", outMs: 240 },
+  "-1": { out: "ntl-swap-out-right", in: "ntl-swap-in-left", outCls: "swap-out-right", inCls: "swap-in-left", outMs: 240 },
 };
 
 export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } = {}) {
@@ -224,7 +224,7 @@ export function assembleIn(container, selector = ":scope > *") {
     });
     if (clips.length) {
       setTimeout(() => clips.forEach((n) => n.classList.remove("motion-clip")),
-        dur(640) + kids.length * 24 * scale + 240);
+        dur(400) + kids.length * 30 * scale + 200);
     }
   };
   requestAnimationFrame(apply);
