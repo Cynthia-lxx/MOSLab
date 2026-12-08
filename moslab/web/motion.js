@@ -219,7 +219,15 @@ export function assembleIn(container, selector = ":scope > *") {
       const side = i % 2 ? 1 : -1;
       const mag = 2.4 + Math.min(Math.floor(i / 2), 3) * 1.2;
       el.style.setProperty("--asm-rot", `${side * mag}deg`);
-      el.style.opacity = "";          // 交给动画的 0%→28% 淡入
+      // 带完整边框的块：边框不跳跃，改为飞行途中描绘出现（表单控件除外，
+      // 其边框色有 focus 等语义状态不能被透明化）
+      const cs = getComputedStyle(el);
+      const bw = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth]
+        .map((w) => parseFloat(w) || 0);
+      if (!/^(INPUT|TEXTAREA|BUTTON|SELECT)$/.test(el.tagName) && bw.every((w) => w > 0)) {
+        el.classList.add("asm-frame");
+      }
+      el.style.opacity = "";          // 交给动画的 0%→22% 淡入
       el.classList.add("asm-in");
     });
     if (clips.length) {

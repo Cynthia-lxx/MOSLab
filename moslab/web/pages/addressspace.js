@@ -237,7 +237,7 @@ export async function mount(el) {
     return `<tr><td class="k">${esc(label)}</td><td class="v">${esc(val)}</td></tr>`;
   }
 
-  function renderSummary(s, animate = true) {
+  function renderSummary(s) {
     const sysHtml = `
       <div class="as-sys">
         <span class="k">${translate("系统内存负载")}</span><span class="v">${s.memory_load}%</span>
@@ -268,7 +268,6 @@ export async function mount(el) {
         </table>
       </div>`;
     summaryEl.innerHTML = sysHtml + procHtml;
-    if (animate) assembleIn(summaryEl);   // 目标切换/首载：汇总卡逐块差速拼装（自动刷新不重播）
   }
 
   /* ---- 区域表：滚动哨兵懒加载 + 及时丢弃最旧页 ---- */
@@ -318,10 +317,6 @@ export async function mount(el) {
     }
     const frag = document.createElement("tbody");
     frag.innerHTML = r.items.map(regionRowHtml).join("");
-    if (asmRegions) {   // 首屏/换目标：区域表面板差速飞升（只播一次）
-      asmRegions = false;
-      assembleIn(regionsEl);
-    }
     for (const tr of [...frag.children]) {
       bindRowEvents(tr);
       tbody.appendChild(tr);
@@ -417,16 +412,18 @@ export async function mount(el) {
   }
 
   /* ---- 数据加载 ---- */
-  let asmRegions = false;      // 区域表首屏拼装标记（appendRegions 消费）
-  let hexRevealed = false;     // 预览面板只做一次飞升
-  function loadAll(reset = true, animate = true) {
+  // 拼装入场只在页面挂载（侧边栏导航）后的首次加载播一次；
+  // 之后换目标 / 手动刷新 / 自动刷新一律静默换数据。
+  // 拼装对象 = 三个带框面板本身（汇总 / 区域表 / 预览），外框描绘出现。
+  let entrancePending = true;
+  function loadAll(reset = true) {
     if (!targetPid) return;
+    const animate = entrancePending;
+    entrancePending = false;
     wrapEl.style.display = "";
     el.querySelector("#as-loading").style.display = "none";
-    asmRegions = animate;
-    if (animate && !hexRevealed) {
-      hexRevealed = true;
-      assembleIn(el.querySelector(".as-right"));   // 右栏预览面板整块飞升
+    if (animate) {
+      assembleIn(wrapEl, ":scope > * > *");
     }
     apiGet(`/api/addrspace/summary?pid=${targetPid}`).then((s) => {
       targetName = s.name;
@@ -458,7 +455,7 @@ export async function mount(el) {
       autoTimer = setInterval(() => {
         // 页面已被 router 换掉时自清理（无 unmount 钩子的兜底）
         if (!el.isConnected) { clearInterval(autoTimer); autoTimer = null; return; }
-        loadAll(true, false);   // 自动刷新静默换数据，不重播入场
+        loadAll(true);   // 挂载后 entrancePending 已消费，静默换数据
       }, 3000);
     }
   });

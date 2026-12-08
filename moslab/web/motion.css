@@ -310,6 +310,32 @@
  * 会触发整块重光栅化（AA 切换），视觉上就是「播完闪一下」。 */
 .motion-clip { overflow: hidden !important; }
 
+/* 外框绘制：带完整边框的块，边框不随跳跃出现，而是在内容飞入的同时
+ * 「描绘」成形——横线先从中心展开，竖线随即展开，约 240ms 完成（与落位
+ * 同步）。fill both 定格为永久外框（.asm-in 不摘类，见上）。由 motion.js
+ * 依据 getComputedStyle 检测四边 border 自动挂 .asm-frame。 */
+.asm-in.asm-frame { border-color: transparent; }
+.asm-frame::before, .asm-frame::after {
+  content: ""; position: absolute; inset: -1px; pointer-events: none;
+  border: 1px solid var(--ui-border, #3a3a3a); border-radius: inherit; opacity: 0;
+}
+.asm-frame::before { border-left-color: transparent; border-right-color: transparent; }
+.asm-frame::after { border-top-color: transparent; border-bottom-color: transparent; }
+.asm-in.asm-frame::before {
+  animation-name: ntl-asm-frame-h;
+  animation-duration: calc(180ms * var(--motion-scale, 1));
+  animation-fill-mode: both;
+  animation-delay: calc(var(--ui-index, 0) * 30ms * var(--motion-scale, 1));
+}
+.asm-in.asm-frame::after {
+  animation-name: ntl-asm-frame-v;
+  animation-duration: calc(180ms * var(--motion-scale, 1));
+  animation-fill-mode: both;
+  animation-delay: calc(var(--ui-index, 0) * 30ms * var(--motion-scale, 1) + 60ms * var(--motion-scale, 1));
+}
+@keyframes ntl-asm-frame-h { from { opacity: 1; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes ntl-asm-frame-v { from { opacity: 1; transform: scaleY(0); } to { opacity: 1; transform: scaleY(1); } }
+
 /* 加载行淡入 */
 .loading-row {
   animation-name: ntl-fade-in-up;

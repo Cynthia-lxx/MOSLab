@@ -10,7 +10,7 @@
  * 形式沿用 NTLab resedit-imgedit overlay：每次调用新建、closing 退场、Esc/遮罩关闭。
  */
 import { t as translate } from "./i18n.js";
-import { swapContent, assembleIn } from "./motion.js";
+import { swapContent } from "./motion.js";
 
 /* ---- BigInt 表达式求值（整数） ---- */
 
@@ -447,7 +447,7 @@ export function openCalc(initialValue) {
     b.addEventListener("click", () => {
       if (st.tab === key) return;
       st.tab = key;
-      render(key === "date" ? 1 : -1, true);
+      render(key === "date" ? 1 : -1);
     });
     tabs.appendChild(b);
   }
@@ -458,9 +458,11 @@ export function openCalc(initialValue) {
   panel.appendChild(body);
   st.body = content;
 
-  /** dir: +1 切向 date / -1 切向 prog —— 平行胶带翻页；fresh: 新内容做 assembleIn。
-   * dir=0 且非 fresh（位宽 chip 等内部重建）直接替换，不加动画。 */
-  function render(dir = 0, fresh = false) {
+  /** dir: +1 切向 date / -1 切向 prog —— 平行胶带翻页（tab 内切换不做跳入拼装，
+   * 拼装只保留给侧边栏功能页挂载）。dir=0（打开/位宽 chip 内部重建）直接替换。
+   * 所有路径统一经 .calc-stack 包裹层渲染：宿主恒为单子元素，swapContent
+   * 的 pin/胶带才能整体搬走旧内容；块间距由 .calc-stack 的 flex gap 保证。 */
+  function render(dir = 0) {
     tabProg.classList.toggle("on", st.tab === "prog");
     tabDate.classList.toggle("on", st.tab === "date");
     const build = (host) => {
@@ -471,22 +473,20 @@ export function openCalc(initialValue) {
       } else renderDate(host, st);
       return host;
     };
-    if (dir === 0 && !fresh) { build(content); return; }
-    swapContent(content, () => {
-      const wrap = document.createElement("div");
-      wrap.className = "calc-content";   // 换场单元复用同款 flex+gap 排版，块间距不丢
-      return build(wrap);
-    }, {
-      dir,
-      onReplaced: (n) => { if (fresh) assembleIn(n); },
-    });
+    const wrap = () => {
+      const d = document.createElement("div");
+      d.className = "calc-stack";
+      return build(d);
+    };
+    if (dir === 0) content.replaceChildren(wrap());
+    else swapContent(content, wrap, { dir });
   }
   function update(rerender = true) {
     if (rerender) render();
     else {
       st.u = applyWidth(st.value, st.bits);
       st.signed = signedOf(st.u, st.bits);
-      renderProg(content, st, update);
+      render(0);   // 走统一包裹层路径（无方向 = 直接替换）
       const inp = content.querySelector(".calc-expr");
       if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
     }
@@ -508,5 +508,5 @@ export function openCalc(initialValue) {
   root.append(backdrop, panel);
   document.body.appendChild(root);
   overlay = root;
-  render(0, true);
+  render();
 }
