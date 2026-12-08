@@ -119,6 +119,21 @@ const DICTS = {
     "pt.classic.title": "Classic IPC",
     "pt.classic.sub": "Dining philosophers, readers-writers, sleeping barber.",
 
+    "父 PID": "Parent PID",
+    "线程": "Threads",
+    "CPU": "CPU",
+    "句柄": "Handles",
+    "树状": "Tree",
+    "平铺": "Flat",
+    "每 3 秒刷新列表并统计 CPU 占用": "Refresh every 3s with CPU usage",
+    "基本优先级": "Base priority",
+    "优先级": "Priority",
+    "基本": "Base",
+    "上下文切换": "Context switches",
+    "起始地址": "Start address",
+    "模块归属": "Module",
+    "CPU 秒": "CPU s",
+
     "sys.title": "Syscalls",
 
     "sh.sub": "Multi-session terminal on ConPTY, rendered by xterm.js.",

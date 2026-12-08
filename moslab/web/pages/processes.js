@@ -1,5 +1,241 @@
-/* 进程：进程、线程与作业的枚举与状态（《现代操作系统》2.1/2.2；
- * NT 查询类 API。实现前挂占位页，落地后替换本文件实现。 */
-import { makePage } from "./placeholder.js";
+/* 进程版块（进程与线程 · 1）：进程/线程/作业的枚举与状态。
+ *
+ * 快层：/api/procs/list 全量快照（NtQuerySystemInformation，毫秒级），
+ *       挂载即加载，树由前端按 ppid 自建；自动刷新默认关闭（手动按钮）。
+ * 深层：点击进程 → /api/procs/threads（线程详情 + 起始地址模块归属）。
+ * 通用能力：数值/地址/大小一律打 data-inspect（检视）与计算器入口全站可用。
+ */
+import { apiGet } from "../api.js";
+import { t as translate } from "../i18n.js";
+import { assembleOnce } from "../motion.js";
 
-export const page = makePage("pt.processes.title", "pt.processes.sub");
+function appear(el) {
+  el.classList.remove("sc-appear");
+  void el.offsetWidth;   // 重置动画
+  el.classList.add("sc-appear");
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function fmtBytes(n) {
+  if (!n) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+const THREAD_STATES = {
+  0: "Initialized", 1: "Ready", 2: "Running", 3: "Standby",
+  4: "Terminated", 5: "Waiting", 6: "Transition", 7: "Unknown",
+};
+const WAIT_REASONS = {
+  0: "Executive", 1: "FreePage", 2: "PageIn", 3: "PoolAllocation",
+  4: "DelayExecution", 5: "Suspended", 6: "UserRequest", 7: "WrExecutive",
+  11: "WrDelayExecution", 12: "WrSuspended", 13: "WrUserRequest",
+  15: "WrQueue", 18: "WrVirtualMemory", 28: "WrPushLock", 29: "WrMutex",
+  30: "WrQuantumEnd", 31: "WrDispatchInt", 32: "WrPreempted",
+  33: "WrYieldExecution", 34: "WrFastMutex", 35: "WrGuardedMutex",
+};
+
+export async function mount(el) {
+  el.innerHTML = `
+    <div class="page-head">
+      <h1>${translate("进程")}</h1>
+      <p>${translate("进程、线程与作业的枚举与状态。")}</p>
+    </div>
+    <div class="proc-toolbar">
+      <input id="proc-search" class="dbg-input" spellcheck="false"
+             placeholder="${translate("搜索进程名或 PID")}">
+      <button id="proc-mode" type="button" class="as-btn">${translate("树状")}</button>
+      <button id="proc-auto" type="button" class="as-btn"
+              title="${translate("每 3 秒刷新列表并统计 CPU 占用")}">${translate("自动刷新")}</button>
+    </div>
+    <div class="proc-layout">
+      <section class="proc-left"><div id="proc-rows" class="proc-rows"></div></section>
+      <aside class="proc-right" id="proc-detail"></aside>
+    </div>`;
+
+  const rowsEl = el.querySelector("#proc-rows");
+  const detailEl = el.querySelector("#proc-detail");
+  const searchEl = el.querySelector("#proc-search");
+  const modeBtn = el.querySelector("#proc-mode");
+  const autoBtn = el.querySelector("#proc-auto");
+
+  let items = [];            // 快层快照
+  let selPid = null;
+  let mode = "tree";         // tree | flat
+  let query = "";
+  let autoTimer = null;
+  let lastSnap = null;       // CPU% 统计基线（上一次快照的 items）
+  let lastSnapAt = 0;        // 上一次快照的获取时刻（差分的 dt 基准）
+  let fetchedAt = 0;
+
+  /* ---- 列表渲染：树状（ppid 归并）/ 平铺 ---- */
+  function match(it) {
+    if (!query) return true;
+    if (/^\d+$/.test(query)) return String(it.pid).startsWith(query);
+    return it.name.toLowerCase().includes(query);
+  }
+
+  function cpuPct(it) {
+    if (!lastSnap || !lastSnapAt || !lastSnap.has(it.pid)) return null;
+    const prev = lastSnap.get(it.pid);
+    const dt = (Date.now() - lastSnapAt) / 1000;
+    const d = (it.kernelTime + it.userTime) - (prev.kernelTime + prev.userTime);
+    return dt > 0 ? Math.max(0, (d / dt) * 100) : null;
+  }
+
+  function rowHtml(it, depth) {
+    const pct = cpuPct(it);
+    return `
+      <div class="proc-row${it.pid === selPid ? " on" : ""}" data-pid="${it.pid}"
+           style="--depth:${depth}">
+        <span class="nm mono">${esc(it.name)}</span>
+        <span class="pid mono"><span data-inspect="n:${it.pid}">${it.pid}</span></span>
+        <span class="ppid mono">${it.ppid || ""}</span>
+        <span class="th mono">${it.threadsCount}</span>
+        <span class="ws mono"><span data-inspect="s:${it.workingSet}">${fmtBytes(it.workingSet)}</span></span>
+        <span class="cpu mono">${pct === null ? "—" : pct.toFixed(1) + "%"}</span>
+      </div>`;
+  }
+
+  function renderList() {
+    const shown = items.filter(match);
+    const inSet = new Set(shown.map((it) => it.pid));
+    let html = `<div class="proc-head">
+      <span class="nm">${translate("名称")}</span>
+      <span class="pid">${translate("PID")}</span>
+      <span class="ppid">${translate("父 PID")}</span>
+      <span class="th">${translate("线程")}</span>
+      <span class="ws">${translate("工作集")}</span>
+      <span class="cpu">${translate("CPU")}</span>
+    </div>`;
+    if (mode === "flat") {
+      const sorted = [...shown].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      html += sorted.map((it) => rowHtml(it, 0)).join("");
+    } else {
+      const kids = new Map();
+      for (const it of shown) {
+        const k = kids.get(it.ppid) ?? [];
+        k.push(it.pid);
+        kids.set(it.ppid, k);
+      }
+      const byPid = new Map(shown.map((it) => [it.pid, it]));
+      const visited = new Set();
+      const emit = (pid, depth) => {
+        const it = byPid.get(pid);
+        if (!it || visited.has(pid)) return;
+        visited.add(pid);
+        html += rowHtml(it, depth);
+        for (const c of (kids.get(pid) ?? []).sort(
+          (a, b) => byPid.get(a).name.toLowerCase().localeCompare(byPid.get(b).name.toLowerCase()))) {
+          emit(c, depth + 1);
+        }
+      };
+      const roots = shown
+        .filter((it) => !inSet.has(it.ppid))
+        .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      for (const r of roots) emit(r.pid, 0);
+      for (const it of shown) emit(it.pid, 0);   // 孤儿环兜底
+    }
+    rowsEl.innerHTML = html;
+    rowsEl.querySelectorAll(".proc-row").forEach((row) => {
+      row.addEventListener("click", () => select(Number(row.dataset.pid)));
+    });
+  }
+
+  /* ---- 深层：选中进程的线程详情 ---- */
+  async function select(pid) {
+    selPid = pid;
+    renderList();
+    detailEl.innerHTML = `<div class="loading-row">${translate("加载中…")}</div>`;
+    try {
+      const d = await apiGet(`/api/procs/threads?pid=${pid}`);
+      const rows = d.threads.map((th) => `
+        <tr>
+          <td class="mono"><span data-inspect="n:${th.tid}">${th.tid}</span></td>
+          <td class="mono">${THREAD_STATES[th.state] ?? th.state}</td>
+          <td class="mono">${th.waitReason === null || th.waitReason === undefined
+            ? "—" : (WAIT_REASONS[th.waitReason] ?? `#${th.waitReason}`)}</td>
+          <td class="mono num"><span data-inspect="n:${th.priority}">${th.priority}</span></td>
+          <td class="mono num">${th.basePriority}</td>
+          <td class="mono num"><span data-inspect="n:${th.contextSwitches}">${th.contextSwitches.toLocaleString()}</span></td>
+          <td class="mono"><span data-inspect="a:${th.startAddress}">${th.startAddress}</span></td>
+          <td class="mono">${th.module
+            ? `${esc(th.module)} <span class="mod-off">+${th.offset}</span>` : "—"}</td>
+          <td class="mono num"><span data-inspect="n:${th.kernelTime + th.userTime}">${(th.kernelTime + th.userTime).toFixed(3)}</span></td>
+        </tr>`).join("");
+      detailEl.innerHTML = `
+        <div class="proc-d-head">
+          <h3 class="mono">${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span></h3>
+          <p class="proc-d-path mono" title="${esc(d.path)}">${esc(d.path || "—")}</p>
+          <p class="proc-d-meta">
+            ${translate("基本优先级")} <b class="mono">${d.basePriority}</b>
+            · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
+            · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
+            · ${translate("线程")} <b class="mono">${d.threads.length}</b>
+          </p>
+        </div>
+        <div class="proc-d-table">
+          <table class="proc-table mono">
+            <thead><tr>
+              <th>${translate("TID")}</th><th>${translate("状态")}</th><th>${translate("等待原因")}</th>
+              <th>${translate("优先级")}</th><th>${translate("基本")}</th><th>${translate("上下文切换")}</th>
+              <th>${translate("起始地址")}</th><th>${translate("模块归属")}</th><th>${translate("CPU 秒")}</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+      appear(detailEl);
+    } catch (err) {
+      detailEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }
+  }
+
+  /* ---- 快层加载 + 自动刷新（默认关；CPU% 需两次快照差分） ---- */
+  async function refresh(silent = true) {
+    try {
+      const t0 = Date.now();
+      const s = await apiGet("/api/procs/list");
+      lastSnap = new Map(items.map((it) => [it.pid, it]));
+      lastSnapAt = fetchedAt;
+      fetchedAt = t0;
+      items = s.items;
+      renderList();
+      if (selPid !== null && !items.some((it) => it.pid === selPid)) {
+        selPid = null;
+        detailEl.innerHTML = "";
+      }
+    } catch (err) {
+      rowsEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }
+  }
+
+  searchEl.addEventListener("input", () => {
+    query = searchEl.value.trim().toLowerCase();
+    renderList();
+  });
+  modeBtn.addEventListener("click", () => {
+    mode = mode === "tree" ? "flat" : "tree";
+    modeBtn.textContent = mode === "tree" ? translate("树状") : translate("平铺");
+    renderList();
+  });
+  autoBtn.addEventListener("click", () => {
+    if (autoTimer) {
+      clearInterval(autoTimer);
+      autoTimer = null;
+      autoBtn.classList.remove("on");
+    } else {
+      autoTimer = setInterval(refresh, 3000);
+      autoBtn.classList.add("on");
+      refresh();
+    }
+  });
+
+  await refresh(false);
+  assembleOnce(el.querySelector(".proc-layout"), ":scope > *");
+}
