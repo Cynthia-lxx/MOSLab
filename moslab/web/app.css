@@ -2609,16 +2609,42 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .proc-table td.num { text-align: right; color: var(--ui-text-muted, #888); }
 .proc-table .mod-off { color: var(--ui-text-muted, #777); font-size: 11px; }
 
-/* ---------- 同步对象版块（Sync Objects）：实验台 + 系统枚举 ---------- */
-.sync-lab, .sync-scan {
-  margin-top: 14px; padding: 12px 14px;
+/* ---------- 同步对象版块（Sync Objects）：实验台 + 系统枚举（手风琴，互斥展开） ---------- */
+.sync-sec {
+  margin-top: 14px; padding: 10px 14px;
   border: 1px solid var(--ui-border, #2a2a2a); border-radius: 10px;
   background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
+  display: flex; flex-direction: column; min-height: 0;
 }
-.sync-sec-head { display: flex; align-items: center; gap: 10px; }
+/* 展开的系统枚举区吃满剩余高度，表格在区内滚动（页面本体不滚） */
+.sync-sec#sync-sec-scan.open { flex: 1 1 auto; }
+.sync-sec-head {
+  display: flex; align-items: center; gap: 10px;
+  cursor: pointer; user-select: none; flex: 0 0 auto;
+}
 .sync-sec-head h2 { margin: 0; font-size: 14px; }
 .sync-sec-hint { color: var(--ui-text-muted, #888); font-size: 11.5px; flex: 1; }
 .sync-scan-meta { color: var(--ui-text-muted, #888); font-size: 11.5px; }
+.sync-chevron {
+  width: 8px; height: 8px; flex: 0 0 auto;
+  border-right: 2px solid var(--ui-text-muted, #888);
+  border-bottom: 2px solid var(--ui-text-muted, #888);
+  transform: rotate(-45deg);
+  transition: transform calc(150ms * var(--motion-scale, 1)) ease;
+}
+.sync-sec.open .sync-chevron { transform: rotate(45deg); }
+/* 折叠/展开：grid 0fr→1fr 高度过渡（内容高度不定，max-height 方案会抖） */
+.sync-sec-body {
+  display: grid; grid-template-rows: 0fr; opacity: 0;
+  min-height: 0;   /* flex 子项收缩许可：缺了它 8617px 内容会把整个区域撑破 */
+  transition: grid-template-rows calc(150ms * var(--motion-scale, 1)) ease,
+              opacity calc(150ms * var(--motion-scale, 1)) ease;
+}
+.sync-sec.open .sync-sec-body { grid-template-rows: minmax(0, 1fr); opacity: 1; }
+.sync-sec-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.sync-sec.open .sync-sec-inner { overflow: visible; }
+#sync-sec-scan .sync-sec-inner { flex: 1; min-height: 0; }
+.sync-cards { margin-top: 10px; }
 .sync-cards {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 10px; margin-top: 10px;
@@ -2660,7 +2686,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sync-chip:hover { border-color: var(--ui-accent, #7fd0ff); color: var(--ui-text, #ddd); }
 .sync-chip.on { border-color: var(--ui-accent, #7fd0ff); color: var(--ui-accent, #7fd0ff); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
 .sync-procs {
-  margin-top: 10px; overflow: auto;
+  margin-top: 10px; overflow: auto; min-height: 0;
+  flex: 1 1 auto;
   border: 1px solid color-mix(in srgb, var(--ui-border, #2a2a2a) 70%, transparent);
   border-radius: 8px;
 }

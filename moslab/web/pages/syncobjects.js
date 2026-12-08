@@ -39,31 +39,37 @@ export async function mount(el) {
       <h1>${translate("同步对象")}</h1>
       <p>${translate("信号量、互斥体与事件的实操。")}</p>
     </div>
-    <section class="sync-lab">
-      <div class="sync-sec-head">
+    <section class="sync-sec open" id="sync-sec-lab">
+      <div class="sync-sec-head" data-sec="lab">
+        <span class="sync-chevron"></span>
         <h2>${translate("实验台")}</h2>
         <span class="sync-sec-hint">${translate("服务进程内的命名对象，操纵后实时读回内核状态")}</span>
         <button id="sync-lab-refresh" type="button" class="as-btn">${translate("刷新")}</button>
       </div>
-      <div class="sync-cards" id="sync-cards">
-        <div class="loading-row">${translate("加载中…")}</div>
-      </div>
+      <div class="sync-sec-body"><div class="sync-sec-inner">
+        <div class="sync-cards" id="sync-cards">
+          <div class="loading-row">${translate("加载中…")}</div>
+        </div>
+      </div></div>
     </section>
-    <section class="sync-scan">
-      <div class="sync-sec-head">
+    <section class="sync-sec" id="sync-sec-scan">
+      <div class="sync-sec-head" data-sec="scan">
+        <span class="sync-chevron"></span>
         <h2>${translate("系统枚举")}</h2>
         <span class="sync-sec-hint">${translate("全系统句柄表扫描（手动触发，结果缓存）")}</span>
         <span class="sync-scan-meta mono" id="sync-scan-meta"></span>
         <button id="sync-scan-btn" type="button" class="as-btn">${translate("扫描")}</button>
       </div>
-      <div class="sync-typebar">
-        <div class="sync-chips" id="sync-chips"></div>
-        <input id="sync-proc-search" class="dbg-input" spellcheck="false"
-               placeholder="${translate("搜索进程名或 PID")}">
-      </div>
-      <div class="sync-procs" id="sync-procs">
-        <div class="sync-placeholder">${translate("点击「扫描」枚举全系统同步对象")}</div>
-      </div>
+      <div class="sync-sec-body"><div class="sync-sec-inner">
+        <div class="sync-typebar">
+          <div class="sync-chips" id="sync-chips"></div>
+          <input id="sync-proc-search" class="dbg-input" spellcheck="false"
+                 placeholder="${translate("搜索进程名或 PID")}">
+        </div>
+        <div class="sync-procs" id="sync-procs">
+          <div class="sync-placeholder">${translate("点击「扫描」枚举全系统同步对象")}</div>
+        </div>
+      </div></div>
     </section>`;
 
   const cardsEl = el.querySelector("#sync-cards");
@@ -73,6 +79,22 @@ export async function mount(el) {
   const chipsEl = el.querySelector("#sync-chips");
   const procsEl = el.querySelector("#sync-procs");
   const searchEl = el.querySelector("#sync-proc-search");
+
+  /* ---- 手风琴：两区互斥展开（默认实验台）；头部点击切换，区内按钮不触发切换 ---- */
+  const secLab = el.querySelector("#sync-sec-lab");
+  const secScan = el.querySelector("#sync-sec-scan");
+  function openSection(name) {
+    secLab.classList.toggle("open", name === "lab");
+    secScan.classList.toggle("open", name === "scan");
+    // 切换可视区后重算布局（表格 sticky 头/strip 依赖尺寸）
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  }
+  el.querySelectorAll(".sync-sec-head").forEach((head) => {
+    head.addEventListener("click", () => openSection(head.dataset.sec));
+    head.querySelectorAll("button, input").forEach((ctl) => {
+      ctl.addEventListener("click", (e) => e.stopPropagation());
+    });
+  });
 
   let scanData = null;        // 最近一次扫描聚合
   let typeFilter = "";        // "" = 全部
@@ -285,6 +307,7 @@ export async function mount(el) {
   async function doScan() {
     if (scanning) return;
     scanning = true;
+    openSection("scan");   // 扫描时确保枚举区展开可见
     scanBtn.disabled = true;
     scanBtn.textContent = translate("扫描中…");
     try {
