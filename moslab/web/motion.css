@@ -248,38 +248,53 @@
   animation-fill-mode: both;
 }
 
-/* 方向性换场：同功能左右 tab 切换——旧内容横滑出、新内容自对侧滑入。
- * dir=+1（向右切）→ 旧出左侧、新自右入；dir=-1 相反。 */
-@keyframes ntl-swap-out-left { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-24px); } }
-@keyframes ntl-swap-out-right { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(24px); } }
-@keyframes ntl-swap-in-right { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes ntl-swap-in-left { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: translateX(0); } }
+/* 方向性换场：同功能左右 tab 切换——平行胶带式翻页。
+ * 旧内容 pin 成绝对定位、新内容入流，两组同曲线同步滑动
+ * （旧 0→∓100%、新 ±100%→0，任意时刻左右边缘相接，像翻 PPT/书页）。
+ * dir=+1（向右切）→ 整条向左捲动；dir=-1 相反。 */
+@keyframes ntl-swap-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes ntl-swap-out-right { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes ntl-swap-in-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes ntl-swap-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 
-.swap-out-left, .swap-out-right {
-  animation-duration: calc(140ms * var(--motion-scale, 1));
+.swap-parallel { position: relative; overflow: hidden; }
+.swap-pin { position: absolute; inset: 0; pointer-events: none; }
+.swap-out-left, .swap-out-right, .swap-in-left, .swap-in-right {
+  animation-duration: calc(300ms * var(--motion-scale, 1));
   animation-timing-function: var(--ease-in-out-quart);
   animation-fill-mode: both;
 }
 .swap-out-left { animation-name: ntl-swap-out-left; }
 .swap-out-right { animation-name: ntl-swap-out-right; }
-.swap-in-left, .swap-in-right {
-  animation-duration: calc(260ms * var(--motion-scale, 1));
-  animation-timing-function: var(--ease-out-expo);
-  animation-fill-mode: both;
-}
 .swap-in-right { animation-name: ntl-swap-in-right; }
 .swap-in-left { animation-name: ntl-swap-in-left; }
 
-/* 差速拼装：容器顶层块带 --asm-dx（左右交替）水平滑入 + 依次延迟，
- * 视觉上是逐块「拼装成形」。由 motion.js assembleIn() 分发。 */
+/* 差速拼装：每块独立、纯 transform 不挤占布局——自下方带初始倾角飞升，
+ * 途中旋转归中，落位那一下过冲回弹（55% 处略过头顶，再回落微沉），有物理落地感。
+ * 倾角/方向由 motion.js assembleIn() 写入 --asm-rot（左右交替）。 */
 @keyframes ntl-asm-in {
-  from { opacity: 0; transform: translate(var(--asm-dx, -18px), 10px) scale(0.995); }
-  to   { opacity: 1; transform: translate(0, 0) scale(1); }
+  0% {
+    opacity: 0;
+    transform: translateY(30px) rotate(var(--asm-rot, 2deg));
+    animation-timing-function: var(--ease-out-expo);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-6px) rotate(calc(var(--asm-rot, 2deg) * -0.3));
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+  76% {
+    transform: translateY(3px) rotate(calc(var(--asm-rot, 2deg) * 0.1));
+    animation-timing-function: var(--ease-out-expo);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
 }
 .asm-in {
   animation-name: ntl-asm-in;
-  animation-duration: calc(320ms * var(--motion-scale, 1));
-  animation-timing-function: var(--ease-out-expo);
+  animation-duration: calc(440ms * var(--motion-scale, 1));
   animation-fill-mode: both;
   animation-delay: calc(var(--ui-index, 0) * 40ms * var(--motion-scale, 1));
 }

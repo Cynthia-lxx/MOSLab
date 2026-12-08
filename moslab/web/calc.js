@@ -10,7 +10,7 @@
  * 形式沿用 NTLab resedit-imgedit overlay：每次调用新建、closing 退场、Esc/遮罩关闭。
  */
 import { t as translate } from "./i18n.js";
-import { motionScale, assembleIn } from "./motion.js";
+import { swapContent, assembleIn } from "./motion.js";
 
 /* ---- BigInt 表达式求值（整数） ---- */
 
@@ -453,42 +453,41 @@ export function openCalc(initialValue) {
   }
   panel.appendChild(tabs);
   const body = el("div", "calc-body");
+  const content = el("div", "calc-content");   // 换场宿主：swapContent 以此为单元做平行胶带
+  body.appendChild(content);
   panel.appendChild(body);
-  st.body = body;
+  st.body = content;
 
-  let renderSeq = 0;
-  /** dir: +1 切向 date / -1 切向 prog —— 旧块横滑出，新块差速拼装入；
-   * fresh: 打开或 tab 切换时给新内容做 assembleIn。 */
+  /** dir: +1 切向 date / -1 切向 prog —— 平行胶带翻页；fresh: 新内容做 assembleIn。
+   * dir=0 且非 fresh（位宽 chip 等内部重建）直接替换，不加动画。 */
   function render(dir = 0, fresh = false) {
-    const seq = ++renderSeq;
-    const scale = motionScale();
     tabProg.classList.toggle("on", st.tab === "prog");
     tabDate.classList.toggle("on", st.tab === "date");
-    const finish = () => {
-      if (seq !== renderSeq) return;   // 连点 tab：只让最后一次生效
+    const build = (host) => {
       if (st.tab === "prog") {
         st.u = applyWidth(st.value, st.bits);
         st.signed = signedOf(st.u, st.bits);
-        renderProg(body, st, update);
-      } else renderDate(body, st);
-      if (fresh) assembleIn(body);
+        renderProg(host, st, update);
+      } else renderDate(host, st);
+      return host;
     };
-    const old = [...body.children];
-    if (dir !== 0 && old.length && scale > 0) {
-      const outCls = dir > 0 ? "swap-out-left" : "swap-out-right";
-      old.forEach((c) => c.classList.add(outCls));
-      let done = false;
-      old[old.length - 1].addEventListener("animationend", () => { done = true; finish(); }, { once: true });
-      setTimeout(() => { if (!done && seq === renderSeq) finish(); }, Math.round(140 * scale) + 80);
-    } else finish();
+    if (dir === 0 && !fresh) { build(content); return; }
+    swapContent(content, () => {
+      const wrap = document.createElement("div");
+      wrap.className = "calc-content";   // 换场单元复用同款 flex+gap 排版，块间距不丢
+      return build(wrap);
+    }, {
+      dir,
+      onReplaced: (n) => { if (fresh) assembleIn(n); },
+    });
   }
   function update(rerender = true) {
     if (rerender) render();
     else {
       st.u = applyWidth(st.value, st.bits);
       st.signed = signedOf(st.u, st.bits);
-      renderProg(body, st, update);
-      const inp = body.querySelector(".calc-expr");
+      renderProg(content, st, update);
+      const inp = content.querySelector(".calc-expr");
       if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
     }
   }

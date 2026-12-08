@@ -89,7 +89,10 @@ export function motionScale() {
 const dur = (ms) => ms * motionScale();
 
 /** Animate out oldEl, replace with newEl (node or factory), animate in.
- * dir: 0 = 纵向淡入淡出（默认）；+1 = 旧出左新自右入；-1 = 旧出右新自左入。
+ * dir: 0 = 纵向淡入淡出（默认，先出后入两段式）；±1 = 平行胶带式翻页：
+ * 旧内容 pin 成绝对定位、新内容入流，两组同曲线同步横滑（任意时刻
+ * 左右边缘相接，像翻 PPT/书页），总时长 ≈ 一段 300ms。
+ * onReplaced(next): 新内容挂载完成后的回调（拼装入场等在此挂）。
  * animationend bubbles — only react to the element's OWN animation. */
 function onceOwnAnimation(el, name, cb) {
   const dbg = (msg) => { if (MOTION_DEBUG) (window).__ntlMotionLog?.log?.(`${msg} ${ts()}`); };
@@ -111,45 +114,70 @@ function onceOwnAnimation(el, name, cb) {
 
 const SWAP_SEQ = {
   0: { out: "ntl-swap-out", in: "ntl-swap-in", outCls: "swap-out", inCls: "swap-in", outMs: 120, inMs: 300 },
-  1: { out: "ntl-swap-out-left", in: "ntl-swap-in-right", outCls: "swap-out-left", inCls: "swap-in-right", outMs: 140, inMs: 260 },
-  "-1": { out: "ntl-swap-out-right", in: "ntl-swap-in-left", outCls: "swap-out-right", inCls: "swap-in-left", outMs: 140, inMs: 260 },
+  1: { out: "ntl-swap-out-left", in: "ntl-swap-in-right", outCls: "swap-out-left", inCls: "swap-in-right", outMs: 300 },
+  "-1": { out: "ntl-swap-out-right", in: "ntl-swap-in-left", outCls: "swap-out-right", inCls: "swap-in-left", outMs: 300 },
 };
 
-/** Animate out oldEl, replace with newEl (node or factory), animate in. */
-export function swapContent(host, makeNew, { outMs, inMs, dir = 0 } = {}) {
+export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } = {}) {
   const dbg = (msg) => { if (MOTION_DEBUG) (window).__ntlMotionLog?.log?.(`swap[${tagOf(host)}] ${msg} ${ts()}`); };
-  const old = host.firstElementChild;
   const scale = motionScale();
   const seq = SWAP_SEQ[dir > 0 ? 1 : dir < 0 ? "-1" : 0];
-  const dOut = outMs ?? seq.outMs;
-  const dIn = inMs ?? seq.inMs;
-  dbg(`start (old=${old ? tagOf(old) : "none"}, scale=${scale}, dir=${dir})`);
-  const finish = () => {
-    const next = typeof makeNew === "function" ? makeNew() : makeNew;
+  const make = () => (typeof makeNew === "function" ? makeNew() : makeNew);
+  dbg(`start (dir=${dir}, scale=${scale})`);
+  if (host.__swapFinish) host.__swapFinish();   // 连点保护：上一个换场立刻收尾
+  if (scale === 0 || !host.firstElementChild) {
+    const next = make();
     host.replaceChildren(next);
-    dbg(`content replaced → ${tagOf(next)}`);
-    if (scale > 0) {
+    onReplaced?.(next);
+    return;
+  }
+  const next = make();
+  if (dir === 0) {
+    // 两段式：旧内容退场完毕再替换入场
+    const old = host.firstElementChild;
+    let done = false;
+    const outDone = () => {
+      if (done) return;
+      done = true;
+      host.replaceChildren(next);
+      dbg(`content replaced → ${tagOf(next)}`);
       next.classList.add(seq.inCls);
       onceOwnAnimation(next, seq.in, () => {
         next.classList.remove(seq.inCls);
         dbg("swap-in class removed (own anim done)");
+        onReplaced?.(next);
       });
-    }
-  };
-  if (old && scale > 0) {
+    };
     old.classList.add(seq.outCls);
-    let done = false;
-    onceOwnAnimation(old, seq.out, () => { done = true; dbg("swap-out done (animend)"); finish(); });
+    onceOwnAnimation(old, seq.out, outDone);
     // safety net if the animation never fires (e.g. hidden ancestor)
-    setTimeout(() => { if (!done) { dbg("swap-out done (safety timeout)"); finish(); } }, dur(dOut) + 80);
+    setTimeout(outDone, dur(outMs ?? seq.outMs) + 80);
   } else {
-    finish();
+    // 平行胶带：旧 pin + 新入流，同曲线同步横滑
+    const old = host.firstElementChild;
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      host.__swapFinish = null;
+      old.remove();
+      next.classList.remove(seq.inCls);
+      host.classList.remove("swap-parallel");
+      onReplaced?.(next);
+    };
+    host.__swapFinish = cleanup;
+    host.classList.add("swap-parallel");
+    old.classList.add("swap-pin", seq.outCls);
+    host.appendChild(next);
+    next.classList.add(seq.inCls);
+    onceOwnAnimation(old, seq.out, cleanup);
+    setTimeout(cleanup, dur(outMs ?? seq.outMs) + 100);
   }
 }
 
-/** 差速拼装入场：容器的顶层块（或 selector 命中块）左右交替横向滑入、
- * 按 --ui-index 依次延迟，视觉上逐块拼装成形。每块动画结束后自动摘除
- * class（animationend + 兜底计时器，防 display:none 块收不到事件残留）。 */
+/** 差速拼装入场：每块独立飞升（不挤占布局，纯 transform）——自下方 30px
+ * 带初始倾角（--asm-rot 左右交替）起飞，途中旋转归中，落位过冲回弹。
+ * animationend + 兜底计时器摘 class（防 display:none 块收不到事件残留）。 */
 export function assembleIn(container, selector = ":scope > *") {
   if (!container || motionScale() === 0) return;
   const kids = container.querySelectorAll(selector);
@@ -157,14 +185,14 @@ export function assembleIn(container, selector = ":scope > *") {
   kids.forEach((el, i) => {
     if (i >= 16) return;   // 错峰封顶，超大列表不做拼装
     el.style.setProperty("--ui-index", i);
-    // 左右交替入场，幅度成对缓增（14→20→26→…封顶 38）
+    // 倾角左右交替、成对缓增（2.2°→3.4°→4.6°…封顶 ~6°）
     const side = i % 2 ? 1 : -1;
-    const mag = 14 + Math.min(Math.floor(i / 2), 4) * 6;
-    el.style.setProperty("--asm-dx", `${side * mag}px`);
+    const mag = 2.2 + Math.min(Math.floor(i / 2), 3) * 1.2;
+    el.style.setProperty("--asm-rot", `${side * mag}deg`);
     el.classList.add("asm-in");
     const cleanup = () => el.classList.remove("asm-in");
     el.addEventListener("animationend", cleanup, { once: true });
-    setTimeout(cleanup, dur(320) + i * 40 * scale + 160);
+    setTimeout(cleanup, dur(440) + i * 40 * scale + 160);
   });
 }
 
