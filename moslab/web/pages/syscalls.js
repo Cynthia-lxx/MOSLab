@@ -6,7 +6,7 @@
 
 import { apiGet, apiPost } from "../api.js";
 import { t } from "../i18n.js";
-import { swapContent, assembleIn } from "../motion.js";
+import { createTabSwitcher, assembleIn } from "../motion.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
@@ -164,7 +164,7 @@ function renderDetail(el) {
   appear(el);   // 选中调用后详情面板快速淡入（tab 内交互不做跳入）
 }
 
-async function renderExports(root, fresh = false) {
+async function renderExports(root) {
   root.innerHTML = `
     <div class="sc-x-head">
       <input id="sc-x-search" class="dbg-input" placeholder="${t("按名称过滤…")}" spellcheck="false" value="${esc(censusSearch)}">
@@ -172,7 +172,6 @@ async function renderExports(root, fresh = false) {
     </div>
     <div class="sc-x-meta" id="sc-x-meta">${t("加载中…")}</div>
     <div class="sc-x-table" id="sc-x-table"></div>`;
-  if (fresh) assembleIn(root);   // 仅页面挂载：普查骨架差速飞升（表格数据到达后另有 appear）
 
   const chipsEl = root.querySelector("#sc-x-chips");
   const tableEl = root.querySelector("#sc-x-table");
@@ -223,7 +222,7 @@ async function renderExports(root, fresh = false) {
   await load();
 }
 
-function renderMapping(root, fresh = false) {
+function renderMapping(root) {
   root.innerHTML = `
     <div class="sc-lyr">
       <div class="lyr-flow mono">App → CRT → <b>Win32 API</b> → <b>Native API</b> → <span class="hl">syscall</span> → ntoskrnl.exe</div>
@@ -235,7 +234,6 @@ function renderMapping(root, fresh = false) {
           <tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}
       </tbody>
     </table>`;
-  if (fresh) assembleIn(root);   // 仅页面挂载：对照视图差速飞升
 }
 
 export async function mount(el) {
@@ -254,25 +252,30 @@ export async function mount(el) {
   const body = el.querySelector("#sc-body");
   const tabs = el.querySelector("#sc-tabs");
   const TAB_ORDER = ["invoke", "exports", "mapping"];
-  const show = (tab, fresh = false) => {
-    const prev = TAB_ORDER.indexOf(activeTab);
-    const now = TAB_ORDER.indexOf(tab);
-    const dir = activeTab && prev >= 0 && now >= 0 ? Math.sign(now - prev) : 0;
-    activeTab = tab;
-    tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    // 渲染器放进 makeNew：swapContent 的替换是异步完成的（旧内容退场后），
-    // 必须填充真正会被换入的那个 div
-    swapContent(body, () => {
+  // 页内 tab：通用切换器（胶带翻页）；拼装仅页面挂载首播。
+  // invoke 数据异步到达，由 renderInvoke 在 fresh 时自行延迟拼装，
+  // 故挂载时对本 tab 跳过切换器级拼装（避免双重动画）。
+  const tabSwitcher = createTabSwitcher({
+    host: body,
+    order: TAB_ORDER,
+    assemble: true,
+    assembleSelector: ":scope > *",
+    shouldAssemble: (tab) => tab !== "invoke",
+    render: (tab, fresh) => {
       const div = document.createElement("div");
       div.className = "sc-view";
-      // 拼装只在页面挂载（侧边栏导航）时播；tab 间切换只走胶带滑动
       if (tab === "invoke") renderInvoke(div, fresh).catch((e) => console.error("render invoke:", e));
-      else if (tab === "exports") renderExports(div, fresh).catch((e) => console.error("render exports:", e));
-      else renderMapping(div, fresh);
+      else if (tab === "exports") renderExports(div).catch((e) => console.error("render exports:", e));
+      else renderMapping(div);
       return div;
-    }, { dir });
+    },
+  });
+  const show = (tab) => {
+    activeTab = tab;
+    tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    tabSwitcher.show(tab);
   };
   tabs.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => show(b.dataset.tab)));
-  await show(activeTab, true);   // 页面挂载（侧边栏导航）：播拼装入场
+  await show(activeTab);   // 页面挂载（侧边栏导航）：切换器首播拼装
 }

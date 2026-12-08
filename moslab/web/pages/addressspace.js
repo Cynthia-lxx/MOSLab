@@ -14,7 +14,7 @@ import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
 import { installInspector, registerAddressLocator } from "../inspector.js";
-import { assembleIn } from "../motion.js";
+import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
 const HEX_LEN = 128;
@@ -412,23 +412,17 @@ export async function mount(el) {
   }
 
   /* ---- 数据加载 ---- */
-  // 拼装入场只在页面挂载（侧边栏导航）后的首次加载播一次；
-  // 之后换目标 / 手动刷新 / 自动刷新一律静默换数据。
-  // 拼装对象 = 三个带框面板本身（汇总 / 区域表 / 预览），外框描绘出现。
-  let entrancePending = true;
+  // 通用范式：assembleOnce 只在页面挂载后的首次加载播拼装（三个带框面板
+  // 整块飞入 + 外框描绘），之后换目标 / 手动刷新 / 自动刷新一律静默。
   function loadAll(reset = true) {
     if (!targetPid) return;
-    const animate = entrancePending;
-    entrancePending = false;
     wrapEl.style.display = "";
     el.querySelector("#as-loading").style.display = "none";
-    if (animate) {
-      assembleIn(wrapEl, ":scope > * > *");
-    }
+    assembleOnce(wrapEl, ":scope > * > *");
     apiGet(`/api/addrspace/summary?pid=${targetPid}`).then((s) => {
       targetName = s.name;
       renderPickerBtn();
-      renderSummary(s, animate);
+      renderSummary(s);
     }).catch((err) => {
       summaryEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     });

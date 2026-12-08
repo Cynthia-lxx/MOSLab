@@ -238,6 +238,46 @@ export function assembleIn(container, selector = ":scope > *") {
   requestAnimationFrame(apply);
 }
 
+// ---------------------------------------------------------------- 通用动画范式
+// 三层约定（新页面照此接线，勿再手写换场/入场逻辑）：
+// 1. 侧边栏功能切换（页面挂载）→ assembleOnce()：块从视口底外跳入 + 外框描绘，只播一次；
+// 2. 页内 tab 切换 → createTabSwitcher()：平行胶带翻页，自动按 order 定方向，不跳入；
+// 3. 页内内容更新（选中项/数据到达）→ 轻动画（appear/pop/行级错峰），不做跳入。
+
+const assembledOnce = new WeakSet();
+
+/** 页面挂载拼装（范式 1）：同容器只播一次——换目标/手动刷新/自动刷新
+ * 天然静默，调用方无需自维护门控标志。 */
+export function assembleOnce(container, selector = ":scope > *") {
+  if (!container || assembledOnce.has(container)) return;
+  assembledOnce.add(container);
+  assembleIn(container, selector);
+}
+
+/** 页内 tab 切换器（范式 2）：按 order 自动计算换场方向、平行胶带翻页。
+ * 首次 show（= 页面挂载）可选播拼装入场，之后一律静默。
+ * - render(tab, fresh)：返回换入节点；fresh 仅首次 show 且通过 shouldAssemble
+ *   时为 true（数据异步到达的视图可在 fresh 时自行延迟拼装）；
+ * - initial：挂载时已显示的 tab（不触发换场，只作为方向计算基准）。 */
+export function createTabSwitcher({ host, order = [], render, initial = null, assemble = false, assembleSelector = ":scope > *", shouldAssemble = null }) {
+  let current = initial;
+  let pending = assemble;
+  const show = (tab) => {
+    const prevIdx = order.indexOf(current);
+    const nowIdx = order.indexOf(tab);
+    const dir = current !== null && prevIdx >= 0 && nowIdx >= 0 ? Math.sign(nowIdx - prevIdx) : 0;
+    const fresh = pending;
+    pending = false;
+    current = tab;
+    swapContent(host, () => render(tab, fresh), {
+      dir,
+      onReplaced: fresh && (!shouldAssemble || shouldAssemble(tab)) ? (n) => assembleIn(n, assembleSelector) : undefined,
+    });
+    return tab;
+  };
+  return { show, get current() { return current; } };
+}
+
 /** Assign --ui-index to children so .motion-stagger / ui-table rows can stagger. */
 export function assignIndices(container, selector = ":scope > *") {
   container.querySelectorAll(selector).forEach((el, i) => el.style.setProperty("--ui-index", i));

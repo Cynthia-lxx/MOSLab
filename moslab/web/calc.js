@@ -10,7 +10,7 @@
  * 形式沿用 NTLab resedit-imgedit overlay：每次调用新建、closing 退场、Esc/遮罩关闭。
  */
 import { t as translate } from "./i18n.js";
-import { swapContent } from "./motion.js";
+import { createTabSwitcher } from "./motion.js";
 
 /* ---- BigInt 表达式求值（整数） ---- */
 
@@ -447,7 +447,8 @@ export function openCalc(initialValue) {
     b.addEventListener("click", () => {
       if (st.tab === key) return;
       st.tab = key;
-      render(key === "date" ? 1 : -1);
+      syncTabBtns();
+      tabSwitcher.show(key);
     });
     tabs.appendChild(b);
   }
@@ -458,35 +459,42 @@ export function openCalc(initialValue) {
   panel.appendChild(body);
   st.body = content;
 
-  /** dir: +1 切向 date / -1 切向 prog —— 平行胶带翻页（tab 内切换不做跳入拼装，
-   * 拼装只保留给侧边栏功能页挂载）。dir=0（打开/位宽 chip 内部重建）直接替换。
-   * 所有路径统一经 .calc-stack 包裹层渲染：宿主恒为单子元素，swapContent
-   * 的 pin/胶带才能整体搬走旧内容；块间距由 .calc-stack 的 flex gap 保证。 */
-  function render(dir = 0) {
+  /** 通用范式接线：tab 切换走 createTabSwitcher（胶带翻页，无跳入）；
+   * 打开/位宽 chip 等内部重建走 rebuild 直接替换。所有路径统一经
+   * .calc-stack 包裹层渲染：宿主恒为单子元素，胶带才能整体搬走旧内容。 */
+  function syncTabBtns() {
     tabProg.classList.toggle("on", st.tab === "prog");
     tabDate.classList.toggle("on", st.tab === "date");
-    const build = (host) => {
-      if (st.tab === "prog") {
-        st.u = applyWidth(st.value, st.bits);
-        st.signed = signedOf(st.u, st.bits);
-        renderProg(host, st, update);
-      } else renderDate(host, st);
-      return host;
-    };
-    const wrap = () => {
-      const d = document.createElement("div");
-      d.className = "calc-stack";
-      return build(d);
-    };
-    if (dir === 0) content.replaceChildren(wrap());
-    else swapContent(content, wrap, { dir });
   }
-  function update(rerender = true) {
-    if (rerender) render();
-    else {
+  function buildInto(host) {
+    if (st.tab === "prog") {
       st.u = applyWidth(st.value, st.bits);
       st.signed = signedOf(st.u, st.bits);
-      render(0);   // 走统一包裹层路径（无方向 = 直接替换）
+      renderProg(host, st, update);
+    } else renderDate(host, st);
+    return host;
+  }
+  function newStack() {
+    const d = document.createElement("div");
+    d.className = "calc-stack";
+    return buildInto(d);
+  }
+  const tabSwitcher = createTabSwitcher({
+    host: content,
+    order: ["prog", "date"],
+    initial: st.tab,
+    render: (tab) => {
+      st.tab = tab;
+      return newStack();
+    },
+  });
+  function rebuild() {
+    syncTabBtns();
+    content.replaceChildren(newStack());
+  }
+  function update(rerender = true) {
+    rebuild();
+    if (!rerender) {
       const inp = content.querySelector(".calc-expr");
       if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
     }
@@ -508,5 +516,5 @@ export function openCalc(initialValue) {
   root.append(backdrop, panel);
   document.body.appendChild(root);
   overlay = root;
-  render();
+  rebuild();
 }

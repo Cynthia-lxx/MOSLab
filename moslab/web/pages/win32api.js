@@ -1,7 +1,7 @@
 import { apiGet, apiPost, apiSend } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
-import { swapContent, assembleIn, motionScale, assignIndices } from "../motion.js";
+import { createTabSwitcher, assembleOnce, motionScale, assignIndices } from "../motion.js";
 // 本页依赖的自定义元件：页面模块顶层 import（自带注册副作用，懒加载约定）
 import "../vendor/components/ui-tabs/ui-tabs.js";
 import "../vendor/components/ui-button/ui-button.js";
@@ -1859,8 +1859,16 @@ export async function mount(el) {
     return wrap;
   }
 
-  /* ---- tabs：横行多选一（切换走 motion.js 交叉出入场） ---- */
+  /* ---- tabs：横行多选一（通用切换器：胶带翻页；挂载首播拼装） ---- */
   let currentTab = "call";
+  const tabSwitcher = createTabSwitcher({
+    host: bodyEl,
+    order: ["call", "queue", "asm"],
+    initial: currentTab,
+    assemble: true,
+    shouldAssemble: (tab) => tab !== "queue",   // 编排视图有 FLIP 位移语言，不跳入
+    render: (tab) => viewFor(tab),
+  });
   function swap(node, animate = true) {
     bodyEl.replaceChildren(node);
     if (animate && motionScale() > 0) {
@@ -1904,20 +1912,12 @@ export async function mount(el) {
     queueMicrotask(updateAsmStatus);   // swapContent 挂载后再刷新徽标
     return node;
   }
-  function showTab(v, fresh = false) {
-    const ORDER = ["call", "queue", "asm"];
-    const prev = ORDER.indexOf(currentTab);
-    const now = ORDER.indexOf(v);
-    const dir = prev >= 0 && now >= 0 ? Math.sign(now - prev) : 0;
+  function showTab(v) {
     currentTab = v;
     tabsEl.setAttribute("value", v);
     composeBtns.style.display = v === "queue" ? "" : "none";   // 编排按钮仅编排页可见
     asmCheckBtn.style.display = v === "asm" ? "" : "none";     // 组装校验仅汇编页可见
-    swapContent(bodyEl, () => viewFor(v), {
-      dir,
-      // 仅首屏（fresh）给视图内容做飞升拼装；编排视图有 FLIP 语言，不参与
-      onReplaced: fresh && v !== "queue" ? (n) => assembleIn(n) : undefined,
-    });
+    tabSwitcher.show(v);
   }
   tabsEl.addEventListener("ui-select", (e) => showTab(e.detail.value));
 
@@ -2098,8 +2098,8 @@ export async function mount(el) {
 
   /* ---- 启动 ---- */
   renderCatalog();
-  assembleIn(el.querySelector(".playground"));   // 首屏：左右两栏差速飞升
-  showTab("call", true);
+  assembleOnce(el.querySelector(".playground"));   // 挂载（侧边栏导航）：两栏差速飞升
+  showTab("call");
   refreshLibrary().then(() => {
     renderCatalog(searchEl.value);
     if (libStatus === "scanning") pollLibrary();
