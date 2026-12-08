@@ -248,6 +248,42 @@
   animation-fill-mode: both;
 }
 
+/* 方向性换场：同功能左右 tab 切换——旧内容横滑出、新内容自对侧滑入。
+ * dir=+1（向右切）→ 旧出左侧、新自右入；dir=-1 相反。 */
+@keyframes ntl-swap-out-left { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-24px); } }
+@keyframes ntl-swap-out-right { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(24px); } }
+@keyframes ntl-swap-in-right { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ntl-swap-in-left { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: translateX(0); } }
+
+.swap-out-left, .swap-out-right {
+  animation-duration: calc(140ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-in-out-quart);
+  animation-fill-mode: both;
+}
+.swap-out-left { animation-name: ntl-swap-out-left; }
+.swap-out-right { animation-name: ntl-swap-out-right; }
+.swap-in-left, .swap-in-right {
+  animation-duration: calc(260ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+}
+.swap-in-right { animation-name: ntl-swap-in-right; }
+.swap-in-left { animation-name: ntl-swap-in-left; }
+
+/* 差速拼装：容器顶层块带 --asm-dx（左右交替）水平滑入 + 依次延迟，
+ * 视觉上是逐块「拼装成形」。由 motion.js assembleIn() 分发。 */
+@keyframes ntl-asm-in {
+  from { opacity: 0; transform: translate(var(--asm-dx, -18px), 10px) scale(0.995); }
+  to   { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+.asm-in {
+  animation-name: ntl-asm-in;
+  animation-duration: calc(320ms * var(--motion-scale, 1));
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(var(--ui-index, 0) * 40ms * var(--motion-scale, 1));
+}
+
 /* 加载行淡入 */
 .loading-row {
   animation-name: ntl-fade-in-up;

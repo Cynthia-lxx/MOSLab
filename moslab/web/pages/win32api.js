@@ -1905,11 +1905,15 @@ export async function mount(el) {
     return node;
   }
   function showTab(v) {
+    const ORDER = ["call", "queue", "asm"];
+    const prev = ORDER.indexOf(currentTab);
+    const now = ORDER.indexOf(v);
+    const dir = prev >= 0 && now >= 0 ? Math.sign(now - prev) : 0;
     currentTab = v;
     tabsEl.setAttribute("value", v);
     composeBtns.style.display = v === "queue" ? "" : "none";   // 编排按钮仅编排页可见
     asmCheckBtn.style.display = v === "asm" ? "" : "none";     // 组装校验仅汇编页可见
-    swapContent(bodyEl, () => viewFor(v), { outMs: 90, inMs: 320 });
+    swapContent(bodyEl, () => viewFor(v), { dir });
   }
   tabsEl.addEventListener("ui-select", (e) => showTab(e.detail.value));
 

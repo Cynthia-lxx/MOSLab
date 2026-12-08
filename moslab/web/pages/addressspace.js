@@ -14,6 +14,7 @@ import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
 import { installInspector, registerAddressLocator } from "../inspector.js";
+import { assembleIn } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
 const HEX_LEN = 128;
@@ -267,6 +268,7 @@ export async function mount(el) {
         </table>
       </div>`;
     summaryEl.innerHTML = sysHtml + procHtml;
+    assembleIn(summaryEl);   // 目标切换/首载：汇总卡逐块差速拼装
   }
 
   /* ---- 区域表：滚动哨兵懒加载 + 及时丢弃最旧页 ---- */

@@ -10,6 +10,7 @@
  * 形式沿用 NTLab resedit-imgedit overlay：每次调用新建、closing 退场、Esc/遮罩关闭。
  */
 import { t as translate } from "./i18n.js";
+import { motionScale, assembleIn } from "./motion.js";
 
 /* ---- BigInt 表达式求值（整数） ---- */
 
@@ -443,7 +444,11 @@ export function openCalc(initialValue) {
   const tabDate = el("button", "as-btn calc-tab", translate("日期 / 时间"));
   for (const [b, key] of [[tabProg, "prog"], [tabDate, "date"]]) {
     b.type = "button";
-    b.addEventListener("click", () => { st.tab = key; render(); });
+    b.addEventListener("click", () => {
+      if (st.tab === key) return;
+      st.tab = key;
+      render(key === "date" ? 1 : -1, true);
+    });
     tabs.appendChild(b);
   }
   panel.appendChild(tabs);
@@ -451,14 +456,31 @@ export function openCalc(initialValue) {
   panel.appendChild(body);
   st.body = body;
 
-  function render() {
+  let renderSeq = 0;
+  /** dir: +1 切向 date / -1 切向 prog —— 旧块横滑出，新块差速拼装入；
+   * fresh: 打开或 tab 切换时给新内容做 assembleIn。 */
+  function render(dir = 0, fresh = false) {
+    const seq = ++renderSeq;
+    const scale = motionScale();
     tabProg.classList.toggle("on", st.tab === "prog");
     tabDate.classList.toggle("on", st.tab === "date");
-    if (st.tab === "prog") {
-      st.u = applyWidth(st.value, st.bits);
-      st.signed = signedOf(st.u, st.bits);
-      renderProg(body, st, update);
-    } else renderDate(body, st);
+    const finish = () => {
+      if (seq !== renderSeq) return;   // 连点 tab：只让最后一次生效
+      if (st.tab === "prog") {
+        st.u = applyWidth(st.value, st.bits);
+        st.signed = signedOf(st.u, st.bits);
+        renderProg(body, st, update);
+      } else renderDate(body, st);
+      if (fresh) assembleIn(body);
+    };
+    const old = [...body.children];
+    if (dir !== 0 && old.length && scale > 0) {
+      const outCls = dir > 0 ? "swap-out-left" : "swap-out-right";
+      old.forEach((c) => c.classList.add(outCls));
+      let done = false;
+      old[old.length - 1].addEventListener("animationend", () => { done = true; finish(); }, { once: true });
+      setTimeout(() => { if (!done && seq === renderSeq) finish(); }, Math.round(140 * scale) + 80);
+    } else finish();
   }
   function update(rerender = true) {
     if (rerender) render();
@@ -487,5 +509,5 @@ export function openCalc(initialValue) {
   root.append(backdrop, panel);
   document.body.appendChild(root);
   overlay = root;
-  render();
+  render(0, true);
 }

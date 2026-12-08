@@ -6,7 +6,7 @@
 
 import { apiGet, apiPost } from "../api.js";
 import { t } from "../i18n.js";
-import { swapContent } from "../motion.js";
+import { swapContent, assembleIn } from "../motion.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
@@ -160,7 +160,7 @@ function renderDetail(el) {
     }
   });
 
-  appear(el);   // 选中调用后详情面板快速淡入
+  assembleIn(el);   // 选中调用后详情面板逐块差速拼装
 }
 
 async function renderExports(root) {
@@ -233,6 +233,7 @@ function renderMapping(root) {
           <tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}
       </tbody>
     </table>`;
+  assembleIn(root);
 }
 
 export async function mount(el) {
@@ -250,7 +251,11 @@ export async function mount(el) {
 
   const body = el.querySelector("#sc-body");
   const tabs = el.querySelector("#sc-tabs");
+  const TAB_ORDER = ["invoke", "exports", "mapping"];
   const show = (tab) => {
+    const prev = TAB_ORDER.indexOf(activeTab);
+    const now = TAB_ORDER.indexOf(tab);
+    const dir = activeTab && prev >= 0 && now >= 0 ? Math.sign(now - prev) : 0;
     activeTab = tab;
     tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     // 渲染器放进 makeNew：swapContent 的替换是异步完成的（旧内容退场后），
@@ -262,7 +267,7 @@ export async function mount(el) {
       else if (tab === "exports") renderExports(div).catch((e) => console.error("render exports:", e));
       else renderMapping(div);
       return div;
-    }, { outMs: 70, inMs: 160 });
+    }, { dir });
   };
   tabs.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => show(b.dataset.tab)));

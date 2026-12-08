@@ -89,6 +89,7 @@ export function motionScale() {
 const dur = (ms) => ms * motionScale();
 
 /** Animate out oldEl, replace with newEl (node or factory), animate in.
+ * dir: 0 = 纵向淡入淡出（默认）；+1 = 旧出左新自右入；-1 = 旧出右新自左入。
  * animationend bubbles — only react to the element's OWN animation. */
 function onceOwnAnimation(el, name, cb) {
   const dbg = (msg) => { if (MOTION_DEBUG) (window).__ntlMotionLog?.log?.(`${msg} ${ts()}`); };
@@ -108,33 +109,63 @@ function onceOwnAnimation(el, name, cb) {
   el.addEventListener("animationend", handler);
 }
 
+const SWAP_SEQ = {
+  0: { out: "ntl-swap-out", in: "ntl-swap-in", outCls: "swap-out", inCls: "swap-in", outMs: 120, inMs: 300 },
+  1: { out: "ntl-swap-out-left", in: "ntl-swap-in-right", outCls: "swap-out-left", inCls: "swap-in-right", outMs: 140, inMs: 260 },
+  "-1": { out: "ntl-swap-out-right", in: "ntl-swap-in-left", outCls: "swap-out-right", inCls: "swap-in-left", outMs: 140, inMs: 260 },
+};
+
 /** Animate out oldEl, replace with newEl (node or factory), animate in. */
-export function swapContent(host, makeNew, { outMs = 120, inMs = 300 } = {}) {
+export function swapContent(host, makeNew, { outMs, inMs, dir = 0 } = {}) {
   const dbg = (msg) => { if (MOTION_DEBUG) (window).__ntlMotionLog?.log?.(`swap[${tagOf(host)}] ${msg} ${ts()}`); };
   const old = host.firstElementChild;
   const scale = motionScale();
-  dbg(`start (old=${old ? tagOf(old) : "none"}, scale=${scale})`);
+  const seq = SWAP_SEQ[dir > 0 ? 1 : dir < 0 ? "-1" : 0];
+  const dOut = outMs ?? seq.outMs;
+  const dIn = inMs ?? seq.inMs;
+  dbg(`start (old=${old ? tagOf(old) : "none"}, scale=${scale}, dir=${dir})`);
   const finish = () => {
     const next = typeof makeNew === "function" ? makeNew() : makeNew;
     host.replaceChildren(next);
     dbg(`content replaced → ${tagOf(next)}`);
     if (scale > 0) {
-      next.classList.add("swap-in");
-      onceOwnAnimation(next, "ntl-swap-in", () => {
-        next.classList.remove("swap-in");
+      next.classList.add(seq.inCls);
+      onceOwnAnimation(next, seq.in, () => {
+        next.classList.remove(seq.inCls);
         dbg("swap-in class removed (own anim done)");
       });
     }
   };
   if (old && scale > 0) {
-    old.classList.add("swap-out");
+    old.classList.add(seq.outCls);
     let done = false;
-    onceOwnAnimation(old, "ntl-swap-out", () => { done = true; dbg("swap-out done (animend)"); finish(); });
+    onceOwnAnimation(old, seq.out, () => { done = true; dbg("swap-out done (animend)"); finish(); });
     // safety net if the animation never fires (e.g. hidden ancestor)
-    setTimeout(() => { if (!done) { dbg("swap-out done (safety timeout)"); finish(); } }, dur(outMs) + 80);
+    setTimeout(() => { if (!done) { dbg("swap-out done (safety timeout)"); finish(); } }, dur(dOut) + 80);
   } else {
     finish();
   }
+}
+
+/** 差速拼装入场：容器的顶层块（或 selector 命中块）左右交替横向滑入、
+ * 按 --ui-index 依次延迟，视觉上逐块拼装成形。每块动画结束后自动摘除
+ * class（animationend + 兜底计时器，防 display:none 块收不到事件残留）。 */
+export function assembleIn(container, selector = ":scope > *") {
+  if (!container || motionScale() === 0) return;
+  const kids = container.querySelectorAll(selector);
+  const scale = motionScale();
+  kids.forEach((el, i) => {
+    if (i >= 16) return;   // 错峰封顶，超大列表不做拼装
+    el.style.setProperty("--ui-index", i);
+    // 左右交替入场，幅度成对缓增（14→20→26→…封顶 38）
+    const side = i % 2 ? 1 : -1;
+    const mag = 14 + Math.min(Math.floor(i / 2), 4) * 6;
+    el.style.setProperty("--asm-dx", `${side * mag}px`);
+    el.classList.add("asm-in");
+    const cleanup = () => el.classList.remove("asm-in");
+    el.addEventListener("animationend", cleanup, { once: true });
+    setTimeout(cleanup, dur(320) + i * 40 * scale + 160);
+  });
 }
 
 /** Assign --ui-index to children so .motion-stagger / ui-table rows can stagger. */
