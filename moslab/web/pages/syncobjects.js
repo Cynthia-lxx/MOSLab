@@ -84,8 +84,13 @@ export async function mount(el) {
   const secLab = el.querySelector("#sync-sec-lab");
   const secScan = el.querySelector("#sync-sec-scan");
   function openSection(name) {
+    const prev = secLab.classList.contains("open") ? "lab" : "scan";
     secLab.classList.toggle("open", name === "lab");
     secScan.classList.toggle("open", name === "scan");
+    if (prev !== name) {
+      // 新展开区整块快速淡入上浮（软切换的一部分）
+      appear(name === "lab" ? secLab.querySelector(".sync-sec-inner") : secScan.querySelector(".sync-sec-inner"));
+    }
     // 切换可视区后重算布局（表格 sticky 头/strip 依赖尺寸）
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
@@ -334,5 +339,6 @@ export async function mount(el) {
     renderProcs();
   });
 
-  assembleOnce(el.querySelector(".sync-lab"), ":scope > *");
+  // 入场：实验台卡片拼装（手风琴互斥切换时对新展开区整块快速淡入上浮）
+  assembleOnce(el.querySelector("#sync-sec-lab .sync-cards"), ":scope > *");
 }

@@ -2633,16 +2633,16 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   transition: transform calc(150ms * var(--motion-scale, 1)) ease;
 }
 .sync-sec.open .sync-chevron { transform: rotate(45deg); }
-/* 折叠/展开：grid 0fr→1fr 高度过渡（内容高度不定，max-height 方案会抖） */
+/* 折叠/展开：grid 行高过渡。两侧必须同构（minmax(0,0fr) ↔ minmax(0,1fr)），
+   0fr ↔ minmax(0,1fr) 单位结构不同 Chrome 不插值 → 硬切 + 折叠瞬间布局错位 */
 .sync-sec-body {
-  display: grid; grid-template-rows: 0fr; opacity: 0;
+  display: grid; grid-template-rows: minmax(0, 0fr); opacity: 0;
   min-height: 0;   /* flex 子项收缩许可：缺了它 8617px 内容会把整个区域撑破 */
   transition: grid-template-rows calc(150ms * var(--motion-scale, 1)) ease,
               opacity calc(150ms * var(--motion-scale, 1)) ease;
 }
 .sync-sec.open .sync-sec-body { grid-template-rows: minmax(0, 1fr); opacity: 1; }
 .sync-sec-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-.sync-sec.open .sync-sec-inner { overflow: visible; }
 #sync-sec-scan .sync-sec-inner { flex: 1; min-height: 0; }
 .sync-cards { margin-top: 10px; }
 .sync-cards {
