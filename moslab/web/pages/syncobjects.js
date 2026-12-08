@@ -25,6 +25,14 @@ function esc(s) {
 
 const KIND_CLASS = { Mutant: "mutant", Semaphore: "semaphore", Event: "event", Timer: "timer" };
 
+/* 教学描述在前端 i18n（core 返回的 desc 是中文兜底） */
+const LAB_DESCS = {
+  "mutex": "互斥体 Local\\MOSLabLabMutex：同一时刻至多一个持有者",
+  "semaphore": "信号量 Local\\MOSLabLabSemaphore：计数 [0,5]，初始 2",
+  "event-auto": "自动重置事件 Local\\MOSLabLabEventAuto：唤醒单个等待者后自动复位",
+  "event-manual": "手动重置事件 Local\\MOSLabLabEventManual：保持 signaled 直至手动复位",
+};
+
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
@@ -115,7 +123,7 @@ export async function mount(el) {
         </div>
         ${cardStatus(it)}
         <div class="sync-ops">${cardButtons(it)}</div>
-        <div class="sync-desc">${esc(it.desc)}</div>
+        <div class="sync-desc">${esc(translate(LAB_DESCS[it.key] ?? it.desc))}</div>
       </div>`).join("");
     cardsEl.querySelectorAll(".sync-op").forEach((b) => {
       b.addEventListener("click", async () => {

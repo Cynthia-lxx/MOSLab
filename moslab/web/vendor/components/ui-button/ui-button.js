@@ -156,6 +156,9 @@ export class UiButtonElement extends HTMLElement {
     const key = this.getAttribute('data-i18n-key');
     const dictionary = globalThis.UIReference?.i18n;
     if (key && dictionary && typeof dictionary[key] === 'string') return dictionary[key];
+    // zh 段原文即值（不写显式条目）：词典查不到时回退 key 原文，
+    // 再回退宿主 textContent——否则 zh 模式按钮整颗空白
+    if (key) return key;
 
     return this.textContent?.trim() || '';
   }

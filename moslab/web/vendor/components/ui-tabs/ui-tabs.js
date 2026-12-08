@@ -101,10 +101,12 @@ export class UiTabsElement extends HTMLElement {
       const value = el.getAttribute('value') ?? el.dataset.value ?? '';
       const key = el.getAttribute('data-i18n-key');
       // 用 || 而非 ??：textContent 可能是空串（标签只写在 data-i18n-key 里），
-      // ?? 不会跳过空串导致 label 落空（tab bar 整条变空白的根因）
+      // ?? 不会跳过空串导致 label 落空（tab bar 整条变空白的根因）。
+      // 词典查不到时回退 key 原文（zh 段原文即值，不写显式条目——
+      // 与 t() 的回退行为一致，否则 zh 模式 tab 显示英文 value）
       const label = el.getAttribute('label')
         || el.textContent?.trim()
-        || (key && dictionary?.[key])
+        || (key && (dictionary?.[key] || key))
         || value;
       return { value, label };
     });
