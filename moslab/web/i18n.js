@@ -19,6 +19,21 @@ const DICTS = {
     "nav.b.win32": "Win32 API",
     "nav.b.addr": "地址空间",
 
+    "nav.pt": "进程与线程",
+    "nav.pt.processes": "进程",
+    "nav.pt.sync": "同步对象",
+    "nav.pt.sched": "调度",
+    "nav.pt.classic": "经典 IPC 问题",
+
+    "pt.processes.title": "进程",
+    "pt.processes.sub": "进程、线程与作业的枚举与状态。",
+    "pt.sync.title": "同步对象",
+    "pt.sync.sub": "信号量、互斥体与事件的实操。",
+    "pt.sched.title": "调度",
+    "pt.sched.sub": "Windows 优先级层级与调度行为。",
+    "pt.classic.title": "经典 IPC 问题",
+    "pt.classic.sub": "哲学家就餐、读者-写者与睡眠理发师。",
+
     "sys.title": "系统调用",
 
     "sh.sub": "基于 ConPTY 的多会话终端；输出经 xterm.js 渲染。",
@@ -88,6 +103,21 @@ const DICTS = {
     "nav.b.shell": "Shell",
     "nav.b.win32": "Win32 API",
     "nav.b.addr": "Address Space",
+
+    "nav.pt": "Processes & Threads",
+    "nav.pt.processes": "Processes",
+    "nav.pt.sync": "Sync Objects",
+    "nav.pt.sched": "Scheduling",
+    "nav.pt.classic": "Classic IPC",
+
+    "pt.processes.title": "Processes",
+    "pt.processes.sub": "Enumerate processes, threads, and jobs.",
+    "pt.sync.title": "Sync Objects",
+    "pt.sync.sub": "Hands-on semaphores, mutexes, and events.",
+    "pt.sched.title": "Scheduling",
+    "pt.sched.sub": "Windows priority levels and scheduling behavior.",
+    "pt.classic.title": "Classic IPC",
+    "pt.classic.sub": "Dining philosophers, readers-writers, sleeping barber.",
 
     "sys.title": "Syscalls",
 

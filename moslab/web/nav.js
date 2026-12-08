@@ -29,6 +29,17 @@ export const NAV_TREE = [
     ],
   },
   {
+    key: "pt",
+    ico: "❖",
+    labelKey: "nav.pt",
+    children: [
+      { route: "processes", ico: "▣", labelKey: "nav.pt.processes" },
+      { route: "syncobjects", ico: "⇄", labelKey: "nav.pt.sync" },
+      { route: "scheduling", ico: "◷", labelKey: "nav.pt.sched" },
+      { route: "classicipc", ico: "⊚", labelKey: "nav.pt.classic" },
+    ],
+  },
+  {
     key: "settings",
     ico: "⚙",
     labelKey: "nav.settings",

@@ -24,6 +24,10 @@ register("syscalls", () => import("./pages/syscalls.js"));
 register("shell", () => import("./pages/shell.js"));
 register("win32api", () => import("./pages/win32api.js"));
 register("addressspace", () => import("./pages/addressspace.js"));
+register("processes", () => import("./pages/processes.js"));
+register("syncobjects", () => import("./pages/syncobjects.js"));
+register("scheduling", () => import("./pages/scheduling.js"));
+register("classicipc", () => import("./pages/classicipc.js"));
 
 /* ---- 侧栏底部：主题色点 + 语言切换（主题定义复用 nav.js 的 THEMES） ---- */
 function initSidebarControls() {
