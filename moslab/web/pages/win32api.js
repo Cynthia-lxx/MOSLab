@@ -1,7 +1,7 @@
 import { apiGet, apiPost, apiSend } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
-import { swapContent, motionScale, assignIndices } from "../motion.js";
+import { swapContent, assembleIn, motionScale, assignIndices } from "../motion.js";
 // 本页依赖的自定义元件：页面模块顶层 import（自带注册副作用，懒加载约定）
 import "../vendor/components/ui-tabs/ui-tabs.js";
 import "../vendor/components/ui-button/ui-button.js";
@@ -1904,7 +1904,7 @@ export async function mount(el) {
     queueMicrotask(updateAsmStatus);   // swapContent 挂载后再刷新徽标
     return node;
   }
-  function showTab(v) {
+  function showTab(v, fresh = false) {
     const ORDER = ["call", "queue", "asm"];
     const prev = ORDER.indexOf(currentTab);
     const now = ORDER.indexOf(v);
@@ -1913,7 +1913,11 @@ export async function mount(el) {
     tabsEl.setAttribute("value", v);
     composeBtns.style.display = v === "queue" ? "" : "none";   // 编排按钮仅编排页可见
     asmCheckBtn.style.display = v === "asm" ? "" : "none";     // 组装校验仅汇编页可见
-    swapContent(bodyEl, () => viewFor(v), { dir });
+    swapContent(bodyEl, () => viewFor(v), {
+      dir,
+      // 仅首屏（fresh）给视图内容做飞升拼装；编排视图有 FLIP 语言，不参与
+      onReplaced: fresh && v !== "queue" ? (n) => assembleIn(n) : undefined,
+    });
   }
   tabsEl.addEventListener("ui-select", (e) => showTab(e.detail.value));
 
@@ -2094,7 +2098,8 @@ export async function mount(el) {
 
   /* ---- 启动 ---- */
   renderCatalog();
-  showTab("call");
+  assembleIn(el.querySelector(".playground"));   // 首屏：左右两栏差速飞升
+  showTab("call", true);
   refreshLibrary().then(() => {
     renderCatalog(searchEl.value);
     if (libStatus === "scanning") pollLibrary();

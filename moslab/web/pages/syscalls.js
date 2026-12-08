@@ -91,10 +91,11 @@ async function renderInvoke(root) {
     });
   });
 
-  renderDetail(root.querySelector("#sc-detail"));
+  renderDetail(root.querySelector("#sc-detail"), false);   // 首屏由下面的视图级拼装接管
+  assembleIn(root, ":scope > * > *");   // 调用台：列表列 + 详情列差速飞升
 }
 
-function renderDetail(el) {
+function renderDetail(el, animate = true) {
   if (!selected) {
     el.innerHTML = `<div class="sc-empty">${t("从左侧选择一个调用。")}</div>`;
     appear(el);
@@ -160,7 +161,7 @@ function renderDetail(el) {
     }
   });
 
-  assembleIn(el);   // 选中调用后详情面板逐块差速拼装
+  if (animate) assembleIn(el);   // 选中调用后详情面板逐块差速拼装
 }
 
 async function renderExports(root) {
@@ -171,6 +172,7 @@ async function renderExports(root) {
     </div>
     <div class="sc-x-meta" id="sc-x-meta">${t("加载中…")}</div>
     <div class="sc-x-table" id="sc-x-table"></div>`;
+  assembleIn(root);   // 普查视图骨架差速飞升（表格数据到达后另有 appear）
 
   const chipsEl = root.querySelector("#sc-x-chips");
   const tableEl = root.querySelector("#sc-x-table");
