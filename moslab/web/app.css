@@ -2225,6 +2225,12 @@ html, body {
 .chip.active { border-color: var(--ui-accent); color: var(--ui-accent); }
 .sc-x-meta { margin: 10px 2px; font-size: 12px; color: var(--ui-text-muted, #888); }
 .sc-x-table, .sc-result-wrap { overflow: auto; max-height: 62vh; }
+/* 导出普查 / 对照表：带框滚动卡片（#content 一屏原则下滚动内收）；
+   .sc-map 复用本类作为 mapping 表的包裹层 */
+.sc-x-table {
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
+}
 .sc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .sc-table th {
   text-align: left; padding: 6px 10px; color: var(--ui-text-muted, #888); font-weight: 600;

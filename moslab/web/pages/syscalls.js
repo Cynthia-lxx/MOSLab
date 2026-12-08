@@ -227,13 +227,15 @@ function renderMapping(root) {
     <div class="sc-lyr">
       <div class="lyr-flow mono">App → CRT → <b>Win32 API</b> → <b>Native API</b> → <span class="hl">syscall</span> → ntoskrnl.exe</div>
     </div>
-    <table class="sc-table mono sc-map">
+    <div class="sc-x-table sc-map">
+      <table class="sc-table mono">
       <thead><tr><th>UNIX</th><th>Win32 API</th><th>Native API (ntdll)</th></tr></thead>
       <tbody>
         ${MAPPING.map((r) => `
           <tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}
       </tbody>
-    </table>`;
+      </table>
+    </div>`;
 }
 
 export async function mount(el) {

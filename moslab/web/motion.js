@@ -220,11 +220,17 @@ export function assembleIn(container, selector = ":scope > *") {
       const mag = 2.4 + Math.min(Math.floor(i / 2), 3) * 1.2;
       el.style.setProperty("--asm-rot", `${side * mag}deg`);
       // 带完整边框的块：边框不跳跃，改为飞行途中描绘出现（表单控件除外，
-      // 其边框色有 focus 等语义状态不能被透明化）
+      // 其边框色有 focus 等语义状态不能被透明化）。
+      // 滚动容器（overflow 非 visible）必须排除：描边伪元素画在 padding box
+      // 外 1px 处，会被自身 overflow 连同 -1px 内衬整体裁掉（实测只剩四角
+      // 圆弧），而真边框又已被透明化 → 四边全无。此类块保留真边框，
+      // 随块飞入 + 0%→22% 淡入，不做描绘。
       const cs = getComputedStyle(el);
       const bw = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth]
         .map((w) => parseFloat(w) || 0);
-      if (!/^(INPUT|TEXTAREA|BUTTON|SELECT)$/.test(el.tagName) && bw.every((w) => w > 0)) {
+      const scrolls = /(auto|scroll|hidden)/.test(`${cs.overflowY} ${cs.overflowX}`);
+      if (!/^(INPUT|TEXTAREA|BUTTON|SELECT)$/.test(el.tagName)
+          && bw.every((w) => w > 0) && !scrolls) {
         el.classList.add("asm-frame");
       }
       el.style.opacity = "";          // 交给动画的 0%→22% 淡入
