@@ -1,10 +1,10 @@
 /* 经典 IPC 问题（MOS 2.5）：哲学家进餐、读者-写者、睡眠理发师。
  *
- * 纯前端 tick 模拟（毫秒级低耗，无后端交互）：
- * - 哲学家进餐：三种取用策略（先左后右可成环等待 / 按序取用 / 一次取齐），
- *   环形等待检测横幅。
- * - 读者-写者：三种准入策略（读者优先 / 写者优先 / 先到先得），实体级动画。
- * - 睡眠理发师：等候座位与理发师状态，满员离开计数。
+ * 纯前端 tick 模拟（毫秒级低耗，无后端交互）——整页琥珀色标识（.sync-sec.sim
+ * 与页头「模拟」徽章），与其他真实内核调用版块区分。
+ * 可控性：成员数量 / 到达率 / 时长 / 应对策略 / 模拟速度 / 单步 / 终止条件
+ * （不终止也是终止条件之一）；结构性参数（人数、座位数）复位后生效，
+ * 概率与时长类参数即时生效。
  * 算力纪律：默认暂停，显式开始；隐藏区不推进（tick 前查 isConnected）。
  */
 import { t as translate } from "../i18n.js";
@@ -23,40 +23,41 @@ function appear(el) {
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const jit = (avg) => rand(Math.max(1, avg - 1), avg + 1);   // 均值 ±1 的抖动
 
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("经典 IPC 问题")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("本页三个场景模拟并发行为的时序与结果；实体数量与到达间隔由页面生成，数值不代表真实系统"))}">?</span></h1>
-      <p>${translate("哲学家就餐、读者-写者与睡眠理发师。")}</p>
+      <h1>${translate("经典 IPC 问题")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("三个场景模拟并发行为的时序与结果；参数与策略由面板控制，数值不代表真实系统"))}">?</span></h1>
+      <p>${translate("一个模拟三大基本 IPC 问题的界面。")}</p>
     </div>
-    <section class="sync-sec open" id="ipc-sec-phil">
+    <section class="sync-sec sim open" id="ipc-sec-phil">
       <div class="sync-sec-head" data-sec="phil">
         <span class="sync-chevron"></span>
         <h2>${translate("哲学家进餐")}</h2>
-        <span class="sync-sec-hint">${translate("五支筷子的取用顺序决定能否共存")}</span>
+        <span class="sync-sec-hint">${translate("围桌争用筷子：互斥与死锁如何发生")}</span>
         <span class="sync-scan-meta mono" id="ipc-phil-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="ipc-body" id="ipc-phil"></div>
       </div></div>
     </section>
-    <section class="sync-sec" id="ipc-sec-rw">
+    <section class="sync-sec sim" id="ipc-sec-rw">
       <div class="sync-sec-head" data-sec="rw">
         <span class="sync-chevron"></span>
         <h2>${translate("读者-写者")}</h2>
-        <span class="sync-sec-hint">${translate("准入顺序决定谁在等待")}</span>
+        <span class="sync-sec-hint">${translate("多人读、独占写：准入顺序影响等待")}</span>
         <span class="sync-scan-meta mono" id="ipc-rw-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="ipc-body" id="ipc-rw"></div>
       </div></div>
     </section>
-    <section class="sync-sec" id="ipc-sec-barber">
+    <section class="sync-sec sim" id="ipc-sec-barber">
       <div class="sync-sec-head" data-sec="barber">
         <span class="sync-chevron"></span>
         <h2>${translate("睡眠理发师")}</h2>
-        <span class="sync-sec-hint">${translate("等候座位有限，满员离开")}</span>
+        <span class="sync-sec-hint">${translate("座位有限：排队、服务与满员离开")}</span>
         <span class="sync-scan-meta mono" id="ipc-barber-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -77,46 +78,82 @@ export async function mount(el) {
   el.querySelectorAll(".sync-sec-head").forEach((head) => {
     head.addEventListener("click", () => {
       const sec = head.parentElement;
-      const name = head.dataset.sec;
-      setSection(name, !sec.classList.contains("open"));
+      setSection(head.dataset.sec, !sec.classList.contains("open"));
     });
     head.querySelectorAll("button, input, select").forEach((ctl) => {
       ctl.addEventListener("click", (e) => e.stopPropagation());
     });
   });
 
-  /* ---- 公共控制条 ---- */
-  function controls(host, strategies, onStrategy, onSpeed) {
+  /* ---- 公共控制条：开始/单步/复位/速度/策略/参数/终止条件 ---- */
+  function controls(host, { strategies = [], params = [], terms = [] }) {
     host.innerHTML = `
       <div class="ipc-controls">
         <button type="button" class="as-btn ipc-play" title="${translate("推进或暂停模拟")}">${translate("开始")}</button>
-        <button type="button" class="as-btn ipc-reset" title="${translate("回到初始状态")}">${translate("复位")}</button>
+        <button type="button" class="as-btn ipc-step" title="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
+        <button type="button" class="as-btn ipc-reset" title="${translate("回到初始状态；人数、座位数等结构性参数在复位时应用")}">${translate("复位")}</button>
         <select class="ipc-speed" title="${translate("每步间隔")}">
           <option value="slow">${translate("慢")}</option>
           <option value="normal" selected>${translate("中")}</option>
           <option value="fast">${translate("快")}</option>
         </select>
-        <span class="ipc-strat-label">${strategies.length ? translate("策略") : ""}</span>
-        ${strategies.length ? `<div class="ipc-strategies">${strategies.map((s) => `
+        ${strategies.length ? `
+        <span class="ipc-strat-label">${translate("策略")}</span>
+        <div class="ipc-strategies">${strategies.map((s) => `
           <button type="button" class="ipc-strat${s.def ? " on" : ""}" data-s="${s.key}"
                   title="${esc(s.tip)}">${s.label}</button>`).join("")}
         </div>` : ""}
+        ${terms.length ? `
+        <span class="ipc-strat-label">${translate("终止条件")}</span>
+        <select class="ipc-term" title="${translate("满足条件时停止推进")}">
+          ${terms.map((t) => `<option value="${t.key}"${t.def ? " selected" : ""}>${t.label}</option>`).join("")}
+        </select>
+        <input type="number" class="ipc-term-n mono" value="200" min="1" max="100000"
+               title="${translate("终止条件的数值")}">
+        ` : ""}
       </div>
+      ${params.length ? `
+      <div class="ipc-params">
+        <span class="ipc-strat-label">${translate("参数")}</span>
+        ${params.map((p) => `
+          <label class="ipc-param" title="${esc(p.tip ?? "")}">
+            <span>${p.label}</span>
+            <input type="range" data-p="${p.key}" min="${p.min}" max="${p.max}" value="${p.val}">
+            <b class="mono">${p.fmt ? p.fmt(p.val) : p.val}</b>
+          </label>`).join("")}
+      </div>` : ""}
       <div class="ipc-stage-wrap"></div>`;
+
     const play = host.querySelector(".ipc-play");
+    const termSel = host.querySelector(".ipc-term");
+    const termN = host.querySelector(".ipc-term-n");
+    if (termN && !terms.some((t) => t.needN)) termN.style.display = "none";
     let timer = null;
     let speed = "normal";
+    let steps = 0;
+    let onTick = () => {};
+    let onReset = () => {};
+    let metaEl = null;
+
     const api = {
-      playBtn: play,
       wrap: host.querySelector(".ipc-stage-wrap"),
       running: false,
+      param(key) {
+        const input = host.querySelector(`input[data-p="${key}"]`);
+        return input ? Number(input.value) : null;
+      },
+      term() {
+        return termSel ? { key: termSel.value, n: Number(termN?.value || 200) } : { key: "none", n: 0 };
+      },
+      setMetaEl(m) { metaEl = m; },
+      meta(text) { if (metaEl) metaEl.textContent = text ?? ""; },
       start() {
         if (this.running) return;
         this.running = true;
         play.textContent = translate("暂停");
         timer = setInterval(() => {
           if (!host.isConnected) { this.stop(); return; }
-          onTick();
+          this.step();
         }, SPEEDS[speed]);
       },
       stop() {
@@ -124,11 +161,31 @@ export async function mount(el) {
         play.textContent = translate("开始");
         if (timer) { clearInterval(timer); timer = null; }
       },
+      step() {
+        const reason = onTick(++steps);   // 传入当前步号，tick 内部做步数终止判定
+        if (reason) {
+          this.stop();
+          const r = translate("已终止：{r}（{n} 步）", { r: reason, n: steps });
+          this.meta(r);
+          steps = 0;
+        }
+      },
     };
     play.addEventListener("click", () => api.running ? api.stop() : api.start());
+    // 参数滑杆数值联动显示
+    host.querySelectorAll(".ipc-param input[type=range]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const p = params.find((x) => x.key === inp.dataset.p);
+        inp.parentElement.querySelector("b").textContent = p.fmt ? p.fmt(Number(inp.value)) : inp.value;
+      });
+    });
+    host.querySelector(".ipc-step").addEventListener("click", () => {
+      if (!api.running) api.step();
+    });
     host.querySelector(".ipc-reset").addEventListener("click", () => {
       const was = api.running;
       api.stop();
+      steps = 0;
       onReset();
       if (was) api.start();
     });
@@ -145,8 +202,8 @@ export async function mount(el) {
         if (was) api.start();
       });
     });
-    let onTick = () => {};
-    let onReset = () => {};
+    let onStrategy = () => {};
+    api.setStrategyHandler = (f) => { onStrategy = f; };
     api.setHandlers = (t, r) => { onTick = t; onReset = r; };
     return api;
   }
@@ -155,41 +212,51 @@ export async function mount(el) {
   function mountPhil() {
     const host = el.querySelector("#ipc-phil");
     const meta = el.querySelector("#ipc-phil-meta");
-    const STRATS = {
-      left: { label: translate("先左后右"), tip: translate("先取左侧再取右侧：五人同时持有一支时会互相等待") },
-      ordered: { label: translate("按序取用"), tip: translate("先取编号较小的一支：等待只朝一个方向发生") },
-      both: { label: translate("一次取齐"), tip: translate("两支同时可用才取用：取用期间不可被打断") },
-    };
     let strat = "left";
-    const N = 5;
-    let ph, forks, deadlockEver, frozen;
+    let N = 5, ph, forks, frozen, stageNodes;
 
-    const ctl = controls(host, [
-      { key: "left", ...STRATS.left, def: true },
-      { key: "ordered", ...STRATS.ordered },
-      { key: "both", ...STRATS.both },
-    ], (s) => { strat = s; reset(); }, () => {});
+    const ctl = controls(host, {
+      strategies: [
+        { key: "left", label: translate("先左后右"), tip: translate("先取左侧再取右侧：全员同时持有一支时会互相等待"), def: true },
+        { key: "ordered", label: translate("按序取用"), tip: translate("先取编号较小的一支：等待只朝一个方向发生") },
+        { key: "both", label: translate("一次取齐"), tip: translate("两支同时可用才取用：取用期间不可被打断") },
+      ],
+      params: [
+        { key: "count", label: translate("人数"), min: 3, max: 9, val: 5, tip: translate("复位后生效") },
+        { key: "hungerP", label: translate("饥饿概率"), min: 5, max: 90, val: 35, fmt: (v) => v + "%", tip: translate("每次推进时思考者转为饥饿的概率") },
+        { key: "eatLen", label: translate("进餐时长"), min: 2, max: 8, val: 4, tip: translate("一次进餐的平均步数（±1 抖动）") },
+      ],
+      terms: [
+        { key: "none", label: translate("不终止"), def: true },
+        { key: "deadlock", label: translate("循环等待时") },
+        { key: "steps", label: translate("步数达到上限"), needN: true },
+      ],
+    });
+    ctl.setMetaEl(meta);
+    ctl.setStrategyHandler((s) => { strat = s; reset(); });
 
-    // 环形舞台
-    ctl.wrap.innerHTML = `
-      <div class="ipc-phil-stage">
-        ${ph_HTML()}
-        <div class="ipc-deadlock" hidden>${translate("检测到循环等待")}</div>
-      </div>`;
-    const stage = ctl.wrap.querySelector(".ipc-phil-stage");
-    const banner = stage.querySelector(".ipc-deadlock");
-    const nodes = [...stage.querySelectorAll(".ipc-phil")];
-    const forkEls = [...stage.querySelectorAll(".ipc-fork")];
-
+    function buildStage() {
+      ctl.wrap.innerHTML = `
+        <div class="ipc-phil-stage">
+          ${ph_HTML()}
+          <div class="ipc-deadlock" hidden>${translate("检测到循环等待")}</div>
+        </div>`;
+      stageNodes = {
+        root: ctl.wrap.querySelector(".ipc-phil-stage"),
+        banner: ctl.wrap.querySelector(".ipc-deadlock"),
+        nodes: [...ctl.wrap.querySelectorAll(".ipc-phil")],
+        forkEls: [...ctl.wrap.querySelectorAll(".ipc-fork")],
+      };
+    }
     function ph_HTML() {
       let html = "";
       for (let i = 0; i < N; i++) {
-        const a = (-90 + i * 72) * Math.PI / 180;
+        const a = (-90 + (i * 360) / N) * Math.PI / 180;
         const x = 150 + 118 * Math.cos(a) - 34;
         const y = 128 + 88 * Math.sin(a) - 34;
         html += `<div class="ipc-phil" data-i="${i}" title="${translate("哲学家 {n}", { n: i })}"
                    style="left:${x}px;top:${y}px"><b>${i}</b><span class="ipc-phil-state"></span></div>`;
-        const fa = (-90 + (i + 0.5) * 72) * Math.PI / 180;
+        const fa = (-90 + ((i + 0.5) * 360) / N) * Math.PI / 180;
         const fx = 150 + 82 * Math.cos(fa) - 14;
         const fy = 128 + 62 * Math.sin(fa) - 14;
         html += `<div class="ipc-fork" data-i="${i}" title="${translate("筷子 {n}", { n: i })}"
@@ -199,11 +266,13 @@ export async function mount(el) {
     }
 
     function reset() {
-      ph = Array.from({ length: N }, () => ({ state: "think", left: rand(2, 8), holdL: false, holdR: false }));
+      const n = ctl.param("count");
+      if (n && n !== N) { N = n; buildStage(); }
+      ph = Array.from({ length: N }, () => ({ state: "think", left: 0, holdL: false, holdR: false }));
       forks = Array(N).fill(null);
-      deadlockEver = false;
       frozen = false;
-      banner.hidden = true;
+      stageNodes.banner.hidden = true;
+      ctl.meta("");
       render();
     }
     function tryGrab(i) {
@@ -218,48 +287,52 @@ export async function mount(el) {
           if (f === R && !p.holdR && forks[f] === null) { take(f); p.holdR = true; }
         }
       }
-      if (p.holdL && p.holdR) { p.state = "eat"; p.left = rand(3, 7); }
+      if (p.holdL && p.holdR) { p.state = "eat"; p.left = jit(ctl.param("eatLen") || 4); }
     }
-    function tick() {
-      if (frozen) return;
+    function tick(stepNo) {
+      if (frozen) return translate("检测到循环等待");
       for (let i = 0; i < N; i++) {
         const p = ph[i];
         if (p.state === "think") {
-          if (--p.left <= 0) { p.state = "hungry"; tryGrab(i); }
+          if (Math.random() * 100 < (ctl.param("hungerP") || 35)) { p.state = "hungry"; tryGrab(i); }
         } else if (p.state === "hungry") {
           tryGrab(i);
         } else {
           if (--p.left <= 0) {
-            const L = i, R = (i + 1) % N;
-            forks[L] = null; forks[R] = null;
+            forks[i] = null;
+            forks[(i + 1) % N] = null;
             p.holdL = p.holdR = false;
-            p.state = "think"; p.left = rand(2, 8);
+            p.state = "think";
           }
         }
       }
       const allHungry = ph.every((p) => p.state === "hungry");
       const allHeld = forks.every((f) => f !== null);
-      if (allHungry && allHeld && !deadlockEver) {
-        deadlockEver = true;
+      if (allHungry && allHeld) {
         frozen = true;
-        banner.hidden = false;
-        appear(banner);
+        stageNodes.banner.hidden = false;
+        appear(stageNodes.banner);
+        const t = ctl.term();
+        if (t.key === "deadlock") return translate("检测到循环等待");
       }
       render();
+      const t = ctl.term();
+      if (t.key === "steps" && stepNo >= t.n) return translate("达到步数上限");
+      return null;
     }
     function render() {
       ph.forEach((p, i) => {
-        const n = nodes[i];
+        const n = stageNodes.nodes[i];
         n.className = `ipc-phil ${p.state}`;
         n.querySelector(".ipc-phil-state").textContent =
           translate(p.state === "think" ? "思考中" : p.state === "hungry" ? "饥饿" : "进餐中");
       });
       forks.forEach((holder, i) => {
-        forkEls[i].className = `ipc-fork${holder !== null ? " held" : ""}`;
+        stageNodes.forkEls[i].className = `ipc-fork${holder !== null ? " held" : ""}`;
       });
-      meta.textContent = deadlockEver ? translate("死锁 1 次") : "";
     }
     ctl.setHandlers(tick, reset);
+    buildStage();
     reset();
     return ctl;
   }
@@ -268,20 +341,30 @@ export async function mount(el) {
   function mountRW() {
     const host = el.querySelector("#ipc-rw");
     const meta = el.querySelector("#ipc-rw-meta");
-    const STRATS = {
-      reader: { label: translate("读者优先"), tip: translate("读者进入不被阻挡，写者可能持续等待") },
-      writer: { label: translate("写者优先"), tip: translate("有写者等待时，新读者排队") },
-      fair: { label: translate("先到先得"), tip: translate("按到达顺序准入") },
-    };
     let strat = "reader";
     let uid = 0;
     let active, waitingR, waitingW, done;
 
-    const ctl = controls(host, [
-      { key: "reader", ...STRATS.reader, def: true },
-      { key: "writer", ...STRATS.writer },
-      { key: "fair", ...STRATS.fair },
-    ], (s) => { strat = s; reset(); }, () => {});
+    const ctl = controls(host, {
+      strategies: [
+        { key: "reader", label: translate("读者优先"), tip: translate("读者进入不被阻挡，写者可能持续等待"), def: true },
+        { key: "writer", label: translate("写者优先"), tip: translate("有写者等待时，新读者排队") },
+        { key: "fair", label: translate("先到先得"), tip: translate("按到达顺序准入") },
+      ],
+      params: [
+        { key: "rArr", label: translate("读者到达"), min: 5, max: 90, val: 40, fmt: (v) => v + "%", tip: translate("每次推进有读者到达的概率") },
+        { key: "wArr", label: translate("写者到达"), min: 5, max: 60, val: 22, fmt: (v) => v + "%", tip: translate("每次推进有写者到达的概率") },
+        { key: "rLen", label: translate("读取时长"), min: 2, max: 8, val: 4, tip: translate("一次读取的平均步数（±1 抖动）") },
+        { key: "wLen", label: translate("写入时长"), min: 2, max: 8, val: 3, tip: translate("一次写入的平均步数（±1 抖动）") },
+      ],
+      terms: [
+        { key: "none", label: translate("不终止"), def: true },
+        { key: "starve", label: translate("等待超限时"), needN: true },
+        { key: "steps", label: translate("步数达到上限"), needN: true },
+      ],
+    });
+    ctl.setMetaEl(meta);
+    ctl.setStrategyHandler((s) => { strat = s; reset(); });
 
     ctl.wrap.innerHTML = `
       <div class="ipc-rw">
@@ -321,11 +404,12 @@ export async function mount(el) {
     function reset() {
       active?.forEach(remove); waitingR?.forEach(remove); waitingW?.forEach(remove);
       active = []; waitingR = []; waitingW = []; done = 0;
+      ctl.meta("");
       render();
     }
-    function tick() {
-      if (Math.random() < 0.4) waitingR.push({ id: ++uid, kind: "r", left: rand(3, 7) });
-      if (Math.random() < 0.22) waitingW.push({ id: ++uid, kind: "w", left: rand(3, 6) });
+    function tick(stepNo) {
+      if (Math.random() * 100 < (ctl.param("rArr") || 40)) waitingR.push({ id: ++uid, kind: "r", left: jit(ctl.param("rLen") || 4), wait: 0 });
+      if (Math.random() * 100 < (ctl.param("wArr") || 22)) waitingW.push({ id: ++uid, kind: "w", left: jit(ctl.param("wLen") || 3), wait: 0 });
       // 准入
       if (strat === "reader") {
         while (waitingR.length && !active.some((e) => e.kind === "w")) {
@@ -342,7 +426,6 @@ export async function mount(el) {
           while (waitingR.length) { const e = waitingR.shift(); active.push(e); }
         }
       } else {
-        // fair：按到达顺序（两队列合并取队首）
         while (true) {
           const r = waitingR[0], w = waitingW[0];
           if (!r && !w) break;
@@ -355,10 +438,18 @@ export async function mount(el) {
           }
         }
       }
-      // 推进
       for (const e of active) if (--e.left <= 0) { done++; remove(e); }
       active = active.filter((e) => e.left > 0);
+      for (const e of [...waitingR, ...waitingW]) e.wait++;
       render();
+      // 终止判定
+      const t = ctl.term();
+      if (t.key === "starve") {
+        const worst = Math.max(0, ...waitingR.map((e) => e.wait), ...waitingW.map((e) => e.wait));
+        if (worst > t.n) return translate("有实体等待超过 {n} 步", { n: t.n });
+      }
+      if (t.key === "steps" && stepNo >= t.n) return translate("达到步数上限");
+      return null;
     }
     function render() {
       const w = active.find((e) => e.kind === "w");
@@ -369,17 +460,15 @@ export async function mount(el) {
       refill(lists.aw, active.filter((e) => e.kind === "w"));
       refill(lists.wr, waitingR);
       refill(lists.ww, waitingW);
-      // 已完成的移出
       for (const list of [lists.ar, lists.aw, lists.wr, lists.ww]) {
         [...list.children].forEach((d) => {
           const key = d.textContent;
           const alive = [...active, ...waitingR, ...waitingW].some((e) =>
             `${e.kind === "r" ? "R" : "W"}${e.id}` === key);
-          if (!alive && !d.classList.contains("out")) { d.classList.add("out"); setTimeout(() => d.remove(), 130); }
+          if (!alive && !d.classList.contains("out")) { d.classList.add("out"); const node = d; setTimeout(() => node.remove(), 130); }
         });
       }
       doneEl.textContent = String(done);
-      meta.textContent = strat === "reader" && waitingW.length >= 4 ? translate("写者长期等待") : "";
     }
     ctl.setHandlers(tick, reset);
     reset();
@@ -391,38 +480,78 @@ export async function mount(el) {
     const host = el.querySelector("#ipc-barber");
     const meta = el.querySelector("#ipc-barber-meta");
     let uid = 0;
-    let seats, barber, arrived, served, left;
+    let strat = "reject";
+    let seats, barber, arrived, served, left, seatEls;
 
-    const ctl = controls(host, [], () => {}, () => {});
+    const ctl = controls(host, {
+      strategies: [
+        { key: "reject", label: translate("满员离开"), tip: translate("座位满时到达的顾客直接离开"), def: true },
+        { key: "queue", label: translate("原地等待"), tip: translate("座位满时顾客站着等空位，不会离开") },
+      ],
+      params: [
+        { key: "arr", label: translate("顾客到达"), min: 5, max: 90, val: 45, fmt: (v) => v + "%", tip: translate("每次推进有顾客到达的概率") },
+        { key: "seats", label: translate("座位数"), min: 1, max: 8, val: 5, tip: translate("复位后生效") },
+        { key: "cutLen", label: translate("理发时长"), min: 2, max: 8, val: 4, tip: translate("一次理发的平均步数（±1 抖动）") },
+      ],
+      terms: [
+        { key: "none", label: translate("不终止"), def: true },
+        { key: "leftN", label: translate("满员离开 N 人时"), needN: true },
+        { key: "steps", label: translate("步数达到上限"), needN: true },
+      ],
+    });
+    ctl.setMetaEl(meta);
+    ctl.setStrategyHandler((s) => { strat = s; reset(); });
+
+    function buildSeats() {
+      const n = ctl.param("seats") || 5;
+      ctl.wrap.querySelector(".ipc-seats").innerHTML =
+        Array.from({ length: n }, () => `<div class="ipc-seat"></div>`).join("");
+      seatEls = [...ctl.wrap.querySelectorAll(".ipc-seat")];
+    }
     ctl.wrap.innerHTML = `
       <div class="ipc-barber">
         <div class="ipc-barber-node"><span class="ipc-barber-state"></span></div>
-        <div class="ipc-seats">
-          ${Array.from({ length: 5 }, () => `<div class="ipc-seat"></div>`).join("")}
-        </div>
+        <div class="ipc-seats"></div>
         <div class="ipc-barber-meta">
           <span>${translate("到达")} <b class="mono">0</b></span>
           <span>${translate("已服务")} <b class="mono">0</b></span>
           <span>${translate("满员离开")} <b class="mono">0</b></span>
+          <span>${translate("站立等候")} <b class="mono">0</b></span>
         </div>
       </div>`;
     const bNode = ctl.wrap.querySelector(".ipc-barber-node");
     const bState = ctl.wrap.querySelector(".ipc-barber-state");
-    const seatEls = [...ctl.wrap.querySelectorAll(".ipc-seat")];
-    const [arrEl, srvEl, leftEl] = [...ctl.wrap.querySelectorAll(".ipc-barber-meta b")];
+    const [arrEl, srvEl, leftEl, standEl] = [...ctl.wrap.querySelectorAll(".ipc-barber-meta b")];
 
     function reset() {
-      seats = Array(5).fill(null);
+      const n = ctl.param("seats") || 5;
+      if (!seatEls || seatEls.length !== n) buildSeats();
+      seats?.forEach(removeSeatEl);
+      seats = Array(n).fill(null);
       barber = { state: "sleep", left: 0, customer: null };
-      arrived = served = left = 0;
+      arrived = served = left = standing = 0;
+      ctl.meta("");
       render();
     }
-    function tick() {
-      if (Math.random() < 0.45) {
+    let standing = 0;
+    const standQ = [];
+    function removeSeatEl(c) {
+      if (!c?.el) return;
+      c.el.classList.add("out");
+      const node = c.el;
+      setTimeout(() => node.remove(), 130);
+      c.el = null;
+    }
+    function tick(stepNo) {
+      if (Math.random() * 100 < (ctl.param("arr") || 45)) {
         arrived++;
         const i = seats.indexOf(null);
-        if (i === -1) left++;
-        else seats[i] = { id: ++uid, el: null };
+        if (i === -1) {
+          if (strat === "reject") left++;
+          else { standing++; standQ.push({ id: ++uid, el: null }); }
+        } else {
+          seats[i] = { id: ++uid, el: null };
+        }
       }
       if (barber.state === "cut") {
         if (--barber.left <= 0) {
@@ -438,23 +567,27 @@ export async function mount(el) {
           barber.customer = seats[i];
           seats[i] = null;
           barber.state = "cut";
-          barber.left = rand(3, 6);
+          barber.left = jit(ctl.param("cutLen") || 4);
+        } else if (strat === "queue" && standQ.length) {
+          const i2 = seats.indexOf(null);
+          if (i2 !== -1) {
+            seats[i2] = standQ.shift();
+            standing--;
+          }
         }
       }
       render();
-    }
-    function removeSeatEl(c) {
-      if (!c?.el) return;
-      c.el.classList.add("out");
-      const node = c.el;
-      setTimeout(() => node.remove(), 130);
-      c.el = null;
+      const t = ctl.term();
+      if (t.key === "leftN" && left >= t.n) return translate("满员离开累计 {n} 人", { n: t.n });
+      if (t.key === "steps" && stepNo >= t.n) return translate("达到步数上限");
+      return null;
     }
     function render() {
       bNode.className = `ipc-barber-node ${barber.state}`;
       bState.textContent = barber.state === "cut" ? translate("理发中") : translate("睡眠");
       seats.forEach((c, i) => {
         const el = seatEls[i];
+        if (!el) return;
         if (c && !c.el) { c.el = document.createElement("span"); c.el.className = "ipc-chip r"; c.el.textContent = `C${c.id}`; el.appendChild(c.el); }
         if (!c && el.firstChild && !el.firstChild.classList.contains("out")) {
           const node = el.firstChild;
@@ -465,9 +598,10 @@ export async function mount(el) {
       arrEl.textContent = String(arrived);
       srvEl.textContent = String(served);
       leftEl.textContent = String(left);
-      meta.textContent = "";
+      standEl.textContent = String(standing);
     }
     ctl.setHandlers(tick, reset);
+    buildSeats();
     reset();
     return ctl;
   }
