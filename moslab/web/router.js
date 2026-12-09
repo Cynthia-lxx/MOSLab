@@ -15,7 +15,7 @@ import { syncNav } from "./nav.js";
 
 const routes = new Map();
 const loaded = new Map();   // name -> resolved page module (loader result cache)
-const DEFAULT_ROUTE = "settings";
+const DEFAULT_ROUTE = "home";   // start screen (registered but intentionally absent from NAV_TREE)
 let booted = false;         // initial render: nav groups stay collapsed per spec
 
 export function register(name, page) {

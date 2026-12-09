@@ -45,6 +45,7 @@ register("syncobjects", () => import("./pages/syncobjects.js"));
 register("scheduling", () => import("./pages/scheduling.js"));
 register("classicipc", () => import("./pages/classicipc.js"));
 register("pagereplace", () => import("./pages/pagereplace.js"));
+register("home", () => import("./pages/home.js"));   // start screen, no nav entry
 
 /* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */
 function initSidebarControls() {
