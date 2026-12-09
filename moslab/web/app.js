@@ -44,6 +44,7 @@ register("processes", () => import("./pages/processes.js"));
 register("syncobjects", () => import("./pages/syncobjects.js"));
 register("scheduling", () => import("./pages/scheduling.js"));
 register("classicipc", () => import("./pages/classicipc.js"));
+register("pagereplace", () => import("./pages/pagereplace.js"));
 
 /* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */
 function initSidebarControls() {

@@ -52,6 +52,14 @@ export const NAV_TREE = [
     ],
   },
   {
+    key: "mm",
+    ico: "▤",
+    labelKey: "nav.mm",
+    children: [
+      { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace" },
+    ],
+  },
+  {
     key: "settings",
     ico: "⚙",
     labelKey: "nav.settings",
