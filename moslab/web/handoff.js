@@ -40,6 +40,7 @@ export const TARGETS = {
   process: [
     { feature: "addressspace", labelKey: "nav.b.addr" },
     { feature: "scheduling", labelKey: "nav.pt.sched" },
+    { feature: "wsview", labelKey: "nav.mm.wsview" },
   ],
   // Process image / file path → future features like a PE analyzer append here:
   // image: [{ feature: "peviewer", labelKey: "nav.b.pe" }],
