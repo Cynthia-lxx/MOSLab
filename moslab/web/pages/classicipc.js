@@ -27,7 +27,7 @@ const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("经典 IPC 问题")}</h1>
+      <h1>${translate("经典 IPC 问题")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("本页三个场景模拟并发行为的时序与结果；实体数量与到达间隔由页面生成，数值不代表真实系统"))}">?</span></h1>
       <p>${translate("哲学家就餐、读者-写者与睡眠理发师。")}</p>
     </div>
     <section class="sync-sec open" id="ipc-sec-phil">
