@@ -722,7 +722,7 @@ const DICTS = {
     "工作集时钟": "WSClock",
     "OPT": "OPT",
     "一个模拟多种页面置换算法的界面。": "A simulated view of several page replacement algorithms.",
-    "同一引用串并行喂给多种算法，缺页与命中逐帧可见": "Algorithms run in parallel on the same reference string, faults and hits visible frame by frame",
+    "多种算法并行处理同一引用串，逐步对比缺页与命中": "Algorithms process the same reference string in parallel, comparing faults and hits step by step",
     "经典引用串上，FIFO 的缺页数随页框增加反而上升": "On a classic reference string, FIFO faults rise as the frame count grows",
     "算法": "Algorithms",
     "换出最早装入的页": "Evicts the page loaded earliest",

@@ -70,14 +70,20 @@ export async function mount(el) {
       </div></div>
     </section>`;
 
-  /* ---- Accordion (same as scheduling: header toggles, controls inside the section don't trigger toggling) ---- */
+  /* ---- Accordion: exclusive — opening one section collapses the others;
+          a collapsed section stops its sim (hidden sections don't advance) ---- */
   const sections = { phil: el.querySelector("#ipc-sec-phil"), rw: el.querySelector("#ipc-sec-rw"), barber: el.querySelector("#ipc-sec-barber") };
   function setSection(name, open) {
-    const sec = sections[name];
-    const wasOpen = sec.classList.contains("open");
-    sec.classList.toggle("open", open);
-    if (wasOpen !== open) appear(sec.querySelector(".sync-sec-inner"));
-    if (open && !wasOpen) onFirstOpen(name);
+    for (const [key, sec] of Object.entries(sections)) {
+      const target = key === name ? open : false;
+      const wasOpen = sec.classList.contains("open");
+      sec.classList.toggle("open", target);
+      if (wasOpen !== target) {
+        appear(sec.querySelector(".sync-sec-inner"));
+        if (target) onFirstOpen(key);
+        else sims[key]?.stop();
+      }
+    }
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
   el.querySelectorAll(".sync-sec-head").forEach((head) => {

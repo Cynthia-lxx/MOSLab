@@ -3232,8 +3232,15 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 
 /* pagereplace (MOS 3.4) — reference string strip, per-algorithm frame grids,
    step badges and the cumulative fault-rate curve */
+.page--pagereplace { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
+/* sections keep natural height (flex children would otherwise compress and clip
+   their content without any scrollbar) */
+.page--pagereplace .sync-sec { flex: 0 0 auto; }
 .pr-stage { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .pr-rows { display: flex; flex-direction: column; gap: 6px; }
+/* params in a stable 2-col grid: no orphaned rows or stretched gaps at narrow widths */
+.pr-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 28px; }
+.pr-params .ipc-strat-label { grid-column: 1 / -1; }
 
 .pr-strip { display: flex; flex-wrap: wrap; gap: 3px; flex: 1 1 220px; min-width: 0; }
 .pr-strip-fixed { flex: none; margin-bottom: 2px; }
@@ -3275,7 +3282,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: var(--ui-background-1, #242424);
   border: 1px solid var(--ui-border, #333);
-  font-family: var(--ui-mono, ui-monospace, monospace);
+  font-family: var(--moslab-font-mono, monospace);
   transition: border-color 150ms ease-out;
 }
 .pr-cell.empty { opacity: 0.4; }

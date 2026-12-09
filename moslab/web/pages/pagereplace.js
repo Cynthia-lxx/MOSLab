@@ -36,14 +36,14 @@ const maxBy = (arr, fn) => arr.reduce((a, b) => (fn(b) > fn(a) ? b : a));
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("页面置换")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("同一引用串并行喂给多种算法，缺页与命中逐帧可见"))}">?</span></h1>
+      <h1>${translate("页面置换")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("多种算法并行处理同一引用串，逐步对比缺页与命中"))}">?</span></h1>
       <p>${translate("一个模拟多种页面置换算法的界面。")}</p>
     </div>
     <section class="sync-sec sim open" id="pr-sec-lab">
       <div class="sync-sec-head" data-sec="lab">
         <span class="sync-chevron"></span>
         <h2>${translate("置换实验台")}</h2>
-        <span class="sync-sec-hint">${translate("同一引用串并行喂给多种算法，缺页与命中逐帧可见")}</span>
+        <span class="sync-sec-hint">${translate("多种算法并行处理同一引用串，逐步对比缺页与命中")}</span>
         <span class="sync-scan-meta mono" id="pr-lab-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -62,15 +62,19 @@ export async function mount(el) {
       </div></div>
     </section>`;
 
-  /* ---- Accordion (same as classicipc: header toggles, controls inside don't) ---- */
+  /* ---- Accordion: exclusive — opening one section collapses the others;
+          a collapsed section stops its sim (hidden sections don't advance) ---- */
   const sections = { lab: el.querySelector("#pr-sec-lab"), belady: el.querySelector("#pr-sec-belady") };
   function setSection(name, open) {
-    const sec = sections[name];
-    const wasOpen = sec.classList.contains("open");
-    sec.classList.toggle("open", open);
-    if (open && !wasOpen) {
-      appear(sec.querySelector(".sync-sec-inner"));
-      onFirstOpen(name);
+    for (const [key, sec] of Object.entries(sections)) {
+      const target = key === name ? open : false;
+      const wasOpen = sec.classList.contains("open");
+      sec.classList.toggle("open", target);
+      if (wasOpen !== target) {
+        appear(sec.querySelector(".sync-sec-inner"));
+        if (target) onFirstOpen(key);
+        else sims[key]?.stop();
+      }
     }
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
@@ -106,7 +110,7 @@ export async function mount(el) {
         ` : ""}
       </div>
       ${params.length ? `
-      <div class="ipc-params">
+      <div class="ipc-params pr-params">
         <span class="ipc-strat-label">${translate("参数")}</span>
         ${params.map((p) => `
           <label class="ipc-param" title="${esc(p.tip ?? "")}">
@@ -398,11 +402,11 @@ export async function mount(el) {
 
     ctl.wrap.innerHTML = `
       <div class="pr-stage">
-        <div class="pr-rows"></div>
         <svg class="pr-curve" viewBox="0 0 600 120" preserveAspectRatio="none">
           <line x1="0" y1="57.5" x2="600" y2="57.5" class="pr-grid"></line>
           ${ALGOS.map((a) => `<polyline class="pr-line ${a.cls}" points=""></polyline>`).join("")}
         </svg>
+        <div class="pr-rows"></div>
       </div>`;
     const rowsEl = ctl.wrap.querySelector(".pr-rows");
     const lines = [...ctl.wrap.querySelectorAll(".pr-line")];
@@ -530,8 +534,8 @@ export async function mount(el) {
     ctl.wrap.innerHTML = `
       <div class="pr-stage">
         <div class="pr-strip pr-strip-fixed mono"></div>
-        <div class="pr-rows"></div>
         <div class="pr-verdict" hidden></div>
+        <div class="pr-rows"></div>
       </div>`;
     const rowsEl = ctl.wrap.querySelector(".pr-rows");
     const verdict = ctl.wrap.querySelector(".pr-verdict");
