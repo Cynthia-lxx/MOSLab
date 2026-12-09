@@ -220,7 +220,60 @@ html, body {
   display: flex;
   flex-direction: column;
   padding: 22px 30px 30px;
+  position: relative;          /* route-loading 覆盖层定位基准 */
 }
+
+/* 慢加载兜底：懒加载模块 > 250ms 时出现的加载动画（快页在延迟前移除，不闪） */
+.route-loading {
+  position: absolute; inset: 0; z-index: 5;
+  display: grid; place-items: center;
+  opacity: 0;
+  animation: route-loading-in 180ms ease-out calc(250ms * var(--motion-scale, 1)) forwards;
+}
+.route-loading-box {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  color: var(--ui-text-muted, #888); font-size: 13px;
+}
+.route-loading-ring {
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--ui-border, #2a2a2a) 80%, transparent);
+  border-top-color: var(--ui-accent);
+  animation: route-loading-spin calc(800ms / max(var(--motion-scale, 1), 0.001)) linear infinite;
+}
+@keyframes route-loading-in { to { opacity: 1; } }
+@keyframes route-loading-spin { to { transform: rotate(360deg); } }
+
+/* 启动进度 splash：静态骨架（index.html）+ boot.js 接管；完成后 boot-done 淡出移除 */
+#boot-splash {
+  position: fixed; inset: 0; z-index: 99999;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; padding: 24px;
+  background: var(--ui-surface-sunken, #141414);
+  transition: opacity calc(220ms * var(--motion-scale, 1)) ease;
+}
+#boot-splash.boot-done { opacity: 0; pointer-events: none; }
+.boot-brand { display: flex; align-items: center; gap: 10px; }
+.boot-bar {
+  width: 280px; height: 4px; border-radius: 2px;
+  background: color-mix(in srgb, var(--ui-border, #2a2a2a) 70%, transparent);
+  overflow: hidden;
+}
+.boot-bar-fill {
+  width: 0; height: 100%; border-radius: 2px;
+  background: var(--ui-accent, #66ccff);
+  transition: width calc(150ms * var(--motion-scale, 1)) ease-out;
+}
+.boot-meta {
+  width: 280px; display: flex; justify-content: space-between;
+  font-size: 12.5px; color: var(--ui-text-muted, #888);
+}
+.boot-items {
+  width: 280px; min-height: 96px;
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: 11.5px; color: var(--ui-text-muted, #777);
+}
+.boot-item { display: flex; justify-content: space-between; gap: 12px; }
+.boot-item-ms { color: var(--ui-accent, #66ccff); opacity: 0.75; }
 
 /* .page 的入场动画已全部移交 motion.css（ntl-page-in 编排）。
  * 历史教训：这里曾残留骨架期的 `animation: page-in 220ms ease-out`，
@@ -3144,7 +3197,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* classicipc 参数与终止条件 */
 .ipc-params { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
 .ipc-param { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #888); }
-.ipc-param input[type=range] { width: 92px; accent-color: var(--ui-accent); }
+.ipc-param ui-slider { width: 150px; }   /* 覆盖 :host 240px（osu 滑杆移植件） */
 .ipc-param b { min-width: 34px; text-align: right; font-size: 11px; color: var(--ui-text, #ddd); font-weight: 600; }
 .ipc-term { padding: 4px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-family: inherit; font-size: 12px; }
 .ipc-term-n { width: 72px; padding: 4px 6px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; }

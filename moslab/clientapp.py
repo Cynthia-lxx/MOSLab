@@ -35,6 +35,7 @@ import uvicorn
 
 from moslab.api import create_app
 from moslab.core import appsettings
+from moslab.core import bootlog
 from moslab.core.loghub import build_log_config
 
 _IS_FROZEN = is_frozen()
@@ -191,6 +192,22 @@ class ClientApi:
     def __init__(self, runner: ServerRunner) -> None:
         self._runner = runner
         self._window = None   # main() 创建窗口后回填（换端口后需要导航到新源）
+        self._splash = None   # 启动进度小窗（自起服务模式才有）
+
+    def splashDone(self) -> dict:  # noqa: N802
+        """启动完成：销毁 splash 小窗并显示主窗口（页面 JS / 看门狗均可触发）。"""
+        if self._splash is not None:
+            try:
+                self._splash.destroy()
+            except Exception:
+                pass
+            self._splash = None
+        if self._window is not None:
+            try:
+                self._window.show()
+            except Exception:
+                pass
+        return {"ok": True}
 
     def applySettings(self, payload_json: str) -> dict:  # noqa: N802
         try:
@@ -275,10 +292,95 @@ def _hide_titlebar_icon(window) -> None:
         _hide()
 
 
+def _splash_watchdog(api: ClientApi, timeout_s: float = 25.0) -> None:
+    """兜底：splash 页 JS 卡死/后端异常时也必须亮出主窗口，不允许永远黑屏。"""
+    t0 = time.time()
+    while time.time() - t0 < timeout_s:
+        if api._splash is None:   # 已被 splashDone 收尾
+            return
+        time.sleep(0.5)
+    api.splashDone()
+
+
+# 自包含启动 splash（GUI 自起服务模式）：服务未就绪时无法加载服务器静态资源，
+# 因此整页内联，不引用任何外部文件；JS 轮询 /api/boot 渲染阶段进度，完成后
+# 调 splashDone() 换主窗口。__PORT__ 由 main() 替换（不用 str.format，避开 CSS 花括号）。
+_SPLASH_HTML = r"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; background: #141414; color: #ddd; user-select: none;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .mark {
+    display: grid; place-items: center; width: 34px; height: 34px;
+    border-radius: 8px; font-weight: 800; font-size: 13px; color: #141414;
+    background: #66ccff;
+  }
+  .name { font-size: 19px; font-weight: 700; letter-spacing: 0.04em; }
+  .bar { width: 280px; height: 4px; border-radius: 2px; background: #2a2a2a; overflow: hidden; }
+  .fill { width: 0; height: 100%; border-radius: 2px; background: #66ccff; transition: width 150ms ease-out; }
+  .meta { width: 280px; display: flex; justify-content: space-between; font-size: 12.5px; color: #888; }
+  .items { width: 280px; height: 108px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: #777; }
+  .row { display: flex; justify-content: space-between; }
+  .ms { color: #66ccff; opacity: 0.75; }
+</style></head>
+<body>
+  <div class="brand"><span class="mark">MO</span><span class="name">MOSLab</span></div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="meta"><span id="st">…</span><span id="tm">0.0s</span></div>
+  <div class="items" id="items"></div>
+<script>
+  const zh = (navigator.language || "").toLowerCase().startsWith("zh");
+  const T = zh ? { wait: "正在启动服务…", done: "启动完成", fail: "启动出错" }
+               : { wait: "Starting server…", done: "Ready", fail: "Startup failed" };
+  const t0 = performance.now();
+  const fill = document.getElementById("fill");
+  const st = document.getElementById("st");
+  const tm = document.getElementById("tm");
+  const items = document.getElementById("items");
+  st.textContent = T.wait;
+  function render(phases) {
+    items.replaceChildren(...phases.slice(-7).map((p) => {
+      const row = document.createElement("div"); row.className = "row";
+      const n = document.createElement("span"); n.textContent = p.name;
+      const m = document.createElement("span"); m.className = "ms";
+      m.textContent = p.ms != null ? Math.round(p.ms) + "ms" : "";
+      row.append(n, m); return row;
+    }));
+  }
+  const tick = setInterval(async () => {
+    tm.textContent = ((performance.now() - t0) / 1000).toFixed(1) + "s";
+    try {
+      const r = await fetch("http://127.0.0.1:__PORT__/api/boot", { cache: "no-store" });
+      if (!r.ok) return;
+      const snap = await r.json();
+      const phases = snap.phases || [];
+      render(phases);
+      fill.style.width = ((snap.done ? 1 : Math.min(0.95, phases.length / 8)) * 100) + "%";
+      if (snap.done) {
+        st.textContent = T.done;
+        clearInterval(tick);
+        setTimeout(() => { try { window.pywebview.api.splashDone(); } catch {} }, 260);
+      } else {
+        st.textContent = T.wait;
+      }
+    } catch {}
+  }, 200);
+  window.addEventListener("error", () => { st.textContent = T.fail; });
+</script>
+</body></html>
+"""
+
+
 def main(port: int | None = None) -> None:
     """客户端入口；port 用于 CLI --port 覆盖（仅本次运行，不写回设置文件）。"""
     import webview
 
+    bootlog.mark("客户端依赖导入")
     _enable_high_dpi()
     os.environ["MOSLAB_CLIENT"] = "1"   # 设置页据此显示运行形态「内嵌客户端」
     settings = appsettings.load()
@@ -321,15 +423,31 @@ def main(port: int | None = None) -> None:
         deadline = time.time() + 10
         while time.time() < deadline and not _port_in_use(runner.port):
             time.sleep(0.1)
+        bootlog.mark("服务线程就绪")
 
     os.environ["MOSLAB_PORT"] = str(runner.port)
     url = f"http://127.0.0.1:{runner.port}/"
     api = ClientApi(runner)
+
+    # 启动进度 splash：仅自起服务模式（attached 已有实例，服务早就绪，无需进度）。
+    # 主窗口 hidden=True 预建并提前加载 URL——splash 收尾时主页面往往已加载完毕。
+    window_kwargs = {}
+    if not attached:
+        api._splash = webview.create_window(
+            "MOSLab", html=_SPLASH_HTML.replace("__PORT__", str(runner.port)),
+            js_api=api,
+            width=430, height=320, resizable=False, frameless=True, on_top=True,
+            background_color="#141414",
+        )
+        threading.Thread(target=_splash_watchdog, args=(api,), daemon=True).start()
+        window_kwargs["hidden"] = True
+
     window = webview.create_window(
         "MOSLab", url,
         js_api=api,
         width=1360, height=860, min_size=(980, 640),
         background_color="#141414",
+        **window_kwargs,
     )
     api._window = window   # 换端口热迁移时窗口需要导航到新源
     webview.start(_hide_titlebar_icon, window, gui="edgechromium", icon=icon)

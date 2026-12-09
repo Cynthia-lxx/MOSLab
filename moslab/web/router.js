@@ -8,6 +8,7 @@
 
 import { enterPage, exitPage } from "./motion.js";
 import { applyDom } from "./i18n.js";
+import { t as translate } from "./i18n.js";
 import { syncNav } from "./nav.js";
 
 const routes = new Map();
@@ -72,11 +73,16 @@ export async function render(content) {
   syncNav(document.getElementById("nav"), name);
   await exitPage(content);
   content.replaceChildren();
+  // 慢加载兜底：懒加载模块/挂载耗时 > 250ms 时显示加载动画（CSS 延迟出现，快页不闪）
+  const loading = document.createElement("div");
+  loading.className = "route-loading";
+  loading.innerHTML = `<div class="route-loading-box"><span class="route-loading-ring"></span><span>${translate("加载中…")}</span></div>`;
+  content.appendChild(loading);
   const el = document.createElement("div");
   // page-entering 在 mount 之前就挂上：page-waiting 暂停动画、page-hidden
-  // 锁 opacity:0 —— mount 中的中间态（如 loading spinner）绝不以全亮先被
-  // 绘制；起播空窗期（摘 paused → animationstart 之间的延迟）也由
-  // page-hidden 继续锁定，enterPage 在 animationstart 时才摘除。
+  // 锁 opacity:0 —— mount 中的中间态绝不以全亮先被绘制；起播空窗期
+  // （摘 paused → animationstart 之间的延迟）也由 page-hidden 继续锁定，
+  // enterPage 在 animationstart 时才摘除。加载动画独立于 page 容器，不受此锁影响。
   el.className = `page page--${name} page-entering page-waiting page-hidden`;
   content.appendChild(el);
   try {
@@ -85,6 +91,8 @@ export async function render(content) {
   } catch (err) {
     const fb = fallbackPage(name, err);
     await fb.mount(el);
+  } finally {
+    loading.remove();   // 慢加载时可见；快页在 250ms 延迟前就被移除，从未显示
   }
   applyDom(el);   // 挂载后立即按当前语言刷新 [data-i18n-*]（静态骨架直接出译文）
   enterPage(el);

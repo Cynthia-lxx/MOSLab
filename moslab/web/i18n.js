@@ -543,6 +543,8 @@ const DICTS = {
     "占比": "Share",
     "无运行数据": "Nothing ran",
     "TID": "TID",
+    "PID": "PID",
+    "等待原因": "Wait reason",
     "模块": "Modules",
     "类型": "Type",
     "地址空间": "Address Space",

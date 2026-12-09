@@ -27,6 +27,10 @@ from . import syscalls as syscalls_api
 from . import system
 from . import winapi as winapi_api
 
+from moslab.core import bootlog
+
+bootlog.mark("API 路由模块导入")
+
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
@@ -37,6 +41,7 @@ def create_app() -> FastAPI:
         description="Local lab toolkit served over loopback (browser and/or embedded GUI client)",
     )
 
+    bootlog.mark("应用骨架创建")
     app.include_router(system.router, prefix="/api/system", tags=["system"])
     app.include_router(syscalls_api.router, prefix="/api/syscalls", tags=["syscalls"])
     app.include_router(app_api.router, prefix="/api/app", tags=["app"])
@@ -46,6 +51,12 @@ def create_app() -> FastAPI:
     app.include_router(procs_api.router, prefix="/api/procs", tags=["procs"])
     app.include_router(sync_api.router, prefix="/api/sync", tags=["sync"])
     app.include_router(sched_api.router, prefix="/api/sched", tags=["sched"])
+    bootlog.mark("核心路由挂载")
+
+    @app.get("/api/boot")
+    def boot_progress():
+        """启动阶段明细：启动进度界面与启动窗口按此渲染各阶段耗时。"""
+        return bootlog.snapshot()
 
     @app.exception_handler(MoslabError)
     async def moslab_error_handler(_: Request, exc: MoslabError) -> JSONResponse:
@@ -63,5 +74,10 @@ def create_app() -> FastAPI:
 
     # SPA: index at root, everything else static
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+    bootlog.mark("静态资源挂载")
+
+    @app.on_event("startup")
+    def _boot_finish() -> None:
+        bootlog.finish()
 
     return app

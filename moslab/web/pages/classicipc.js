@@ -9,6 +9,8 @@
  */
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
+/* osu! RoundedSliderBar 移植件（自绘 shadow DOM）：参数滑杆手感 */
+import "../vendor/components/ui-slider/ui-slider.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g,
@@ -118,7 +120,7 @@ export async function mount(el) {
         ${params.map((p) => `
           <label class="ipc-param" title="${esc(p.tip ?? "")}">
             <span>${p.label}</span>
-            <input type="range" data-p="${p.key}" min="${p.min}" max="${p.max}" value="${p.val}">
+            <ui-slider data-p="${p.key}" min="${p.min}" max="${p.max}" value="${p.val}"></ui-slider>
             <b class="mono">${p.fmt ? p.fmt(p.val) : p.val}</b>
           </label>`).join("")}
       </div>` : ""}
@@ -139,8 +141,8 @@ export async function mount(el) {
       wrap: host.querySelector(".ipc-stage-wrap"),
       running: false,
       param(key) {
-        const input = host.querySelector(`input[data-p="${key}"]`);
-        return input ? Number(input.value) : null;
+        const slider = host.querySelector(`ui-slider[data-p="${key}"]`);
+        return slider ? Number(slider.value) : null;
       },
       term() {
         return termSel ? { key: termSel.value, n: Number(termN?.value || 200) } : { key: "none", n: 0 };
@@ -172,11 +174,11 @@ export async function mount(el) {
       },
     };
     play.addEventListener("click", () => api.running ? api.stop() : api.start());
-    // 参数滑杆数值联动显示
-    host.querySelectorAll(".ipc-param input[type=range]").forEach((inp) => {
-      inp.addEventListener("input", () => {
-        const p = params.find((x) => x.key === inp.dataset.p);
-        inp.parentElement.querySelector("b").textContent = p.fmt ? p.fmt(Number(inp.value)) : inp.value;
+    // 参数滑杆数值联动显示（ui-slider 的 ui-change 拖动/键盘/双击复位都会触发）
+    host.querySelectorAll(".ipc-param ui-slider").forEach((sl) => {
+      sl.addEventListener("ui-change", () => {
+        const p = params.find((x) => x.key === sl.dataset.p);
+        sl.parentElement.querySelector("b").textContent = p.fmt ? p.fmt(Number(sl.value)) : sl.value;
       });
     });
     host.querySelector(".ipc-step").addEventListener("click", () => {

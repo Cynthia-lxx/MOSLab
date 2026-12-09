@@ -17,6 +17,26 @@
   <link rel="stylesheet" href="/motion.css">
 </head>
 <body>
+  <!-- 启动进度 splash：静态骨架零 JS 可见；boot.js 接管进度/条目/耗时后淡出移除 -->
+  <div id="boot-splash">
+    <div class="boot-brand">
+      <span class="brand-mark">MO</span>
+      <span class="brand-name">MOSLab</span>
+    </div>
+    <div class="boot-bar"><div class="boot-bar-fill"></div></div>
+    <div class="boot-meta">
+      <span class="boot-status">Contacting backend…</span>
+      <span class="boot-time mono">0.0s</span>
+    </div>
+    <div class="boot-items mono"></div>
+  </div>
+  <script>
+    // splash 文字本地化：boot.js 是 ES 模块（加载晚于首帧），先在行内按存储的语言换文案防闪
+    if (localStorage.getItem("moslab-lang") === "zh") {
+      const el = document.querySelector("#boot-splash .boot-status");
+      if (el) el.textContent = "正在联系后端…";
+    }
+  </script>
   <div id="app">
     <aside id="sidebar">
       <div class="brand">

@@ -10,6 +10,7 @@
  */
 
 import { apiGet } from "./api.js";
+import { boot } from "./boot.js";
 import { register, render, start } from "./router.js";
 import { applyDom, getLang, setLang } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
@@ -24,6 +25,9 @@ installTooltip();
 /* 跨功能交接：全局安装一次（document 级委托，任何页面的 [data-send] 元素均可弹出「发送到」菜单） */
 installHandoff();
 
+/* ---- 启动进度：boot.splash 轮询 /api/boot，本地三阶段打点，首页挂载后收尾 ---- */
+boot.stage();        // ① 界面模块就绪（本模块 ES imports 已完成）
+boot.server();
 register("settings", () => import("./pages/settings.js"));
 register("appearance", () => import("./pages/appearance.js"));
 register("syscalls", () => import("./pages/syscalls.js"));
@@ -82,9 +86,13 @@ buildNav(document.getElementById("nav"));
 
 applyDom();
 initSidebarControls();
+boot.stage();        // ② 界面骨架就绪
 
 const content = document.getElementById("content");
-start(content);
+start(content)
+  .then(() => boot.stage())    // ③ 首页挂载完成
+  .then(() => boot.finish())
+  .catch((err) => boot.fail(err));
 
 // version info (nav stagger indices are inlined in index.html —
 // post-hoc JS assignment changes animation-delay and restarts finished nav animations)

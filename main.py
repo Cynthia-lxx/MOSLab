@@ -12,14 +12,21 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 import webbrowser
 
 import uvicorn
 import webview  # noqa: F401  # 顶层导入：fspack AppType 推断需见 webview → GUI（无控制台 loader）
 
+from moslab.core import bootlog   # 尽早导入：t0 ≈ 进程起点，后续打点以此为基准
+
+bootlog.mark("入口与依赖模块导入")
+
 from moslab.api import create_app
 from moslab.core import appsettings
 from moslab.core.loghub import build_log_config
+
+bootlog.mark("核心配置加载")
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
@@ -31,6 +38,8 @@ def run_server(host: str, port: int, color: bool, open_browser: bool) -> None:
     app = create_app()
     os.environ["MOSLAB_PORT"] = str(port)   # 设置页展示「当前监听」用
     url = f"http://{host}:{port}/"
+    snap = bootlog.snapshot()
+    print(f"[boot {snap['totalMs'] / 1000:.2f}s] 后端就绪（{len(snap['phases'])} 个阶段）")
     print(f"MOSLab → {url}  (终端彩色: {'开' if color else '关'})")
     if open_browser:
         webbrowser.open(url)
