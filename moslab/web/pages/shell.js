@@ -192,7 +192,9 @@ export async function mount(el) {
     };
 
     const term = new Terminal({
-      fontFamily: 'Cascadia Code, "Cascadia Mono", Consolas, monospace',
+      // CJK glyphs fall through the mono fonts to Microsoft YaHei (SimSun, the
+      // canvas fallback, looks bad); keep the chain ASCII-first so latin stays crisp
+      fontFamily: 'Cascadia Code, "Cascadia Mono", Consolas, "Microsoft YaHei", monospace',
       fontSize: 13,
       cursorBlink: true,
       allowProposedApi: true,
