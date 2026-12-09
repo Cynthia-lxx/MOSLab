@@ -50,6 +50,7 @@ export function createProcPicker({
   const pop = host.querySelector(".as-pop");
   const search = host.querySelector(".as-search");
   const popList = host.querySelector(".as-pop-list");
+  const root = host.firstElementChild;
 
   let procs = null;
   let selfPid = null;
@@ -164,6 +165,9 @@ export function createProcPicker({
     targetPid = pid;
     targetName = name || nameOf(pid) || "";
     renderPickerBtn();
+    // 交接标记：当前目标进程可被右键发送给同类型其他消费功能（互相跳转）
+    if (targetPid === null) delete root.dataset.handoff;
+    else root.dataset.handoff = JSON.stringify({ type: "process", payload: { pid: targetPid, name: targetName } });
   }
   function getTarget() {
     return { pid: targetPid, name: targetName };
@@ -216,5 +220,5 @@ export function createProcPicker({
   if (!lazy) ensureLoaded();
   else if (defaultPid !== null) setTarget(defaultPid, "");
 
-  return { root: host.firstElementChild, setTarget, getTarget, ensureLoaded };
+  return { root, setTarget, getTarget, ensureLoaded };
 }

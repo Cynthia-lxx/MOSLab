@@ -148,7 +148,7 @@ export async function mount(el) {
     const sendAttr = esc(JSON.stringify({ type: "process", payload: { pid: it.pid, name: it.name } }));
     return `
       <div class="proc-row${it.pid === selPid ? " on" : ""}${newPids.has(it.pid) ? " row-new" : ""}"
-           data-pid="${it.pid}" style="--depth:${depth}">
+           data-pid="${it.pid}" data-handoff="${sendAttr}" style="--depth:${depth}">
         <span class="nm mono"><span data-inspect="f:${it.pid}">${esc(it.name)}</span></span>
         <span class="pid mono"><span data-inspect="n:${it.pid}">${it.pid}</span></span>
         <span class="ppid mono">${it.ppid || ""}</span>

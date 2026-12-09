@@ -12,8 +12,10 @@
  * - send 默认跳转到目标功能；若当前已在该功能则只落盘不跳转（等下次挂载消费）。
  *
  * 发送入口（声明式，全局装一次）：
- * - 任何元素标注 data-send（JSON 字符串）即获得「发送到」菜单；
- *   菜单由 document 级委托弹出，内容重渲染无需重绑。
+ * - data-send（JSON）：快捷发送按钮，左键弹平铺目标列表；
+ * - data-handoff（JSON）：携带对象的容器（如进程行/目标选择器），右键弹
+ *   上下文菜单（当前动作仅「发送到 ▸」+ 目标子菜单，未来动作在此追加）；
+ *   两个属性共用同一对象契约，可同时标注。
  * - 惯例：行级点击处理器跳过 [data-send]（与 [data-inspect] 同惯例）。
  *
  * 接入新功能：
@@ -66,7 +68,12 @@ export function targetsFor(type) {
   return TARGETS[type] ?? [];
 }
 
-/* ---- 发送菜单（body 直挂 fixed，不受 overflow 裁剪；全局安装一次） ---- */
+/* ---- 发送菜单（body 直挂 fixed，不受 overflow 裁剪；全局安装一次） ----
+ * 两个入口，共用同一菜单基建：
+ * - 左键：data-send 元素（快捷发送按钮）→ 平铺「发送到」目标列表
+ * - 右键：data-handoff 元素（携带对象的容器，如进程行/目标选择器）
+ *   → 上下文菜单，当前动作只有「发送到 ▸」+ 目标子菜单；未来动作在此追加
+ */
 let menuEl = null;
 let menuAnchor = null;
 
@@ -76,42 +83,80 @@ function closeMenu() {
   menuAnchor = null;
 }
 
-function openMenu(btn) {
+function targetButtons(item) {
+  return targetsFor(item.type).map((t) => `
+    <button type="button" class="handoff-menu-item" data-feature="${t.feature}">
+      ${translate(t.labelKey)}
+    </button>`).join("");
+}
+
+function bindTargetClicks(item) {
+  menuEl.querySelectorAll("[data-feature]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      send(item, b.dataset.feature);
+      closeMenu();
+    });
+  });
+}
+
+function place(x, y) {
+  menuEl.style.left = "0px";
+  menuEl.style.top = "0px";
+  const mw = menuEl.offsetWidth;
+  const mh = menuEl.offsetHeight;
+  const cx = Math.max(8, Math.min(x, window.innerWidth - mw - 8));
+  const cy = Math.max(8, Math.min(y, window.innerHeight - mh - 8));
+  menuEl.style.left = `${cx}px`;
+  menuEl.style.top = `${cy}px`;
+  requestAnimationFrame(() => menuEl?.classList.add("on"));
+}
+
+/* 左键快捷入口：data-send 按钮 → 平铺目标列表，定位于按钮下方 */
+function openSendMenu(btn) {
   let item;
   try { item = JSON.parse(btn.dataset.send); } catch { return; }
-  const targets = targetsFor(item.type);
-  if (!targets.length) return;
+  if (!targetsFor(item.type).length) return;
   menuAnchor = btn;
   menuEl = document.createElement("div");
   menuEl.className = "handoff-menu";
   menuEl.innerHTML = `
     <div class="handoff-menu-title">${translate("发送到")}</div>
-    ${targets.map((t) => `
-      <button type="button" class="handoff-menu-item" data-feature="${t.feature}">
-        ${translate(t.labelKey)}
-      </button>`).join("")}`;
+    ${targetButtons(item)}`;
   document.body.appendChild(menuEl);
-  // 定位在触发按钮下方，水平夹紧视口；放不下换上方
+  bindTargetClicks(item);
+  menuEl.addEventListener("contextmenu", (ev) => ev.preventDefault());
   const r = btn.getBoundingClientRect();
-  menuEl.style.left = "0px";
-  menuEl.style.top = "0px";
-  const mw = menuEl.offsetWidth;
-  const mh = menuEl.offsetHeight;
-  let x = r.left + r.width / 2 - mw / 2;
-  x = Math.max(8, Math.min(x, window.innerWidth - mw - 8));
-  let y = r.bottom + 6;
-  if (y + mh > window.innerHeight - 8) y = Math.max(8, r.top - mh - 6);
-  menuEl.style.left = `${x}px`;
-  menuEl.style.top = `${y}px`;
-  menuEl.querySelectorAll(".handoff-menu-item").forEach((b) => {
-    b.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      const feature = b.dataset.feature;
-      send(item, feature);
-      closeMenu();
-    });
+  place(r.left + r.width / 2 - 75, r.bottom + 6);
+}
+
+/* 右键上下文入口：data-handoff 容器 → 动作菜单（当前仅「发送到 ▸」）+ 目标子菜单 */
+function openCtxMenu(el, item, x, y) {
+  menuAnchor = el;
+  menuEl = document.createElement("div");
+  menuEl.className = "handoff-menu ctx";
+  menuEl.innerHTML = `
+    <button type="button" class="handoff-menu-item action">
+      ${translate("发送到")} <span class="sub-arrow">▸</span>
+    </button>
+    <div class="handoff-submenu" hidden>${targetButtons(item)}</div>`;
+  document.body.appendChild(menuEl);
+  const action = menuEl.querySelector(".action");
+  const sub = menuEl.querySelector(".handoff-submenu");
+  const showSub = () => {
+    sub.hidden = false;
+    // 子菜单默认右伸；超出视口右缘则左翻
+    const sr = sub.getBoundingClientRect();
+    sub.classList.toggle("flip", sr.right > window.innerWidth - 8);
+  };
+  action.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    sub.hidden ? showSub() : (sub.hidden = true);
   });
-  requestAnimationFrame(() => menuEl?.classList.add("on"));
+  action.addEventListener("mouseenter", showSub);
+  bindTargetClicks(item);
+  menuEl.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  place(x, y);
 }
 
 export function installHandoff() {
@@ -120,10 +165,23 @@ export function installHandoff() {
     if (btn && btn !== menuAnchor) {
       e.stopPropagation();
       closeMenu();
-      openMenu(btn);
+      openSendMenu(btn);
       return;
     }
+    if (!e.target.closest?.(".handoff-menu")) closeMenu();
+  });
+  document.addEventListener("contextmenu", (e) => {
+    const el = e.target.closest?.("[data-handoff]");
+    if (!el) return;
+    let item;
+    try { item = JSON.parse(el.dataset.handoff); } catch { return; }
+    if (!targetsFor(item.type).length) return;
+    e.preventDefault();
     closeMenu();
+    openCtxMenu(el, item, e.clientX, e.clientY);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
   });
   window.addEventListener("scroll", closeMenu, true);
 }

@@ -1400,6 +1400,17 @@ html, body {
   transition: background 120ms ease-out, color 120ms ease-out;
 }
 .handoff-menu-item:hover { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); color: var(--ui-text, #eee); }
+.handoff-menu-item.action { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.handoff-menu-item.action .sub-arrow { color: var(--ui-text-muted, #888); font-size: 10px; }
+.handoff-submenu {
+  position: absolute; left: 100%; top: 4px; margin-left: 2px;
+  min-width: 150px; padding: 6px;
+  background: var(--ui-surface, #1c1c1c);
+  border: 1px solid var(--ui-border, #3a3a3a);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.handoff-submenu.flip { left: auto; right: 100%; margin-left: 0; margin-right: 2px; }
 
 /* PE 分析器：顶部文件选择区可折叠（解析成功后自动收起，为结果区让出垂直空间） */
 #pe-top.collapsed .page-head,
