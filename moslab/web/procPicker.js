@@ -22,11 +22,12 @@ export function createProcPicker({
   host,
   lazy = false,          // true: 首次展开弹层才拉进程列表
   defaultPid = null,     // 初始目标（缺省回落到服务自身进程）
+  alignRight = false,    // true: 弹层右对齐锚定（picker 靠近视口右缘时防横向溢出）
   onPick = null,         // (pid, name) => 用户主动选择时回调
   onLoaded = null,       // () => 进程列表首次就绪（含默认目标已定）时回调
 } = {}) {
   host.innerHTML = `
-    <div class="as-picker">
+    <div class="as-picker${alignRight ? " as-picker--right" : ""}">
       <button type="button" class="as-btn as-pick-btn" title="${translate("目标进程")}">…</button>
       <div class="as-pop" style="display:none">
         <input type="text" class="filter-input as-search"
@@ -140,7 +141,8 @@ export function createProcPicker({
     search.value = "";
     renderSortBtns();
     renderPopList("");
-    search.focus();
+    // preventScroll：focus 的默认滚动会把滚动容器拉向弹层，造成整页瞬移
+    search.focus({ preventScroll: true });
     ensureLoaded();
   }
   function closePop() {

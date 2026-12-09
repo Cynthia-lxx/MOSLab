@@ -173,6 +173,7 @@ export async function mount(el) {
   const picker = createProcPicker({
     host: el.querySelector("#sched-pick-host"),
     lazy: true,   // 挂载不枚举全系统进程，首次展开弹层才拉列表
+    alignRight: true,   // picker 在区头右缘，弹层向左展开防整页横移
     onPick: (pid) => {
       labPid = pid;
       loadLab();

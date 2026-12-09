@@ -2461,6 +2461,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 
 /* taskmgr 式进程选择器（弹层比入口宽；页头 actions 行首向右延伸，z-index 高于侧栏） */
 .as-picker { position: relative; }
+/* 右对齐锚定：picker 靠近视口右缘时弹层向左展开，不撑出横向滚动 */
+.as-picker--right .as-pop { left: auto; right: 0; }
 .as-pop {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
   width: 500px; max-width: calc(100vw - 280px); max-height: 460px; display: flex; flex-direction: column;
