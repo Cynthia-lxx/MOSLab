@@ -8,7 +8,12 @@
  *
  * 入场动画（motion.css 的 ntl-nav-in）依赖元素上的 --ui-index：
  * buildNav 只在启动时构建一次并内联写入索引，不会重置已结束的动画。
+ *
+ * 跨功能交接新消息点：有 待消费 handoff 对象 的功能路由亮点
+ * （handoff.js 落盘/消费时广播 handoff-update，syncNav 与该事件都会刷新）。
  */
+
+import { pendingTargets } from "./handoff.js";
 
 export const THEMES = [
   { name: "red", hue: 0 }, { name: "orange", hue: 45 }, { name: "lime", hue: 90 },
@@ -115,11 +120,21 @@ export function buildNav(navEl) {
     navEl.appendChild(wrap);
   }
   applyOpenState(navEl);
+  // handoff 落盘/消费时即时刷新新消息点（syncNav 只在路由变化时跑）
+  window.addEventListener("handoff-update", () => refreshDots(navEl));
 }
 
 function applyOpenState(navEl) {
   navEl.querySelectorAll(".nav-item[data-group]").forEach((wrap) => {
     wrap.classList.toggle("open", openSet.has(wrap.dataset.group));
+  });
+}
+
+/** 交接新消息点：有待消费对象的功能路由加 handoff-pending。 */
+function refreshDots(navEl) {
+  const pending = pendingTargets();
+  navEl.querySelectorAll("a[data-route]").forEach((a) => {
+    a.classList.toggle("handoff-pending", pending.has(a.dataset.route));
   });
 }
 
@@ -140,4 +155,5 @@ export function syncNav(navEl, route) {
   navEl.querySelectorAll(".nav-sub a").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === route);
   });
+  refreshDots(navEl);
 }

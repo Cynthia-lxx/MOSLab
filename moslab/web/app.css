@@ -1412,6 +1412,22 @@ html, body {
 }
 .handoff-submenu.flip { left: auto; right: 100%; margin-left: 0; margin-right: 2px; }
 
+/* 侧边栏交接新消息点：有 待消费 handoff 对象 的功能路由 */
+#nav a { position: relative; }
+#nav a.handoff-pending::after {
+  content: "";
+  position: absolute; right: 10px; top: 50%;
+  transform: translateY(-50%);
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ui-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ui-accent) 60%, transparent);
+  animation: handoff-dot-in calc(160ms * var(--motion-scale, 1)) ease-out;
+}
+@keyframes handoff-dot-in {
+  from { opacity: 0; transform: translateY(-50%) scale(0.4); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+
 /* PE 分析器：顶部文件选择区可折叠（解析成功后自动收起，为结果区让出垂直空间） */
 #pe-top.collapsed .page-head,
 #pe-top.collapsed .pe-top-extra { display: none; }
