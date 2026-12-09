@@ -13,6 +13,7 @@ import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { createProcPicker } from "../procPicker.js";
+import { claim } from "../handoff.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g,
@@ -167,8 +168,10 @@ export async function mount(el) {
   el.querySelector("#sched-topo-refresh").addEventListener("click", loadTopo);
   await loadTopo();
 
-  /* ---- 优先级实验台（目标进程：默认本服务进程，可经选择器切换） ---- */
-  let labPid = null;   // null = 本服务进程
+  /* ---- 优先级实验台（目标进程：默认本服务进程，可经选择器或交接切换） ---- */
+  // 交接领取：Processes 等发送方投递的 process 对象在此消费（TTL 过期静默丢弃）
+  const handed = claim("scheduling");
+  let labPid = (handed?.type === "process" && handed.payload?.pid) || null;   // null = 本服务进程
   const labHint = el.querySelector("#sched-lab-hint");
   const picker = createProcPicker({
     host: el.querySelector("#sched-pick-host"),

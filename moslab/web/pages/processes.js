@@ -145,6 +145,7 @@ export async function mount(el) {
 
   function rowHtml(it, depth) {
     const pct = cpuPct(it);
+    const sendAttr = esc(JSON.stringify({ type: "process", payload: { pid: it.pid, name: it.name } }));
     return `
       <div class="proc-row${it.pid === selPid ? " on" : ""}${newPids.has(it.pid) ? " row-new" : ""}"
            data-pid="${it.pid}" style="--depth:${depth}">
@@ -154,6 +155,8 @@ export async function mount(el) {
         <span class="th mono">${it.threadsCount}</span>
         <span class="ws mono"><span data-inspect="s:${it.workingSet}">${fmtBytes(it.workingSet)}</span></span>
         <span class="cpu mono">${pct === null ? "—" : pct.toFixed(1) + "%"}</span>
+        <button type="button" class="handoff-btn" data-send="${sendAttr}"
+                title="${translate("发送到其他功能")}">⇒</button>
       </div>`;
   }
 
@@ -200,7 +203,7 @@ export async function mount(el) {
     bindColResize(rowsEl.querySelector(".proc-head"));
     rowsEl.querySelectorAll(".proc-row").forEach((row) => {
       row.addEventListener("click", (ev) => {
-        if (ev.target.closest("[data-inspect]")) return;   // 检视点击不进详情
+        if (ev.target.closest("[data-inspect], [data-send]")) return;   // 检视/交接点击不进详情
         openDetail(Number(row.dataset.pid));
       });
     });

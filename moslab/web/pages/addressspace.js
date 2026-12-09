@@ -15,6 +15,7 @@ import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
 import { installInspector, registerAddressLocator } from "../inspector.js";
 import { createProcPicker } from "../procPicker.js";
+import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
@@ -33,7 +34,10 @@ function esc(s) {
 }
 
 export async function mount(el) {
-  const deepPid = Number(query().get("pid") || 0) || null;
+  // 交接领取：Processes 等发送方投递的 process 对象优先于 ?pid= 深链（更新鲜的意图）
+  const handed = claim("addressspace");
+  const deepPid = (handed?.type === "process" && handed.payload?.pid)
+    || Number(query().get("pid") || 0) || null;
   let targetPid = null;
   let targetName = "";
   let autoTimer = null;

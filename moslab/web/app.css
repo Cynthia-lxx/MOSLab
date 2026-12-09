@@ -1352,6 +1352,55 @@ html, body {
 }
 .app-tip.on { opacity: 1; transform: translateY(0); }
 
+/* 跨功能交接（Send to …）：行内发送按钮 + 发送菜单 */
+.handoff-btn {
+  position: absolute; right: 6px; top: 50%;
+  transform: translateY(-50%);
+  width: 20px; height: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--ui-border, #3a3a3a); border-radius: 5px;
+  background: var(--ui-surface, #1c1c1c);
+  color: var(--ui-text-muted, #888);
+  font-size: 11px; line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity calc(120ms * var(--motion-scale, 1)) ease-out,
+              color 120ms ease-out, border-color 120ms ease-out;
+}
+.proc-row:hover .handoff-btn, .proc-row.on .handoff-btn, .handoff-btn:focus-visible { opacity: 1; }
+.handoff-btn:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
+.handoff-menu {
+  position: fixed; z-index: 9998;
+  min-width: 150px;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--ui-surface, #1c1c1c);
+  border: 1px solid var(--ui-border, #3a3a3a);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity calc(120ms * var(--motion-scale, 1)) ease-out,
+              transform calc(120ms * var(--motion-scale, 1)) ease-out;
+}
+.handoff-menu.on { opacity: 1; transform: translateY(0); }
+.handoff-menu-title {
+  padding: 2px 8px 6px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em;
+  color: var(--ui-text-muted, #888);
+  text-transform: uppercase;
+}
+.handoff-menu-item {
+  display: block; width: 100%;
+  padding: 6px 10px;
+  border: 0; border-radius: 5px;
+  background: none;
+  color: var(--ui-text, #ddd);
+  font-size: 12.5px; text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.handoff-menu-item:hover { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); color: var(--ui-text, #eee); }
+
 /* PE 分析器：顶部文件选择区可折叠（解析成功后自动收起，为结果区让出垂直空间） */
 #pe-top.collapsed .page-head,
 #pe-top.collapsed .pe-top-extra { display: none; }
@@ -2578,6 +2627,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   padding: 4px 10px;
   font-size: 12.5px;
 }
+.proc-row { position: relative; }
 .proc-head {
   position: sticky; top: 0; z-index: 1;
   color: var(--ui-text-muted, #888); font-weight: 600; font-size: 11.5px;

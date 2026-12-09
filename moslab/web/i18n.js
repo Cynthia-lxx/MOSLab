@@ -376,6 +376,8 @@ const DICTS = {
     "状态": "State",
     "状态 {k}": "State {k}",
     "目标进程": "Target process",
+    "发送到": "Send to",
+    "发送到其他功能": "Send to another feature",
     "类型 {k}": "Type {k}",
     "系统内存负载": "System memory load",
     "自动刷新": "Auto refresh",
