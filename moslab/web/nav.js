@@ -104,7 +104,7 @@ export function buildNav(navEl) {
         const a = document.createElement("a");
         a.href = `#/${child.route}`;
         a.dataset.route = child.route;
-        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span>`;
+        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
         inner.appendChild(a);
       }
       sub.appendChild(inner);
@@ -114,7 +114,7 @@ export function buildNav(navEl) {
       a.href = `#/${item.route}`;
       a.dataset.route = item.route;
       a.style.setProperty("--ui-index", index++);
-      a.innerHTML = `<span class="ico">${item.ico}</span><span data-i18n-key="${item.labelKey}"></span>`;
+      a.innerHTML = `<span class="ico">${item.ico}</span><span data-i18n-key="${item.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
       wrap.appendChild(a);
     }
     navEl.appendChild(wrap);

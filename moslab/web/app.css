@@ -1412,15 +1412,18 @@ html, body {
 }
 .handoff-submenu.flip { left: auto; right: 100%; margin-left: 0; margin-right: 2px; }
 
-/* 侧边栏交接新消息点：有 待消费 handoff 对象 的功能路由 */
-#nav a { position: relative; }
-#nav a.handoff-pending::after {
-  content: "";
+/* 侧边栏交接新消息点：有 待消费 handoff 对象 的功能路由
+   （专用 span，不复用 ::before/::after —— 那两个伪元素已被 active 条与分隔线占用） */
+#nav a .handoff-dot {
+  display: none;
   position: absolute; right: 10px; top: 50%;
-  transform: translateY(-50%);
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--ui-accent);
   box-shadow: 0 0 6px color-mix(in srgb, var(--ui-accent) 60%, transparent);
+}
+#nav a.handoff-pending .handoff-dot {
+  display: block;
+  transform: translateY(-50%);
   animation: handoff-dot-in calc(160ms * var(--motion-scale, 1)) ease-out;
 }
 @keyframes handoff-dot-in {

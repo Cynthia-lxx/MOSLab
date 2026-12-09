@@ -169,6 +169,8 @@
   transition: transform 240ms var(--ease-elastic, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 #nav a.active::before { transform: scaleY(1); }
+/* 收起方向不带回弹：elastic 过冲会让 scaleY 短暂变负，表现为离开项上闪过一个「小点」 */
+#nav a:not(.active)::before { transition-timing-function: ease-out; transition-duration: 160ms; }
 
 #nav a .ico { transition: transform 300ms var(--ease-out-expo); }
 #nav a:hover .ico { transform: scale(1.25) rotate(-6deg); }
