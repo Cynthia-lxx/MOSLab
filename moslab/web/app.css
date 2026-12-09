@@ -2638,8 +2638,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sync-sec-body {
   display: grid; grid-template-rows: minmax(0, 0fr); opacity: 0;
   min-height: 0;   /* flex 子项收缩许可：缺了它 8617px 内容会把整个区域撑破 */
-  transition: grid-template-rows calc(150ms * var(--motion-scale, 1)) ease,
-              opacity calc(150ms * var(--motion-scale, 1)) ease;
+  transition: grid-template-rows calc(180ms * var(--motion-scale, 1)) cubic-bezier(0.16, 1, 0.3, 1),
+              opacity calc(180ms * var(--motion-scale, 1)) cubic-bezier(0.16, 1, 0.3, 1);
 }
 .sync-sec.open .sync-sec-body { grid-template-rows: minmax(0, 1fr); opacity: 1; }
 .sync-sec-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }

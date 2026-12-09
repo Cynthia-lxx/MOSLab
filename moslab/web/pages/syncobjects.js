@@ -80,22 +80,27 @@ export async function mount(el) {
   const procsEl = el.querySelector("#sync-procs");
   const searchEl = el.querySelector("#sync-proc-search");
 
-  /* ---- 手风琴：两区互斥展开（默认实验台）；头部点击切换，区内按钮不触发切换 ---- */
+  /* ---- 手风琴：头部点击 toggle（已展开的折叠、可全折叠），区内按钮不触发切换 ---- */
   const secLab = el.querySelector("#sync-sec-lab");
   const secScan = el.querySelector("#sync-sec-scan");
-  function openSection(name) {
-    const prev = secLab.classList.contains("open") ? "lab" : "scan";
-    secLab.classList.toggle("open", name === "lab");
-    secScan.classList.toggle("open", name === "scan");
-    if (prev !== name) {
+  function setSection(name, open) {
+    const sec = name === "lab" ? secLab : secScan;
+    const wasOpen = sec.classList.contains("open");
+    secLab.classList.toggle("open", name === "lab" && open);
+    secScan.classList.toggle("open", name === "scan" && open);
+    if (wasOpen !== open) {
       // 新展开区整块快速淡入上浮（软切换的一部分）
-      appear(name === "lab" ? secLab.querySelector(".sync-sec-inner") : secScan.querySelector(".sync-sec-inner"));
+      appear(sec.querySelector(".sync-sec-inner"));
     }
     // 切换可视区后重算布局（表格 sticky 头/strip 依赖尺寸）
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
+  function openSection(name) { setSection(name, true); }   // doScan 用：确保展开
   el.querySelectorAll(".sync-sec-head").forEach((head) => {
-    head.addEventListener("click", () => openSection(head.dataset.sec));
+    head.addEventListener("click", () => {
+      const sec = head.parentElement;
+      setSection(head.dataset.sec, !sec.classList.contains("open"));
+    });
     head.querySelectorAll("button, input").forEach((ctl) => {
       ctl.addEventListener("click", (e) => e.stopPropagation());
     });
