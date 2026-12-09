@@ -3237,6 +3237,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
    their content without any scrollbar) */
 .page--pagereplace .sync-sec { flex: 0 0 auto; }
 .pr-stage { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+/* breathing room between the section header and the control bar */
+.pr-body > .ipc-controls { margin-top: 8px; }
 .pr-rows { display: flex; flex-direction: column; gap: 6px; }
 /* params in a stable 2-col grid: no orphaned rows or stretched gaps at narrow widths */
 .pr-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 28px; }
