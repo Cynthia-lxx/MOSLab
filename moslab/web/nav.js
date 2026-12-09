@@ -159,8 +159,13 @@ export function buildNav(navEl) {
         const a = document.createElement("a");
         a.href = `#/${child.route}`;
         a.dataset.route = child.route;
-        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`
-          + (child.sim ? `<span class="sim-dot" title="${translate("纯模拟功能，不访问操作系统")}"></span>` : "");
+        // Sim entries: amber icon instead of a dot (a dot reads as a message badge);
+        // the tooltip lives on the whole entry
+        if (child.sim) {
+          a.classList.add("sim");
+          a.title = translate("纯模拟功能，不访问操作系统");
+        }
+        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
         inner.appendChild(a);
       }
       sub.appendChild(inner);
