@@ -15,14 +15,14 @@ const TEXT = zh
       waiting: "正在联系后端…",
       loading: "正在加载后端模块…",
       eta: "剩余约 {s}s",
-      fail: "启动出错：{m}",
+      fail: "启动出错，{m}",
       front: ["界面模块就绪", "界面骨架就绪", "首页挂载完成"],
     }
   : {
       waiting: "Contacting backend…",
       loading: "Loading backend modules…",
       eta: "~{s}s left",
-      fail: "Startup failed: {m}",
+      fail: "Startup failed, {m}",
       front: ["UI modules ready", "UI skeleton ready", "First page mounted"],
     };
 

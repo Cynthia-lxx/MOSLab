@@ -265,7 +265,7 @@ function renderProg(body, state, update) {
   const input = el("input", "filter-input calc-expr");
   input.type = "text";
   input.spellcheck = false;
-  input.placeholder = translate("表达式：支持 + − × ÷ %（整除） 括号 << >> & | ^ ~、0x/0o/0b 字面量");
+  input.placeholder = translate("支持 + − × ÷ %（整除） 括号 << >> & | ^ ~、0x/0o/0b 字面量");
   input.value = st.expr;
   body.appendChild(input);
 
@@ -381,7 +381,7 @@ function renderDate(body, state) {
       out.appendChild(row);
     }
     // 加减计算器
-    adj.appendChild(el("span", "calc-adj-label", translate("加减：")));
+    adj.appendChild(el("span", "calc-adj-label", translate("加减")));
     const num = el("input", "filter-input calc-adj-num");
     num.type = "text";
     num.value = st.adjNum;

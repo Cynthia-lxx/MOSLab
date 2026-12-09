@@ -37,7 +37,7 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="phil">
         <span class="sync-chevron"></span>
         <h2>${translate("哲学家进餐")}</h2>
-        <span class="sync-sec-hint">${translate("围桌争用筷子：互斥与死锁如何发生")}</span>
+        <span class="sync-sec-hint">${translate("围桌争用筷子，互斥与死锁如何发生")}</span>
         <span class="sync-scan-meta mono" id="ipc-phil-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -48,7 +48,7 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="rw">
         <span class="sync-chevron"></span>
         <h2>${translate("读者-写者")}</h2>
-        <span class="sync-sec-hint">${translate("多人读、独占写：准入顺序影响等待")}</span>
+        <span class="sync-sec-hint">${translate("多人读、独占写，准入顺序影响等待")}</span>
         <span class="sync-scan-meta mono" id="ipc-rw-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -59,7 +59,7 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="barber">
         <span class="sync-chevron"></span>
         <h2>${translate("睡眠理发师")}</h2>
-        <span class="sync-sec-hint">${translate("座位有限：排队、服务与满员离开")}</span>
+        <span class="sync-sec-hint">${translate("座位有限，排队、服务与满员离开")}</span>
         <span class="sync-scan-meta mono" id="ipc-barber-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -167,7 +167,7 @@ export async function mount(el) {
         const reason = onTick(++steps);   // 传入当前步号，tick 内部做步数终止判定
         if (reason) {
           this.stop();
-          const r = translate("已终止：{r}（{n} 步）", { r: reason, n: steps });
+          const r = translate("已终止，{r}（{n} 步）", { r: reason, n: steps });
           this.meta(r);
           steps = 0;
         }
@@ -219,9 +219,9 @@ export async function mount(el) {
 
     const ctl = controls(host, {
       strategies: [
-        { key: "left", label: translate("先左后右"), tip: translate("先取左侧再取右侧：全员同时持有一支时会互相等待"), def: true },
-        { key: "ordered", label: translate("按序取用"), tip: translate("先取编号较小的一支：等待只朝一个方向发生") },
-        { key: "both", label: translate("一次取齐"), tip: translate("两支同时可用才取用：取用期间不可被打断") },
+        { key: "left", label: translate("先左后右"), tip: translate("先取左侧再取右侧，全员同时持有一支时会互相等待"), def: true },
+        { key: "ordered", label: translate("按序取用"), tip: translate("先取编号较小的一支，等待只朝一个方向发生") },
+        { key: "both", label: translate("一次取齐"), tip: translate("两支同时可用才取用，取用期间不可被打断") },
       ],
       params: [
         { key: "count", label: translate("人数"), min: 3, max: 9, val: 5, tip: translate("复位后生效") },

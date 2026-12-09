@@ -27,10 +27,10 @@ const KIND_CLASS = { Mutant: "mutant", Semaphore: "semaphore", Event: "event", T
 
 /* 教学描述在前端 i18n（core 返回的 desc 是中文兜底） */
 const LAB_DESCS = {
-  "mutex": "互斥体 Local\\MOSLabLabMutex：同一时刻至多一个持有者",
-  "semaphore": "信号量 Local\\MOSLabLabSemaphore：计数 [0,5]，初始 2",
-  "event-auto": "自动重置事件 Local\\MOSLabLabEventAuto：唤醒单个等待者后自动复位",
-  "event-manual": "手动重置事件 Local\\MOSLabLabEventManual：保持 signaled 直至手动复位",
+  "mutex": "互斥体 Local\\MOSLabLabMutex，同一时刻至多一个持有者",
+  "semaphore": "信号量 Local\\MOSLabLabSemaphore，计数 [0,5]，初始 2",
+  "event-auto": "自动重置事件 Local\\MOSLabLabEventAuto，唤醒单个等待者后自动复位",
+  "event-manual": "手动重置事件 Local\\MOSLabLabEventManual，保持 signaled 直至手动复位",
 };
 
 export async function mount(el) {
@@ -56,7 +56,7 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="scan">
         <span class="sync-chevron"></span>
         <h2>${translate("系统枚举")}</h2>
-        <span class="sync-sec-hint">${translate("全系统句柄表扫描（手动触发，结果缓存）")}</span>
+        <span class="sync-sec-hint">${translate("全系统句柄表扫描")}</span>
         <span class="sync-scan-meta mono" id="sync-scan-meta"></span>
         <button id="sync-scan-btn" type="button" class="as-btn">${translate("扫描")}</button>
       </div>
@@ -67,7 +67,7 @@ export async function mount(el) {
                  placeholder="${translate("搜索进程名或 PID")}">
         </div>
         <div class="sync-procs" id="sync-procs">
-          <div class="sync-placeholder">${translate("点击「扫描」枚举全系统同步对象")}</div>
+          <div class="sync-placeholder">${translate("点击扫描按钮枚举全系统同步对象")}</div>
         </div>
       </div></div>
     </section>`;

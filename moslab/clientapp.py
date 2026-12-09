@@ -384,8 +384,8 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   <div class="items" id="items"></div>
 <script>
   const zh = (navigator.language || "").toLowerCase().startsWith("zh");
-  const T = zh ? { wait: "正在启动服务…", done: "启动完成", fail: "启动出错：{m}" }
-               : { wait: "Starting server…", done: "Ready", fail: "Startup failed: {m}" };
+  const T = zh ? { wait: "正在启动服务…", done: "启动完成", fail: "启动出错，{m}" }
+               : { wait: "Starting server…", done: "Ready", fail: "Startup failed, {m}" };
   const EN = {
     "入口与依赖模块导入": "Entry & dependency imports",
     "核心配置加载": "Core config load",
@@ -459,7 +459,7 @@ def main(port: int | None = None) -> None:
                 "MOSLab — 端口被占用",
                 html=f"<body style='background:#141414;color:#ddd;font-family:sans-serif;"
                      f"padding:40px'><h2>端口 {port} 已被其他程序占用</h2>"
-                     f"<p>请在「设置」页更换端口，或排查占用该端口的进程。</p></body>",
+                     f"<p>请在设置页更换端口，或排查占用该端口的进程。</p></body>",
                 width=520, height=280,
             )
             webview.start(gui="edgechromium", icon=icon)

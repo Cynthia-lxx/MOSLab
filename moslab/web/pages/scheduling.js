@@ -68,7 +68,7 @@ export async function mount(el) {
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="sched-scan" id="sched-scan">
-          <div class="sync-placeholder">${translate("点击「采样」查看窗口内的调度实况")}</div>
+          <div class="sync-placeholder">${translate("点击采样按钮查看窗口内的调度实况")}</div>
         </div>
       </div></div>
     </section>`;

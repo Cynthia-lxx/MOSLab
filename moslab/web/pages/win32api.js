@@ -385,7 +385,7 @@ function programToAsm(prog, specOf) {
     emit(translate("; [块] if {cond}", { cond: node.cond ?? "" }));
     const parsed = asmParseCond(node.cond, refLabel);
     if (!parsed) {
-      emit(translate("; [!] 条件无法表达，按恒假处理（原条件：{cond}）", { cond: String(node.cond ?? "") }));
+      emit(translate("; [!] 条件无法表达，按恒假处理（原条件 {cond}）", { cond: String(node.cond ?? "") }));
       emit("xor rax, rax");
       emit("test rax, rax");
       emit(`je ${elseEmpty ? `.L${k}_end` : `.L${k}_else`}`);
@@ -436,7 +436,7 @@ function programToAsm(prog, specOf) {
     translate("; MOSLab 编排 ⇄ 汇编（同一程序的两种形态，自动同步）"),
     translate("; 积木侧任何改动会自动重写本文本；编辑本文本会自动尝试还原为积木，"),
     translate("; 超出规范子集则暂时脱钩（改回可解析状态即自动复联）。"),
-    translate("; Windows x64 调用约定：rcx/rdx/r8/r9 + 栈；$N → slot_N；字符串 → str_K（UTF-16LE）。"),
+    translate("; Windows x64 调用约定 rcx/rdx/r8/r9 + 栈；$N → slot_N；字符串 → str_K（UTF-16LE）。"),
     "BITS 64",
     "default rel",
     "",
@@ -526,9 +526,9 @@ function asmToProgram(text, specOf) {
   function interp(t, st) {
     let m = t.match(/^mov\s+([a-z][a-z0-9]*),\s*(.+)$/);
     if (m && !/^qword/.test(m[2])) {
-      if (!ASM_REG_OK.has(m[1])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[1] });
+      if (!ASM_REG_OK.has(m[1])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[1] });
       const v = operandSym(m[2].trim(), st);
-      if (!v) return translate("无法识别的操作数：{op}", { op: m[2] });
+      if (!v) return translate("操作数 {op} 无法识别", { op: m[2] });
       st[m[1]] = v;
       return null;
     }
@@ -536,38 +536,38 @@ function asmToProgram(text, specOf) {
     if (t === "pop rax") { st.rax = st.stack.pop() ?? ASM_ZERO; return null; }
     m = t.match(/^xor\s+([a-z][a-z0-9]*),\s*\1$/);
     if (m) {
-      if (!ASM_REG_OK.has(m[1])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[1] });
+      if (!ASM_REG_OK.has(m[1])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[1] });
       st[m[1]] = ASM_ZERO;
       return null;
     }
     m = t.match(/^lea\s+([a-z][a-z0-9]*),\s*\[(.+)\]$/);
     if (m) {
-      if (!ASM_REG_OK.has(m[1])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[1] });
+      if (!ASM_REG_OK.has(m[1])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[1] });
       const v = labelSym(m[2].trim());
-      if (!v) return translate("无法识别的标签：{label}", { label: m[2] });
+      if (!v) return translate("标签 {label} 无法识别", { label: m[2] });
       st[m[1]] = v;
       return null;
     }
     m = t.match(/^imul\s+([a-z][a-z0-9]*),\s*([a-z][a-z0-9]*),\s*(.+)$/);
     if (m) {
-      if (!ASM_REG_OK.has(m[1])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[1] });
+      if (!ASM_REG_OK.has(m[1])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[1] });
       const b = operandSym(m[3].trim(), st);
-      if (!b) return translate("无法识别的操作数：{op}", { op: m[3] });
+      if (!b) return translate("操作数 {op} 无法识别", { op: m[3] });
       st[m[1]] = { t: "bin", op: "*", l: st[m[2]] ?? ASM_ZERO, r: b };
       return null;
     }
     m = t.match(/^(add|sub|imul)\s+(?!rsp\b)([a-z][a-z0-9]*),\s*(.+)$/);
     if (m) {
-      if (!ASM_REG_OK.has(m[2])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[2] });
+      if (!ASM_REG_OK.has(m[2])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[2] });
       const b = operandSym(m[3].trim(), st);
-      if (!b) return translate("无法识别的操作数：{op}", { op: m[3] });
+      if (!b) return translate("操作数 {op} 无法识别", { op: m[3] });
       const op = m[1] === "imul" ? "*" : (m[1] === "add" ? "+" : "-");
       st[m[2]] = { t: "bin", op, l: st[m[2]] ?? ASM_ZERO, r: b };
       return null;
     }
     m = t.match(/^neg\s+([a-z][a-z0-9]*)$/);
     if (m) {
-      if (!ASM_REG_OK.has(m[1])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[1] });
+      if (!ASM_REG_OK.has(m[1])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[1] });
       st[m[1]] = { t: "neg", e: st[m[1]] ?? ASM_ZERO };
       return null;
     }
@@ -575,7 +575,7 @@ function asmToProgram(text, specOf) {
     m = t.match(/^idiv\s+(.+)$/);
     if (m) {
       const b = operandSym(m[1].trim(), st);
-      if (!b) return translate("无法识别的操作数：{op}", { op: m[1] });
+      if (!b) return translate("操作数 {op} 无法识别", { op: m[1] });
       const a = st.rax ?? ASM_ZERO;
       st.rax = { t: "bin", op: "/", l: a, r: b };
       st.rdx = { t: "bin", op: "%", l: a, r: b };
@@ -583,12 +583,12 @@ function asmToProgram(text, specOf) {
     }
     m = t.match(/^mov\s+qword\s*\[rsp\+(0x[0-9a-f]+|\d+)\],\s*([a-z][a-z0-9]*)$/);
     if (m) {
-      if (!ASM_REG_OK.has(m[2])) return translate("无法识别的寄存器：{reg}（超出规范子集）", { reg: m[2] });
+      if (!ASM_REG_OK.has(m[2])) return translate("寄存器 {reg} 无法识别（超出规范子集）", { reg: m[2] });
       st.stk.set(parseInt(m[1], 0), st[m[2]] ?? ASM_ZERO);
       return null;
     }
     if (/^(sub|add)\s+rsp,\s*(0x[0-9a-f]+|\d+)$/.test(t)) return null;
-    return translate("无法识别的指令：{line}", { line: t });
+    return translate("指令 {line} 无法识别", { line: t });
   }
 
   const newSymState = () => ({ stack: [], stk: new Map() });
@@ -806,7 +806,7 @@ function asmToProgram(text, specOf) {
     for (const want of expect) {
       while (idx < lines.length && !lines[idx].t) idx++;
       if (!lines[idx] || lines[idx].t !== want) {
-        return err(lines[idx]?.ln ?? idx, lines[idx]?.t ?? "", translate("循环尾结构破损：应为 {want}", { want }));
+        return err(lines[idx]?.ln ?? idx, lines[idx]?.t ?? "", translate("循环尾结构破损，应为 {want}", { want }));
       }
       idx++;
     }
@@ -863,7 +863,7 @@ function asmToProgram(text, specOf) {
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
-      <h1><span data-i18n-key="WinAPI 试验台">WinAPI 试验台</span><span class="page-hint" data-i18n-title="白名单内的 API 在本服务器进程中执行；编排区支持循环/条件/跳出块；参数可写 $N / $N.ret / $N.out.字段 引用第 N 个调用块；「编排」与「汇编」是同一程序的两种形态，自动双向同步（汇编超出规范子集时暂时脱钩）">?</span></h1>
+      <h1><span data-i18n-key="WinAPI 试验台">WinAPI 试验台</span><span class="page-hint" data-i18n-title="内置 API 在本服务器进程中执行；编排区支持循环/条件/跳出块；参数可写 $N / $N.ret / $N.out.字段 引用第 N 个调用块；编排与汇编是同一程序的两种形态，自动双向同步（汇编超出规范子集时暂时脱钩）">?</span></h1>
       <p data-i18n-key="白名单调用 · 积木编排（循环 / 条件 / 跳出） · NTSTATUS / GetLastError 渲染 · 编排 ⇄ 汇编 实时同步">白名单调用 · 积木编排（循环 / 条件 / 跳出） · NTSTATUS / GetLastError 渲染 · 编排 ⇄ 汇编 实时同步</p>
     </div>
     <div class="playground">
@@ -995,14 +995,14 @@ export async function mount(el) {
     if (chip) {
       chip.textContent = asmDirty ? translate("已脱钩") : translate("已同步");
       chip.className = "pg-sync-chip" + (asmDirty ? " off" : "");
-      chip.title = asmDirty && asmErr ? translate("第 {ln} 行：{msg}", { ln: asmErr.ln, msg: asmErr.msg }) : translate("汇编与编排自动同步");
+      chip.title = asmDirty && asmErr ? translate("第 {ln} 行 {msg}", { ln: asmErr.ln, msg: asmErr.msg }) : translate("汇编与编排自动同步");
     }
     const banner = document.getElementById("pg-asm-banner");
     if (banner) {
       if (asmDirty && asmErr) {
         banner.style.display = "";
-        banner.innerHTML = translate("汇编第 {ln} 行无法还原为积木：{line}", { ln: asmErr.ln, line: esc(asmErr.line) })
-          + ` <span class="pg-dim">${translate("原因：{msg}", { msg: esc(asmErr.msg) })}</span>`;
+        banner.innerHTML = translate("汇编第 {ln} 行无法还原为积木，{line}", { ln: asmErr.ln, line: esc(asmErr.line) })
+          + ` <span class="pg-dim">${translate("原因 {msg}", { msg: esc(asmErr.msg) })}</span>`;
         banner.title = translate("改回可解析格式后自动重新同步；编排页的修改会以积木为准重新生成汇编");
       } else banner.style.display = "none";
     }
@@ -1197,8 +1197,8 @@ export async function mount(el) {
       + (ex.trust === "blocked" ? translate("拦截") : ex.trust === "restricted" ? translate("谨慎") : translate("通用"))
       + "</span>";
     d.title = ex.trust === "blocked"
-      ? translate("{module}!{name}：命中高危名称黑名单，后端拒绝执行", { module, name: ex.name })
-      : translate("{module}!{name}：通用指针签名（最多 4 个参数），在独立子进程执行", { module, name: ex.name })
+      ? translate("{module}!{name} 命中高危名称，未开放执行", { module, name: ex.name })
+      : translate("{module}!{name} 通用指针签名（最多 4 个参数），在独立子进程执行", { module, name: ex.name })
         + (ex.trust === "restricted" ? translate("；名称无法确认只读，请谨慎") : "");
     if (ex.trust !== "blocked") {
       d.draggable = true;
@@ -1682,7 +1682,7 @@ export async function mount(el) {
       const inp = document.createElement("input");
       inp.className = "pg-cond";
       inp.value = String(node.times ?? 3);
-      inp.title = translate("循环次数：整数或表达式，可用 $N 引用（如 $2.ret.value）");
+      inp.title = translate("整数或表达式，可用 $N 引用（如 $2.ret.value）");
       inp.addEventListener("input", () => { node.times = inp.value.trim(); programChanged(); });
       hd.append(inp, mkText("次"));
       blk.appendChild(mkContainer(node, path, "body"));
@@ -1694,7 +1694,7 @@ export async function mount(el) {
       const inp = document.createElement("input");
       inp.className = "pg-cond";
       inp.value = String(node.cond ?? "");
-      inp.title = translate("条件表达式：比较/逻辑运算（支持 && ||），$N.path 引用，如 $1.ret.value == 1");
+      inp.title = translate("比较/逻辑运算（支持 && ||），$N.path 引用，如 $1.ret.value == 1");
       inp.addEventListener("input", () => { node.cond = inp.value; programChanged(); });
       hd.appendChild(inp);
       const thenWrap = document.createElement("div");
@@ -1785,7 +1785,7 @@ export async function mount(el) {
       const bn = document.createElement("div");
       bn.className = "pg-desync-banner";
       bn.innerHTML = translate("汇编与编排已脱钩{detail}", {
-        detail: asmErr ? translate("（第 {ln} 行：{msg}）", { ln: asmErr.ln, msg: esc(asmErr.msg) }) : "",
+        detail: asmErr ? translate("（第 {ln} 行 {msg}）", { ln: asmErr.ln, msg: esc(asmErr.msg) }) : "",
       });
       bn.title = translate("以积木为准重新生成汇编；汇编改回可解析格式后自动重新同步");
       wrap.appendChild(bn);
@@ -1825,7 +1825,7 @@ export async function mount(el) {
     const hint = document.createElement("p");
     hint.className = "table-meta";
     hint.textContent = translate("x86-64 · Intel 语法 · 与编排自动同步");
-    hint.title = translate("x64 调用约定：rcx/rdx/r8/r9 + 栈；字符串 str_K 为 UTF-16LE；超出可还原格式时暂时脱钩，恢复后自动重新同步；仅展示与组装校验");
+    hint.title = translate("x64 调用约定 rcx/rdx/r8/r9 + 栈；字符串 str_K 为 UTF-16LE；超出可还原格式时暂时脱钩，恢复后自动重新同步；仅展示与组装校验");
     panel.appendChild(hint);
     const ta = document.createElement("textarea");
     ta.id = "pg-asm-ta";
@@ -2021,7 +2021,7 @@ export async function mount(el) {
     }
     try {
       const r = await apiPost("/api/winapi/asm", { text: body.join("\n") });
-      asmOut.innerHTML = `<p class="table-meta">${translate("组装校验通过：{n} 条指令 / {size} 字节（占位地址组装，仅验证每条都是合法 x86-64）", { n: r.roundtrip.length, size: r.size })}</p>`;
+      asmOut.innerHTML = `<p class="table-meta" title="${esc(translate("占位地址组装，仅验证每条都是合法 x86-64"))}">${translate("组装校验通过，{n} 条指令 / {size} 字节", { n: r.roundtrip.length, size: r.size })}</p>`;
     } catch (err) {
       asmOut.innerHTML = `<div class="error-box"><span class="code">${esc(err.code)}</span> — ${esc(err.message)}</div>`;
     }
@@ -2117,7 +2117,7 @@ export async function mount(el) {
     } else if (mod) {
       selected = dynSpec(pre, mod);
       selected.desc = pth
-        ? translate("来自 PE 分析器的动态导出（按路径加载：{info}）", { info: pth })
+        ? translate("来自 PE 分析器的动态导出（按路径加载 {info}）", { info: pth })
         : translate("来自 PE 分析器的动态导出（{info}，需在导出库中）", { info: `${mod}!${pre}` });
       if (pth) selected._path = pth;
     }
