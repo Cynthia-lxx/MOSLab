@@ -2303,6 +2303,14 @@ html, body {
   background: var(--ui-border, #222);
 }
 #nav .nav-item.open > .nav-sub a::after { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
+/* sidebar marker for pure-simulation entries (same amber family as the in-page sim badge) */
+#nav .nav-sub .sim-dot {
+  display: inline-block; width: 6px; height: 6px; margin-left: 6px;
+  border-radius: 2px; vertical-align: 2px;
+  background: #d29922;
+  box-shadow: 0 0 6px color-mix(in srgb, #d29922 45%, transparent);
+  cursor: help;
+}
 
 /* ==== Placeholder page + Appearance page ==== */
 .placeholder-panel {

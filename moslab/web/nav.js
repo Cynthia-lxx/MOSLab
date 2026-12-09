@@ -48,7 +48,7 @@ export const NAV_TREE = [
       { route: "processes", ico: "▣", labelKey: "nav.pt.processes" },
       { route: "syncobjects", ico: "⇄", labelKey: "nav.pt.sync" },
       { route: "scheduling", ico: "◷", labelKey: "nav.pt.sched" },
-      { route: "classicipc", ico: "⊚", labelKey: "nav.pt.classic" },
+      { route: "classicipc", ico: "⊚", labelKey: "nav.pt.classic", sim: true },
     ],
   },
   {
@@ -56,7 +56,7 @@ export const NAV_TREE = [
     ico: "▤",
     labelKey: "nav.mm",
     children: [
-      { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace" },
+      { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace", sim: true },
     ],
   },
   {
@@ -158,7 +158,8 @@ export function buildNav(navEl) {
         const a = document.createElement("a");
         a.href = `#/${child.route}`;
         a.dataset.route = child.route;
-        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
+        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`
+          + (child.sim ? `<span class="sim-dot" title="${translate("纯模拟功能，不访问操作系统")}"></span>` : "");
         inner.appendChild(a);
       }
       sub.appendChild(inner);

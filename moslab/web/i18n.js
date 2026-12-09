@@ -723,6 +723,7 @@ const DICTS = {
     "OPT": "OPT",
     "一个模拟多种页面置换算法的界面。": "A simulated view of several page replacement algorithms.",
     "多种算法并行处理同一引用串，逐步对比缺页与命中": "Algorithms process the same reference string in parallel, comparing faults and hits step by step",
+    "纯模拟功能，不访问操作系统": "Pure simulation, no OS access",
     "经典引用串上，FIFO 的缺页数随页框增加反而上升": "On a classic reference string, FIFO faults rise as the frame count grows",
     "算法": "Algorithms",
     "换出最早装入的页": "Evicts the page loaded earliest",
