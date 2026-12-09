@@ -388,7 +388,7 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
 <body>
   <div class="brand"><span class="mark">MO</span><span class="name">MOSLab</span></div>
   <div class="bar"><div class="fill" id="fill"></div></div>
-  <div class="meta"><span id="st">…</span><span id="tm">0.0s</span></div>
+  <div class="meta"><span id="st">…</span><span id="tm">0.000s</span></div>
   <div class="items" id="items"></div>
 <script>
   const zh = (navigator.language || "").toLowerCase().startsWith("zh");
@@ -400,7 +400,7 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   const tm = document.getElementById("tm");
   const items = document.getElementById("items");
   st.textContent = T.wait;
-  setInterval(() => { tm.textContent = ((performance.now() - t0) / 1000).toFixed(1) + "s"; }, 100);
+  setInterval(() => { tm.textContent = ((performance.now() - t0) / 1000).toFixed(3) + "s"; }, 50);
   window.__bootUpdate = (snap) => {
     const phases = snap.phases || [];
     items.replaceChildren(...phases.slice(-7).map((p) => {
@@ -482,11 +482,23 @@ def main(port: int | None = None) -> None:
         # thread (heavy dependencies moved there too); bootlog snapshots are pushed to
         # the splash via evaluate_js by _boot_drive_splash, which switches to the main
         # window when done.
+        # Center the splash on the primary screen (GetSystemMetrics returns the
+        # same pixel space the WinForms-backed window is positioned in)
+        try:
+            import ctypes
+            _sw = ctypes.windll.user32.GetSystemMetrics(0)
+            _sh = ctypes.windll.user32.GetSystemMetrics(1)
+            _x = max(0, (_sw - 430) // 2)
+            _y = max(0, (_sh - 320) // 2)
+        except Exception:
+            _x = _y = None
+        _pos = {"x": _x, "y": _y} if _x is not None else {}
         api._splash = webview.create_window(
             "MOSLab", html=_SPLASH_HTML,
             js_api=api,
             width=430, height=320, resizable=False, frameless=True, on_top=True,
             background_color="#141414",
+            **_pos,
         )
         # main window pre-created hidden with a dark blank page; the driver thread
         # navigates to the real URL once the server is ready
