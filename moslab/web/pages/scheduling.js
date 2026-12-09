@@ -98,16 +98,61 @@ export async function mount(el) {
   });
 
   /* ---- 每核占用（快层；2s 自动差分，元素摘除即停） ---- */
-  function renderTopo(t) {
-    topoMeta.textContent = `${t.nproc} LP`;
-    coresEl.innerHTML = t.cores.map((c) => `
+  let coreRows = null;
+  function buildCores(cores) {
+    coresEl.innerHTML = cores.map((c) => `
       <div class="sched-core" title="CPU ${c.i}">
-        <div class="sched-core-bar${c.busy === null ? " na" : ""}">
-          <div class="sched-core-fill" style="height:${c.busy === null ? 0 : Math.min(100, c.busy)}%"></div>
+        <div class="sched-core-bar">
+          <div class="sched-core-fill" style="height:0%"></div>
         </div>
-        <div class="sched-core-label mono">${c.busy === null ? "—" : Math.round(c.busy)}</div>
+        <div class="sched-core-label mono">—</div>
         <div class="sched-core-i mono">${c.i}</div>
       </div>`).join("");
+    coreRows = [...coresEl.querySelectorAll(".sched-core")].map((row) => ({
+      bar: row.querySelector(".sched-core-bar"),
+      fill: row.querySelector(".sched-core-fill"),
+      label: row.querySelector(".sched-core-label"),
+      disp: null,
+      raf: 0,
+    }));
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  }
+  function tweenCore(row, target) {
+    cancelAnimationFrame(row.raf);
+    if (target === null) {
+      row.disp = null;
+      row.fill.style.height = "0%";
+      row.label.textContent = "—";
+      return;
+    }
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale")) || 1;
+    const from = row.disp;
+    if (from === null || from === target || scale === 0) {
+      row.disp = target;
+      row.fill.style.height = target + "%";
+      row.label.textContent = String(target);
+      return;
+    }
+    const dur = 500 * scale;
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      const v = Math.round(from + (target - from) * e);
+      row.disp = v;
+      row.label.textContent = String(v);
+      if (k < 1) row.raf = requestAnimationFrame(step);
+    };
+    row.raf = requestAnimationFrame(step);
+  }
+  function renderTopo(t) {
+    topoMeta.textContent = `${t.nproc} LP`;
+    if (!coreRows || coreRows.length !== t.cores.length) buildCores(t.cores);
+    t.cores.forEach((c, idx) => {
+      const row = coreRows[idx];
+      row.bar.classList.toggle("na", c.busy === null);
+      tweenCore(row, c.busy === null ? null : Math.round(Math.min(100, c.busy)));
+    });
   }
   async function loadTopo() {
     try { renderTopo(await apiGet("/api/sched/topo")); } catch { /* 快层失败静默，下次刷新再试 */ }
