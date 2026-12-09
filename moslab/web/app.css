@@ -3018,3 +3018,101 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .calc-adj-num { width: 90px; }
 .calc-adj-unit { padding: 3px 6px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-family: inherit; font-size: 12px; }
 .calc-adj-res { font-size: 11.5px; color: var(--ui-accent, #7fd0ff); }
+
+/* ---------- 经典 IPC 模拟（classicipc） ---------- */
+.ipc-body { padding: 4px 0 10px; }
+.ipc-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ipc-speed { padding: 4px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-family: inherit; font-size: 12px; }
+.ipc-strat-label { font-size: 12px; color: var(--ui-text-muted, #888); }
+.ipc-strategies { display: flex; gap: 6px; flex-wrap: wrap; }
+.ipc-strat {
+  padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--ui-border, #333); background: var(--ui-surface, #1c1c1c);
+  color: var(--ui-text-muted, #888);
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+}
+.ipc-strat:hover { color: var(--ui-text, #eee); }
+.ipc-strat.on { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); color: var(--ui-text, #eee); border-color: color-mix(in srgb, var(--ui-accent) 45%, transparent); }
+.ipc-stage-wrap { margin-top: 12px; }
+
+/* 哲学家进餐 */
+.ipc-phil-stage { position: relative; width: 300px; height: 244px; margin: 4px auto 0; }
+.ipc-phil-center {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 130px; height: 96px; border-radius: 50%;
+  background: var(--ui-surface-sunken, #101010);
+  border: 1px solid var(--ui-border, #2a2a2a);
+}
+.ipc-phil {
+  position: absolute; width: 68px; height: 68px; border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: var(--ui-surface, #1c1c1c); border: 1.5px solid var(--ui-border, #2a2a2a);
+  color: var(--ui-text-muted, #888);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+}
+.ipc-phil b { font-size: 13px; }
+.ipc-phil-state { font-size: 10px; }
+.ipc-phil.hungry { border-color: #d29922; color: #d29922; }
+.ipc-phil.eat { border-color: #3fb950; background: color-mix(in srgb, #3fb950 12%, var(--ui-surface, #1c1c1c)); color: #3fb950; }
+.ipc-fork {
+  position: absolute; width: 26px; height: 26px; border-radius: 6px;
+  border: 1px dashed var(--ui-border, #2a2a2a); background: transparent;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.ipc-fork.held { border-style: solid; border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 30%, transparent); }
+.ipc-deadlock {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; z-index: 2;
+  color: #ff8899; background: rgba(237, 17, 33, 0.10);
+  border: 1px solid rgba(237, 17, 33, 0.45);
+}
+
+/* 读者-写者 */
+.ipc-rw { display: flex; flex-direction: column; gap: 8px; max-width: 660px; }
+.ipc-rw-res {
+  width: 170px; height: 44px; border-radius: 8px;
+  display: grid; place-items: center;
+  background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a);
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+.ipc-rw-res-state { font-size: 13px; font-weight: 600; color: var(--ui-text-muted, #888); transition: color 150ms ease-out; }
+.ipc-rw-res-state.reading { color: var(--ui-accent); }
+.ipc-rw-res-state.writing { color: #ff8899; }
+.ipc-rw-row { display: flex; align-items: center; gap: 10px; }
+.ipc-rw-k { flex: 0 0 92px; font-size: 12px; color: var(--ui-text-muted, #888); }
+.ipc-rw-list { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; }
+.ipc-chip {
+  padding: 2px 8px; border-radius: 4px; font-size: 11px; font-family: var(--moslab-font-mono, monospace);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 45%, transparent);
+  color: var(--ui-accent);
+  animation: ipc-chip-in calc(140ms * var(--motion-scale, 1)) ease-out;
+  transition: opacity 120ms ease-out, transform 120ms ease-out;
+}
+.ipc-chip.w { border-color: rgba(255, 136, 153, 0.5); color: #ff8899; }
+.ipc-chip.out { opacity: 0; transform: translateY(3px); }
+@keyframes ipc-chip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.ipc-rw-meta { display: flex; gap: 16px; font-size: 12px; color: var(--ui-text-muted, #888); }
+
+/* 睡眠理发师 */
+.ipc-barber { display: flex; flex-direction: column; gap: 12px; }
+.ipc-barber-node {
+  width: 130px; height: 44px; border-radius: 8px;
+  display: grid; place-items: center;
+  background: var(--ui-surface-sunken, #101010); border: 1px solid var(--ui-border, #2a2a2a);
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+.ipc-barber-state { font-size: 13px; font-weight: 600; color: var(--ui-text-muted, #888); transition: color 150ms ease-out; }
+.ipc-barber-node.cut { border-color: color-mix(in srgb, var(--ui-accent) 50%, transparent); background: color-mix(in srgb, var(--ui-accent) 10%, transparent); }
+.ipc-barber-node.cut .ipc-barber-state { color: var(--ui-accent); }
+.ipc-seats { display: flex; gap: 8px; flex-wrap: wrap; }
+.ipc-seat {
+  width: 52px; height: 34px; border-radius: 6px;
+  border: 1px dashed var(--ui-border, #2a2a2a);
+  display: grid; place-items: center;
+  transition: border-color 150ms ease-out;
+}
+.ipc-seat:not(:empty) { border-style: solid; }
+.ipc-barber-meta { display: flex; gap: 18px; font-size: 12px; color: var(--ui-text-muted, #888); }
