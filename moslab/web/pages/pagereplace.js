@@ -402,14 +402,92 @@ export async function mount(el) {
 
     ctl.wrap.innerHTML = `
       <div class="pr-stage">
-        <svg class="pr-curve" viewBox="0 0 600 120" preserveAspectRatio="none">
-          <line x1="0" y1="57.5" x2="600" y2="57.5" class="pr-grid"></line>
-          ${ALGOS.map((a) => `<polyline class="pr-line ${a.cls}" points=""></polyline>`).join("")}
-        </svg>
+        <div class="pr-curve-wrap">
+          <svg class="pr-curve" viewBox="0 0 600 120" preserveAspectRatio="none">
+            <line x1="0" y1="10" x2="600" y2="10" class="pr-grid"></line>
+            <line x1="0" y1="62.5" x2="600" y2="62.5" class="pr-grid"></line>
+            <line x1="0" y1="115" x2="600" y2="115" class="pr-grid"></line>
+            ${ALGOS.map((a) => `
+              <path class="pr-area ${a.cls}" d="" pathLength="1"></path>
+              <path class="pr-line ${a.cls}" d="" pathLength="1"></path>`).join("")}
+          </svg>
+          <div class="pr-cross" hidden></div>
+          ${ALGOS.map((a) => `<div class="pr-dot ${a.cls}" hidden></div>`).join("")}
+          <span class="pr-axis" style="top: 8.3%">100%</span>
+          <span class="pr-axis" style="top: 52.1%">50%</span>
+          <span class="pr-axis" style="top: 95.8%">0%</span>
+          <div class="pr-curve-tip" hidden></div>
+        </div>
         <div class="pr-rows"></div>
       </div>`;
     const rowsEl = ctl.wrap.querySelector(".pr-rows");
-    const lines = [...ctl.wrap.querySelectorAll(".pr-line")];
+    const curveWrap = ctl.wrap.querySelector(".pr-curve-wrap");
+    const linePaths = [...ctl.wrap.querySelectorAll(".pr-line")];
+    const areaPaths = [...ctl.wrap.querySelectorAll(".pr-area")];
+    const dots = [...ctl.wrap.querySelectorAll(".pr-dot")];
+    const crossEl = ctl.wrap.querySelector(".pr-cross");
+    const tipEl = ctl.wrap.querySelector(".pr-curve-tip");
+    const stripEl = stringRow.querySelector(".pr-strip");
+
+    /* ---- Curve: Catmull-Rom smoothing + rAF tween toward the latest rates ---- */
+    let disp = ALGOS.map(() => []);        // displayed [x, y] points per algorithm
+    let lineAnims = ALGOS.map(() => null); // { from: y[], target, t0 } while tweening
+    let rafId = 0;
+
+    function smoothPath(pts, close) {
+      if (!pts.length) return "";
+      if (pts.length === 1) return `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+      let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+        d += `C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(2)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(2)}`
+          + ` ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(2)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(2)}`
+          + ` ${p2[0].toFixed(2)},${p2[1].toFixed(2)}`;
+      }
+      if (close) d += `L${pts[pts.length - 1][0].toFixed(2)},120L${pts[0][0].toFixed(2)},120Z`;
+      return d;
+    }
+
+    function paintLine(li) {
+      const pts = disp[li];
+      linePaths[li].setAttribute("d", smoothPath(pts, false));
+      areaPaths[li].setAttribute("d", smoothPath(pts, true));
+      const dot = dots[li];
+      const last = pts[pts.length - 1];
+      if (last) {
+        dot.hidden = false;
+        dot.style.left = (last[0] / 600) * 100 + "%";
+        dot.style.top = (last[1] / 120) * 100 + "%";
+      } else {
+        dot.hidden = true;
+      }
+    }
+
+    function tickLines() {
+      rafId = 0;
+      const scale = Math.max(Number(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale")) || 1, 0.001);
+      const now = performance.now();
+      let active = false;
+      lineAnims.forEach((a, li) => {
+        if (!a) return;
+        const p = Math.min(1, (now - a.t0) / (280 * scale));
+        const e = 1 - Math.pow(1 - p, 3);
+        disp[li] = a.target.map((pt, i) => [pt[0], a.from[i] + (pt[1] - a.from[i]) * e]);
+        paintLine(li);
+        if (p < 1) active = true;
+        else lineAnims[li] = null;
+      });
+      if (active) rafId = requestAnimationFrame(tickLines);
+    }
+
+    function setLineTarget(li, target) {
+      if (!target.length) { disp[li] = []; lineAnims[li] = null; paintLine(li); return; }
+      if (!disp[li].length) { disp[li] = target; paintLine(li); return; }   // fresh line: CSS draw-in handles the entrance
+      const from = target.map((_, i) =>
+        disp[li][i] ? disp[li][i][1] : disp[li][disp[li].length - 1][1]);
+      lineAnims[li] = { from, target, t0: performance.now() };
+      if (!rafId) rafId = requestAnimationFrame(tickLines);
+    }
 
     function buildRows() {
       rowsEl.innerHTML = runs.map((r) => `
@@ -423,6 +501,8 @@ export async function mount(el) {
         </div>`).join("");
       nodes = runs.map((r) => {
         const row = [...rowsEl.children][runs.indexOf(r)];
+        row.addEventListener("mouseenter", () => hoverLine(r.def.cls));
+        row.addEventListener("mouseleave", () => hoverLine(null));
         return {
           row,
           cells: [...row.querySelectorAll(".pr-cell")],
@@ -431,6 +511,13 @@ export async function mount(el) {
           rateEl: row.querySelectorAll(".pr-stats b")[1],
         };
       });
+    }
+
+    /* Row hover: dim every other algorithm's line/area/dot */
+    function hoverLine(cls) {
+      linePaths.forEach((p) => p.classList.toggle("dim", !!cls && !p.classList.contains(cls)));
+      areaPaths.forEach((p) => p.classList.toggle("dim", !!cls && !p.classList.contains(cls)));
+      dots.forEach((p) => p.classList.toggle("dim", !!cls && !p.classList.contains(cls)));
     }
 
     function buildStrip() {
@@ -449,7 +536,14 @@ export async function mount(el) {
       cursor = 0;
       buildRows();
       buildStrip();
-      lines.forEach((l) => l.setAttribute("points", ""));
+      disp = ALGOS.map(() => []);
+      lineAnims = ALGOS.map(() => null);
+      linePaths.forEach((p) => p.setAttribute("d", ""));
+      areaPaths.forEach((p) => p.setAttribute("d", ""));
+      dots.forEach((d) => { d.hidden = true; });
+      curveWrap.classList.remove("draw");
+      void curveWrap.offsetWidth;
+      curveWrap.classList.add("draw");   // fresh draw-in for every line
       [...stringRow.querySelector(".pr-strip").children].forEach((c) => c.classList.remove("cur"));
       render();
     }
@@ -494,15 +588,47 @@ export async function mount(el) {
         node.badge.textContent = st.badge === "fault" ? translate("缺页") : st.badge === "hit" ? translate("命中") : "";
         node.faultsEl.textContent = String(st.faults);
         node.rateEl.textContent = Math.round((st.faults / Math.max(1, consumed)) * 100) + "%";
-        const line = lines[ALGOS.indexOf(r.def)];
-        line.setAttribute("points", st.hist.map((f, i) => {
-          const x = ((i + 1) / refs.length) * 600;
-          const y = 115 - (f / (i + 1)) * 105;
-          return x.toFixed(1) + "," + y.toFixed(1);
-        }).join(" "));
+        setLineTarget(ALGOS.indexOf(r.def), st.hist.map((f, i) => [
+          ((i + 1) / refs.length) * 600,
+          115 - (f / (i + 1)) * 105,
+        ]));
       });
       ctl.meta(consumed === 0 ? "" : `${consumed} / ${refs.length}`);
     }
+
+    /* ---- Curve hover: crosshair + per-algorithm rate bubble + strip linkage ---- */
+    curveWrap.addEventListener("mousemove", (e) => {
+      const consumed = Math.min(cursor, refs.length);
+      if (!consumed) return;
+      const rect = curveWrap.getBoundingClientRect();
+      const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const idx = Math.max(1, Math.min(consumed, Math.round(frac * consumed)));
+      const xPct = (idx / refs.length) * 100;
+      crossEl.hidden = false;
+      crossEl.style.left = xPct + "%";
+      tipEl.hidden = false;
+      tipEl.innerHTML = `<div class="tt-row tt-cap mono">${idx} / ${refs.length}</div>`
+        + runs.map((r) => {
+          const rate = r.state.hist[idx - 1] / idx;
+          return `<div class="tt-row"><span class="tt-dot ${r.def.cls}"></span>`
+            + `<span class="tt-name">${r.def.label}</span>`
+            + `<span class="tt-val">${Math.round(rate * 100)}%</span></div>`;
+        }).join("");
+      const px = (xPct / 100) * rect.width;
+      if (px > rect.width * 0.62) {
+        tipEl.style.left = "auto";
+        tipEl.style.right = (rect.width - px + 10) + "px";
+      } else {
+        tipEl.style.right = "auto";
+        tipEl.style.left = (px + 10) + "px";
+      }
+      [...stripEl.children].forEach((c, i) => c.classList.toggle("lit", i === idx - 1));
+    });
+    curveWrap.addEventListener("mouseleave", () => {
+      crossEl.hidden = true;
+      tipEl.hidden = true;
+      [...stripEl.children].forEach((c) => c.classList.remove("lit"));
+    });
 
     ctl.setHandlers(tick, reset);
     reset();
