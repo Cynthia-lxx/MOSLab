@@ -1331,6 +1331,27 @@ html, body {
   vertical-align: 3px;
 }
 
+/* 自绘 tooltip（data-tip 驱动，body 直挂 fixed，不受 overflow 裁剪） */
+.app-tip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text, #ddd);
+  background: var(--ui-surface, #1c1c1c);
+  border: 1px solid var(--ui-border, #3a3a3a);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity calc(120ms * var(--motion-scale, 1)) ease-out,
+              transform calc(120ms * var(--motion-scale, 1)) ease-out;
+}
+.app-tip.on { opacity: 1; transform: translateY(0); }
+
 /* PE 分析器：顶部文件选择区可折叠（解析成功后自动收起，为结果区让出垂直空间） */
 #pe-top.collapsed .page-head,
 #pe-top.collapsed .pe-top-extra { display: none; }

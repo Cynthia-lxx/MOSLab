@@ -5,14 +5,15 @@
 - 本机调度底座（快层，自动加载）：核拓扑 + NtQuerySystemInformation(
   SystemProcessorPerformanceInformation=8) 每核时间差分得占用率（毫秒级，
   本机 Win11 24H2 对该类要求精确长度：每核 48 字节，总长 = 核数×48）。
-- 优先级实验台（读写，仅限本服务进程）：PriorityClass 六档、动态提升开关、
-  AffinityMask 每核勾选、单线程相对优先级 —— 全部真调内核并读回。
+- 优先级实验台（读写，默认本服务进程，可经选择器指定任意目标进程）：
+  PriorityClass 六档、动态提升开关、AffinityMask 每核勾选、单线程相对优先级
+  —— 全部真调内核并读回。
 - 全系统调度差分（深扫，手动触发 + 缓存）：两次进程快照差分各线程
   Kernel/User 时间，输出窗口内真正被调度运行的线程排行 —— 「谁在竞争 CPU」
   的实况维度，与 processes 版块的静态枚举互补不重复。
 
-安全边界：写操作只作用于本服务进程（GetProcessAffinityMask 的系统掩码
-约束亲和性合法值）；远进程数据只读、不含任何跨进程写原语。
+安全边界：写操作作用于显式指定的目标进程（OpenProcess + PROCESS_SET_INFORMATION，
+权限不足即报错不降级）；本服务进程自身保留「至少两个核」的亲和性守卫。
 """
 from __future__ import annotations
 
@@ -44,6 +45,8 @@ _k32.GetThreadPriority.argtypes = (wt.HANDLE,)
 _k32.GetThreadPriority.restype = ctypes.c_long
 _k32.SetThreadPriority.argtypes = (wt.HANDLE, ctypes.c_long)
 _k32.SetThreadPriority.restype = wt.BOOL
+_k32.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
+_k32.OpenProcess.restype = wt.HANDLE
 _k32.GetCurrentProcess.argtypes = ()
 _k32.GetCurrentProcess.restype = wt.HANDLE
 _k32.GetCurrentProcessId.argtypes = ()
@@ -56,6 +59,8 @@ _nt.NtQuerySystemInformation.restype = ctypes.c_long
 
 THREAD_QUERY_INFORMATION = 0x0040
 THREAD_SET_INFORMATION = 0x0020
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_SET_INFORMATION = 0x0200
 
 # PriorityClass：key（前端/接口词） ↔ 原生值
 PRIORITY_CLASSES = {
@@ -139,91 +144,135 @@ def topology() -> dict:
     }
 
 
-# ================= 优先级实验台（仅本进程） =================
+# ================= 优先级实验台（本进程 + 可选目标进程） =================
 
-def self_state() -> dict:
-    """本服务进程调度状态：class / boost / affinity / 各线程相对优先级。"""
-    cur = _k32.GetCurrentProcess()
-    cls = _k32.GetPriorityClass(cur)
-    boost = wt.BOOL()
-    _k32.GetProcessPriorityBoost(cur, ctypes.byref(boost))
-    proc_mask = ctypes.c_size_t()
-    sys_mask = ctypes.c_size_t()
-    _k32.GetProcessAffinityMask(cur, ctypes.byref(proc_mask), ctypes.byref(sys_mask))
-    me = os.getpid()
-    threads = []
-    for t in _own_threads(me):
-        h = _k32.OpenThread(THREAD_QUERY_INFORMATION, False, t["tid"])
-        rel = _k32.GetThreadPriority(h) if h else None
-        if h:
-            _k32.CloseHandle(h)
-        threads.append({**t, "relPriority": rel})
-    return {
-        "pid": me,
-        "priorityClass": _VALUE_CLASS.get(cls, f"0x{cls:X}"),
-        "boostDisabled": bool(boost.value),
-        "affinity": proc_mask.value,
-        "systemMask": sys_mask.value,
-        "threads": threads,
-    }
-
-
-def _own_threads(pid: int) -> list[dict]:
-    """本进程线程（tid/内核 KPRIORITY），复用 procs 快照，不重复实现。"""
+def _proc_info(pid: int) -> tuple[str, list[dict]]:
+    """目标进程的映像名与线程表（tid/内核 KPRIORITY），复用 procs 快照。"""
     from moslab.core import procs as procs_core
     for it in procs_core._snapshot_raw():
         if it["pid"] == pid:
-            return [{"tid": t["tid"], "priority": t["priority"],
-                     "basePriority": t["basePriority"]} for t in it["_threads"]]
-    return []
+            return it["name"], [{"tid": t["tid"], "priority": t["priority"],
+                                 "basePriority": t["basePriority"]} for t in it["_threads"]]
+    return "", []
 
 
-def self_op(target: str, op: str, value, key: int | None = None) -> dict:
-    """实验台操作（写自身）：返回最新 self_state。
+def _open_proc(pid: int, write: bool) -> int:
+    access = PROCESS_QUERY_LIMITED_INFORMATION | (PROCESS_SET_INFORMATION if write else 0)
+    h = _k32.OpenProcess(access, False, pid)
+    if not h:
+        raise NotFoundError(f"无法打开进程 {pid}（已退出或权限不足）")
+    return h
+
+
+def proc_state(pid: int | None = None) -> dict:
+    """进程调度状态：class / boost / affinity / 各线程相对优先级。
+
+    pid 为 None 时作用于本服务进程（伪句柄，不经过 OpenProcess）。
+    """
+    is_self = pid in (None, os.getpid())
+    if is_self:
+        pid = os.getpid()
+        handle = _k32.GetCurrentProcess()
+    else:
+        pid = int(pid)
+        handle = _open_proc(pid, write=False)
+    try:
+        cls = _k32.GetPriorityClass(handle)
+        boost = wt.BOOL()
+        _k32.GetProcessPriorityBoost(handle, ctypes.byref(boost))
+        proc_mask = ctypes.c_size_t()
+        sys_mask = ctypes.c_size_t()
+        _k32.GetProcessAffinityMask(handle, ctypes.byref(proc_mask), ctypes.byref(sys_mask))
+        name, own = _proc_info(pid)
+        threads = []
+        for t in own:
+            h = _k32.OpenThread(THREAD_QUERY_INFORMATION, False, t["tid"])
+            rel = _k32.GetThreadPriority(h) if h else None
+            if h:
+                _k32.CloseHandle(h)
+            threads.append({**t, "relPriority": rel})
+        if not cls:
+            raise NotFoundError(f"无法读取进程 {pid} 的调度状态（权限不足）")
+        return {
+            "pid": pid,
+            "self": is_self,
+            "name": name,
+            "priorityClass": _VALUE_CLASS.get(cls, f"0x{cls:X}"),
+            "boostDisabled": bool(boost.value),
+            "affinity": proc_mask.value,
+            "systemMask": sys_mask.value,
+            "threads": threads,
+        }
+    finally:
+        if not is_self:
+            _k32.CloseHandle(handle)
+
+
+def proc_op(pid: int | None, target: str, op: str, value, key: int | None = None) -> dict:
+    """实验台操作（写目标进程，None=本服务进程），返回最新 proc_state。
 
     target=proc：op ∈ class(key) / boost(bool) / affinity(mask int)
     target=thread：op=priority（value=相对档 -7..7，key=tid）
     """
-    cur = _k32.GetCurrentProcess()
-    if target == "proc":
-        if op == "class":
-            if value not in PRIORITY_CLASSES:
-                raise NotFoundError(f"未知优先级类 {value}")
-            if not _k32.SetPriorityClass(cur, PRIORITY_CLASSES[value]):
-                raise NtStatusError(0, "SetPriorityClass", "优先级类设置失败")
-        elif op == "boost":
-            # value = 期望的 boostDisabled 状态（与 self_state 字段同名，无歧义）
-            if not _k32.SetProcessPriorityBoost(cur, bool(value)):
-                raise NtStatusError(0, "SetProcessPriorityBoost", "动态提升设置失败")
-        elif op == "affinity":
-            mask = int(value)
-            info = _system_info()
-            if mask <= 0 or mask & ~info["mask"]:
-                raise NotFoundError("亲和性掩码超出系统核集")
-            if mask & (mask - 1) == 0:
-                raise NotFoundError("至少保留两个核")
-            if not _k32.SetProcessAffinityMask(cur, mask):
-                raise NtStatusError(0, "SetProcessAffinityMask", "亲和性设置失败")
-        else:
-            raise NotFoundError(f"未知操作 {op}")
-    elif target == "thread":
-        tid = int(key)
-        level = int(value)
-        if not (THREAD_PRIORITY_MIN <= level <= THREAD_PRIORITY_MAX):
-            raise NotFoundError(f"相对优先级 {level} 超出 {-7}~+7")
-        if not any(t["tid"] == tid for t in _own_threads(os.getpid())):
-            raise NotFoundError(f"线程 {tid} 不属于本进程")
-        h = _k32.OpenThread(THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION, False, tid)
-        if not h:
-            raise NotFoundError(f"线程 {tid} 无法打开")
-        try:
-            if not _k32.SetThreadPriority(h, level):
-                raise NtStatusError(0, "SetThreadPriority", "线程优先级设置失败")
-        finally:
-            _k32.CloseHandle(h)
+    is_self = pid in (None, os.getpid())
+    if is_self:
+        handle = _k32.GetCurrentProcess()
     else:
-        raise NotFoundError(f"未知目标 {target}")
-    return self_state()
+        handle = _open_proc(int(pid), write=True)
+    try:
+        if target == "proc":
+            if op == "class":
+                if value not in PRIORITY_CLASSES:
+                    raise NotFoundError(f"未知优先级类 {value}")
+                if not _k32.SetPriorityClass(handle, PRIORITY_CLASSES[value]):
+                    raise NtStatusError(0, "SetPriorityClass", "优先级类设置失败")
+            elif op == "boost":
+                # value = 期望的 boostDisabled 状态（与 proc_state 字段同名，无歧义）
+                if not _k32.SetProcessPriorityBoost(handle, bool(value)):
+                    raise NtStatusError(0, "SetProcessPriorityBoost", "动态提升设置失败")
+            elif op == "affinity":
+                mask = int(value)
+                info = _system_info()
+                if mask <= 0 or mask & ~info["mask"]:
+                    raise NotFoundError("亲和性掩码超出系统核集")
+                if is_self and mask & (mask - 1) == 0:
+                    raise NotFoundError("至少保留两个核")
+                if not _k32.SetProcessAffinityMask(handle, mask):
+                    raise NtStatusError(0, "SetProcessAffinityMask", "亲和性设置失败")
+            else:
+                raise NotFoundError(f"未知操作 {op}")
+        elif target == "thread":
+            tid = int(key)
+            level = int(value)
+            if not (THREAD_PRIORITY_MIN <= level <= THREAD_PRIORITY_MAX):
+                raise NotFoundError(f"相对优先级 {level} 超出 {-7}~+7")
+            tgt = pid if pid is not None else os.getpid()
+            if not any(t["tid"] == tid for t in _proc_info(int(tgt))[1]):
+                raise NotFoundError(f"线程 {tid} 不属于目标进程")
+            h = _k32.OpenThread(THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION, False, tid)
+            if not h:
+                raise NotFoundError(f"线程 {tid} 无法打开")
+            try:
+                if not _k32.SetThreadPriority(h, level):
+                    raise NtStatusError(0, "SetThreadPriority", "线程优先级设置失败")
+            finally:
+                _k32.CloseHandle(h)
+        else:
+            raise NotFoundError(f"未知目标 {target}")
+    finally:
+        if not is_self:
+            _k32.CloseHandle(handle)
+    return proc_state(pid)
+
+
+def self_state() -> dict:
+    """本服务进程调度状态（proc_state 的兼容别名）。"""
+    return proc_state(None)
+
+
+def self_op(target: str, op: str, value, key: int | None = None) -> dict:
+    """实验台操作（写自身进程；proc_op 的兼容别名）。"""
+    return proc_op(None, target, op, value, key)
 
 
 # ================= 全系统调度差分（深扫） =================

@@ -14,9 +14,12 @@ import { register, render, start } from "./router.js";
 import { applyDom, getLang, setLang } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
 import { installInspector } from "./inspector.js";
+import { installTooltip } from "./tooltip.js";
 
 /* 检视卡片：全局安装一次（document 级委托，任何页面的 [data-inspect] 元素均可轻触弹出） */
 installInspector();
+/* 自绘 tooltip：全局安装一次（document 级委托，任何页面的 [data-tip] 元素均可悬停显示） */
+installTooltip();
 
 register("settings", () => import("./pages/settings.js"));
 register("appearance", () => import("./pages/appearance.js"));

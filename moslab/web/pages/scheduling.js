@@ -2,8 +2,9 @@
  *
  * 每核占用（快层）：SystemProcessorPerformanceInformation 差分，毫秒级，
  *   挂载即加载并每 2 秒自动差分（低频低耗，符合算力调度纪律）。
- * 优先级实验台（读写，仅限本服务进程）：PriorityClass / 动态提升 /
- *   处理器亲和性 / 单线程相对优先级，真调内核并读回。
+ * 优先级实验台（读写，默认本服务进程，可经进程选择器切换目标）：
+ *   PriorityClass / 动态提升 / 处理器亲和性 / 单线程相对优先级，
+ *   真调内核并读回。
  * 调度差分（深扫，手动触发 + 后端缓存）：两次全系统线程快照的 CPU 时间
  *   差分排行 —— 「谁在竞争 CPU」的实况维度。
  * 与 processes 版块划界：静态优先级枚举在那里；这里做动态行为与实操。
@@ -11,6 +12,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
+import { createProcPicker } from "../procPicker.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g,
@@ -45,7 +47,8 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="lab">
         <span class="sync-chevron"></span>
         <h2>${translate("优先级实验台")}</h2>
-        <span class="sync-sec-hint">${translate("作用于本服务进程")}</span>
+        <span class="sync-sec-hint" id="sched-lab-hint">${translate("作用于本服务进程")}</span>
+        <span id="sched-pick-host"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="sched-lab" id="sched-lab">
@@ -164,8 +167,19 @@ export async function mount(el) {
   el.querySelector("#sched-topo-refresh").addEventListener("click", loadTopo);
   await loadTopo();
 
-  /* ---- 优先级实验台 ---- */
+  /* ---- 优先级实验台（目标进程：默认本服务进程，可经选择器切换） ---- */
+  let labPid = null;   // null = 本服务进程
+  const labHint = el.querySelector("#sched-lab-hint");
+  const picker = createProcPicker({
+    host: el.querySelector("#sched-pick-host"),
+    lazy: true,   // 挂载不枚举全系统进程，首次展开弹层才拉列表
+    onPick: (pid) => {
+      labPid = pid;
+      loadLab();
+    },
+  });
   function renderLab(s) {
+    labHint.textContent = s.self ? translate("作用于本服务进程") : `PID ${s.pid} · ${s.name}`;
     const classChips = Object.keys(CLASS_LABEL).map((k) => `
       <button type="button" class="sched-class${s.priorityClass === k ? " on" : ""}${k === "realtime" ? " rt" : ""}"
               data-class="${k}" title="${CLASS_LABEL[k]}">${CLASS_LABEL[k]}</button>`).join("");
@@ -195,7 +209,7 @@ export async function mount(el) {
       </div>
       <div class="sched-lab-row">
         <span class="sched-lab-label">${translate("动态提升")}
-          <span class="sched-q" title="${translate("系统按需临时抬升线程优先级的行为")}">?</span></span>
+          <span class="sched-q" data-tip="${esc(translate("系统按需临时抬升线程优先级的行为"))}">?</span></span>
         <button type="button" class="as-btn sched-boost${s.boostDisabled ? "" : " on"}">
           ${s.boostDisabled ? translate("关") : translate("开")}</button>
       </div>
@@ -238,13 +252,17 @@ export async function mount(el) {
 
   async function applyOp(body) {
     try {
-      renderLab(await apiPost("/api/sched/self/op", body));
+      renderLab(await apiPost("/api/sched/proc/op", { pid: labPid, ...body }));
     } catch (err) {
       labEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     }
   }
   async function loadLab() {
-    try { renderLab(await apiGet("/api/sched/self")); } catch (err) {
+    try {
+      const s = await apiGet(`/api/sched/proc${labPid === null ? "" : `?pid=${labPid}`}`);
+      renderLab(s);
+      picker.setTarget(s.pid, s.name);
+    } catch (err) {
       labEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     }
   }

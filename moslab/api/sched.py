@@ -15,22 +15,38 @@ class SelfOpBody(BaseModel):
     key: int | None = None   # target=thread 时的 tid
 
 
+class ProcOpBody(SelfOpBody):
+    pid: int | None = None   # None = 本服务进程
+
+
 @router.get("/topo")
 def get_topo():
     """快层：核拓扑 + 每核占用率（毫秒级，可自动调用）。"""
     return sched_core.topology()
 
 
+@router.get("/proc")
+def get_proc(pid: int | None = Query(None, description="目标进程 PID，缺省为本服务进程")):
+    """快层：进程调度状态（class/boost/affinity/线程相对优先级）。"""
+    return sched_core.proc_state(pid)
+
+
+@router.post("/proc/op")
+def post_proc_op(body: ProcOpBody):
+    """实验台操作（写目标进程，缺省本服务进程），返回最新状态。"""
+    return sched_core.proc_op(body.pid, body.target, body.op, body.value, body.key)
+
+
 @router.get("/self")
 def get_self():
-    """快层：本服务进程调度状态（class/boost/affinity/线程相对优先级）。"""
-    return sched_core.self_state()
+    """兼容别名：本服务进程调度状态。"""
+    return sched_core.proc_state(None)
 
 
 @router.post("/self/op")
 def post_self_op(body: SelfOpBody):
-    """实验台操作（写自身进程），返回最新状态。"""
-    return sched_core.self_op(body.target, body.op, body.value, body.key)
+    """兼容别名：实验台操作（写自身进程）。"""
+    return sched_core.proc_op(None, body.target, body.op, body.value, body.key)
 
 
 @router.get("/snapshot")

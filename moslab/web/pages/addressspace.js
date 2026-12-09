@@ -14,6 +14,7 @@ import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
 import { installInspector, registerAddressLocator } from "../inspector.js";
+import { createProcPicker } from "../procPicker.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
@@ -48,24 +49,7 @@ export async function mount(el) {
     <div class="page-head">
       <h1>${translate("地址空间")}<span class="page-hint" title="${esc(translate("只读检查器：遍历目标进程的虚拟内存区域与模块映射，支持有界内容预览；不包含任何写入能力。点击可读区域行查看内容预览。"))}">?</span></h1>
       <div class="page-head-actions">
-        <div class="as-picker" id="as-picker">
-          <button type="button" class="as-btn" id="as-pick-btn" title="${translate("目标进程")}">…</button>
-          <div class="as-pop" id="as-pop" style="display:none">
-            <input type="text" class="filter-input" id="as-search"
-                   placeholder="${translate("搜索进程名或 PID")}">
-            <div class="as-pop-tools">
-              <button type="button" class="as-btn as-sort" data-sort="pid">${translate("按 PID")}</button>
-              <button type="button" class="as-btn as-sort" data-sort="name">${translate("按映像名")}</button>
-              <button type="button" class="as-btn as-sort" data-sort="desc">${translate("按进程名")}</button>
-            </div>
-            <div class="as-pop-head">
-              <span class="pid">PID</span>
-              <span>${translate("进程名")}</span>
-              <span>${translate("映像名")}</span>
-            </div>
-            <div class="as-pop-list" id="as-pop-list"></div>
-          </div>
-        </div>
+        <div id="as-picker"></div>
         <button id="as-refresh" type="button" class="as-btn" title="${translate("重新加载当前进程的区域数据")}">${translate("刷新")}</button>
         <button id="as-auto" type="button" class="as-btn" title="${translate("每 3 秒自动刷新汇总与区域表")}">${translate("自动刷新")}</button>
       </div>
@@ -84,152 +68,27 @@ export async function mount(el) {
   `;
 
   const wrapEl = el.querySelector(".as-wrap");
-  const pickBtn = el.querySelector("#as-pick-btn");
-  const pop = el.querySelector("#as-pop");
-  const search = el.querySelector("#as-search");
-  const popList = el.querySelector("#as-pop-list");
   const refreshBtn = el.querySelector("#as-refresh");
   const autoBtn = el.querySelector("#as-auto");
   const summaryEl = el.querySelector("#as-summary");
   const regionsEl = el.querySelector("#as-regions");
   const hexEl = el.querySelector("#as-hex");
 
-  /* ---- taskmgr 式进程选择器（可搜索、三键排序、友好名渐进加载） ---- */
-  let procs = null;
-  let popOpen = false;
-  let sortKey = "name";   // "pid" | "name"（映像名） | "desc"（进程名/FileDescription）
-
-  function sortProcs(items) {
-    const arr = [...items];
-    // 打不开的进程（access denied / 无名）一律排尾，不占首屏
-    const tailKey = (p) => (p.name === "(access denied)" || !p.name ? 1 : 0);
-    const byName = (a, b, k) =>
-      (a[k] || "").localeCompare(b[k] || "", undefined, { sensitivity: "base" });
-    if (sortKey === "pid") {
-      arr.sort((a, b) => tailKey(a) - tailKey(b) || a.pid - b.pid);
-    } else if (sortKey === "desc") {
-      // 无进程名的排后面，同名再看映像名
-      arr.sort((a, b) => tailKey(a) - tailKey(b) || (!a.desc) - (!b.desc)
-        || byName(a, b, "desc") || byName(a, b, "name") || a.pid - b.pid);
-    } else {
-      arr.sort((a, b) => tailKey(a) - tailKey(b) || byName(a, b, "name") || a.pid - b.pid);
-    }
-    return arr;
-  }
-
-  function pickLabel() {
-    return targetPid === null ? "…" : `${targetPid} · ${targetName || "…"}`;
-  }
-
-  function renderPickerBtn() {
-    pickBtn.textContent = pickLabel();
-  }
-
-  function renderPopList(filter) {
-    if (!procs) return;
-    const q = (filter || "").trim().toLowerCase();
-    let items = sortProcs(procs.items);
-    if (q) {
-      // 匹配 PID / 映像名 / 进程名（友好名）
-      items = items.filter((p) =>
-        String(p.pid).includes(q)
-        || p.name.toLowerCase().includes(q)
-        || (p.desc || "").toLowerCase().includes(q));
-    }
-    const rows = items.slice(0, 300).map((p) => `
-      <div class="as-pop-item${p.pid === targetPid ? " sel" : ""}" data-pid="${p.pid}" data-name="${esc(p.name)}">
-        <span class="pid">${p.pid}</span><span class="nm" title="${esc(p.desc || p.name)}">${esc(p.desc || p.name)}</span><span class="img" title="${esc(p.name)}">${esc(p.name)}</span>
-      </div>`).join("");
-    let tail = "";
-    if (items.length > 300) {
-      tail += `<div class="as-pop-more">${translate("还有 {n} 项，继续输入缩小范围", { n: items.length - 300 })}</div>`;
-    } else if (!items.length) {
-      tail += `<div class="as-pop-more">${translate("无匹配进程")}</div>`;
-    }
-    if (items.length && !procs.descReady) {
-      tail += `<div class="as-pop-more">${translate("进程名后台加载中…")}</div>`;
-    }
-    popList.innerHTML = rows + tail;
-    popList.querySelectorAll(".as-pop-item").forEach((d) => {
-      d.addEventListener("click", () => {
-        selectTarget(Number(d.dataset.pid), d.dataset.name);
-        closePop();
-      });
-    });
-  }
-
-  function renderSortBtns() {
-    pop.querySelectorAll(".as-sort").forEach((b) =>
-      b.classList.toggle("on", b.dataset.sort === sortKey));
-  }
-  pop.querySelectorAll(".as-sort").forEach((b) => {
-    b.addEventListener("click", () => {
-      sortKey = b.dataset.sort;
-      renderSortBtns();
-      renderPopList(search.value);
-    });
-  });
-
-  function openPop() {
-    popOpen = true;
-    pop.style.display = "";
-    search.value = "";
-    renderSortBtns();
-    renderPopList("");
-    search.focus();
-  }
-  function closePop() {
-    popOpen = false;
-    pop.style.display = "none";
-  }
-  pickBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    popOpen ? closePop() : openPop();
-  });
-  search.addEventListener("input", () => renderPopList(search.value));
-  search.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closePop();
-  });
-  pop.addEventListener("click", (e) => e.stopPropagation());
-  document.addEventListener("click", () => { if (popOpen) closePop(); });
-
-  function selectTarget(pid, name) {
-    targetPid = pid;
-    targetName = name || "";
-    renderPickerBtn();
-    loadAll(true);
-  }
-
-  /* ---- 进程列表：后台加载（渐进就绪；友好名 desc_ready 后补拉一次合并） ---- */
-  let descTries = 0;
-
-  function applyProcs(r) {
-    procs = { items: r.items, self: r.self, descReady: !!r.desc_ready };
-  }
-
-  function pollDesc() {
-    if (!procs || procs.descReady || descTries >= 4) return;
-    descTries += 1;
-    setTimeout(() => {
-      apiGet("/api/addrspace/processes").then((r) => {
-        const had = procs;
-        applyProcs(r);
-        if (popOpen && !had.descReady) renderPopList(search.value);
-        pollDesc();
-      }).catch(() => { /* 背景补拉失败不影响主流程 */ });
-    }, 2500);
-  }
-
-  apiGet("/api/addrspace/processes").then((r) => {
-    applyProcs(r);
-    const me = r.items.find((p) => p.pid === (targetPid ?? r.self));
-    targetPid = targetPid ?? deepPid ?? r.self;
-    targetName = me?.name ?? (procs.items.find((p) => p.pid === targetPid)?.name ?? "");
-    renderPickerBtn();
-    loadAll();
-    pollDesc();
-  }).catch(() => {
-    pickBtn.textContent = translate("进程列表加载失败");
+  /* ---- taskmgr 式进程选择器（共享组件；搜索/排序/友好名渐进加载） ---- */
+  const picker = createProcPicker({
+    host: el.querySelector("#as-picker"),
+    defaultPid: deepPid,
+    onPick: (pid, name) => {
+      targetPid = pid;
+      targetName = name;
+      loadAll(true);
+    },
+    onLoaded: () => {
+      const t = picker.getTarget();
+      targetPid = t.pid;
+      targetName = t.name;
+      loadAll();
+    },
   });
 
   /* ---- 汇总：系统宏观独立排布；进程数据用小表 ---- */
@@ -421,7 +280,7 @@ export async function mount(el) {
     assembleOnce(wrapEl, ":scope > * > *");
     apiGet(`/api/addrspace/summary?pid=${targetPid}`).then((s) => {
       targetName = s.name;
-      renderPickerBtn();
+      picker.setTarget(targetPid, s.name);
       renderSummary(s);
     }).catch((err) => {
       summaryEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;

@@ -32,6 +32,26 @@ def test_self_state_selfcontained():
         assert t["relPriority"] is None or -16 <= t["relPriority"] <= 15
 
 
+def test_proc_state_self_and_alias():
+    """proc_state 与 self_state 同源：self 标记、映像名非空、字段一致。"""
+    s = sched.proc_state(None)
+    assert s["self"] is True
+    assert s["name"], "本服务进程应有映像名"
+    a = sched.proc_state(s["pid"])
+    b = sched.self_state()
+    assert a["pid"] == b["pid"]
+    assert a["priorityClass"] == b["priorityClass"]
+    assert a["boostDisabled"] == b["boostDisabled"]
+    assert a["affinity"] == b["affinity"]
+
+
+def test_proc_state_invalid_pid():
+    """不存在的 PID → NotFoundError（OpenProcess 失败）。"""
+    import os as _os
+    with pytest.raises(NotFoundError):
+        sched.proc_state(0xDEADBEE)
+
+
 def test_self_op_class_roundtrip():
     """优先级类实操：切 HIGH 再复原。"""
     before = sched.self_state()
