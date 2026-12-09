@@ -31,12 +31,11 @@ from moslab.core.apppaths import base_dir, is_frozen
 ROOT = base_dir()
 ICON = Path(__file__).resolve().parent / "resources" / "app.ico"
 
-import uvicorn
+# 重依赖（uvicorn / moslab.api）不在模块顶层导入：GUI 模式下它们在后台启动线程
+# 里才用（见 ServerRunner.start），顶层导入会把「命令 → 首个窗口」的延迟拉长数秒。
 
-from moslab.api import create_app
 from moslab.core import appsettings
 from moslab.core import bootlog
-from moslab.core.loghub import build_log_config
 
 _IS_FROZEN = is_frozen()
 
@@ -145,6 +144,11 @@ class ServerRunner:
         return self._port
 
     def start(self) -> None:
+        import uvicorn
+
+        from moslab.api import create_app
+        from moslab.core.loghub import build_log_config
+
         cfg = uvicorn.Config(
             create_app(), host="127.0.0.1", port=self._port,
             log_level="info", use_colors=self._color and _console_attached(),
@@ -293,7 +297,7 @@ def _hide_titlebar_icon(window) -> None:
 
 
 def _splash_watchdog(api: ClientApi, timeout_s: float = 25.0) -> None:
-    """兜底：splash 页 JS 卡死/后端异常时也必须亮出主窗口，不允许永远黑屏。"""
+    """兜底：splash 驱动线程卡死时也必须亮出主窗口，不允许永远黑屏。"""
     t0 = time.time()
     while time.time() - t0 < timeout_s:
         if api._splash is None:   # 已被 splashDone 收尾
@@ -302,9 +306,54 @@ def _splash_watchdog(api: ClientApi, timeout_s: float = 25.0) -> None:
     api.splashDone()
 
 
-# 自包含启动 splash（GUI 自起服务模式）：服务未就绪时无法加载服务器静态资源，
-# 因此整页内联，不引用任何外部文件；JS 轮询 /api/boot 渲染阶段进度，完成后
-# 调 splashDone() 换主窗口。__PORT__ 由 main() 替换（不用 str.format，避开 CSS 花括号）。
+def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
+    """后台启动服务，并逐拍把 bootlog 快照推送到 splash；就绪后切主窗口。
+
+    全程无网络请求（CORS 限制见 _SPLASH_HTML 注释）：快照来自进程内
+    bootlog.snapshot()，经 evaluate_js 注入 splash 页渲染。
+    """
+    splash = api._splash
+    if splash is not None:
+        splash.events.loaded.wait(15)   # GUI 循环跑起、splash 页加载完才可 evaluate_js
+    try:
+        runner.start()
+        deadline = time.time() + 10
+        while time.time() < deadline and not _port_in_use(runner.port):
+            time.sleep(0.1)
+        bootlog.mark("服务线程就绪")
+        os.environ["MOSLAB_PORT"] = str(runner.port)
+        last_json = None
+        while api._splash is not None:
+            snap = bootlog.snapshot()
+            data = json.dumps(snap, ensure_ascii=False)
+            if data != last_json:
+                last_json = data
+                try:
+                    splash.evaluate_js("window.__bootUpdate(" + data + ")")
+                except Exception:
+                    pass   # webview 循环未就绪/窗口销毁：下轮再试（看门狗兜底）
+            if snap["done"]:
+                time.sleep(0.4)   # 让 100% 与「启动完成」停一拍再切主窗
+                break
+            time.sleep(0.15)
+        try:
+            api._window.load_url(url)   # 服务就绪后才导航主窗（此前加载必然失败）
+        except Exception:
+            pass
+    except Exception as exc:
+        if splash is not None:
+            try:
+                splash.evaluate_js("window.__bootFail(" + json.dumps(str(exc), ensure_ascii=False) + ")")
+            except Exception:
+                pass
+        time.sleep(3)
+    api.splashDone()
+
+
+# 自包含启动 splash（GUI 自起服务模式）：整页内联、零网络请求——pywebview html= 页
+# 是 null origin，fetch /api/boot 会被 CORS 拦截（请求到得了服务器、JS 读不到响应，
+# 实测表现为界面永远停在等待态）。进度由后台启动线程轮询进程内 bootlog.snapshot()
+# 后 evaluate_js 推送：__bootUpdate(snap) 渲染阶段与进度，__bootFail(msg) 报错。
 _SPLASH_HTML = r"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
@@ -335,42 +384,39 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   <div class="items" id="items"></div>
 <script>
   const zh = (navigator.language || "").toLowerCase().startsWith("zh");
-  const T = zh ? { wait: "正在启动服务…", done: "启动完成", fail: "启动出错" }
-               : { wait: "Starting server…", done: "Ready", fail: "Startup failed" };
+  const T = zh ? { wait: "正在启动服务…", done: "启动完成", fail: "启动出错：{m}" }
+               : { wait: "Starting server…", done: "Ready", fail: "Startup failed: {m}" };
+  const EN = {
+    "入口与依赖模块导入": "Entry & dependency imports",
+    "核心配置加载": "Core config load",
+    "API 路由模块导入": "API route module imports",
+    "应用骨架创建": "App skeleton created",
+    "核心路由挂载": "Core routes mounted",
+    "静态资源挂载": "Static assets mounted",
+    "客户端依赖导入": "Client dependency imports",
+    "服务线程就绪": "Server thread ready",
+    "后端就绪": "Backend ready",
+  };
   const t0 = performance.now();
   const fill = document.getElementById("fill");
   const st = document.getElementById("st");
   const tm = document.getElementById("tm");
   const items = document.getElementById("items");
   st.textContent = T.wait;
-  function render(phases) {
+  setInterval(() => { tm.textContent = ((performance.now() - t0) / 1000).toFixed(1) + "s"; }, 100);
+  window.__bootUpdate = (snap) => {
+    const phases = snap.phases || [];
     items.replaceChildren(...phases.slice(-7).map((p) => {
       const row = document.createElement("div"); row.className = "row";
-      const n = document.createElement("span"); n.textContent = p.name;
+      const n = document.createElement("span"); n.textContent = zh ? p.name : (EN[p.name] ?? p.name);
       const m = document.createElement("span"); m.className = "ms";
       m.textContent = p.ms != null ? Math.round(p.ms) + "ms" : "";
       row.append(n, m); return row;
     }));
-  }
-  const tick = setInterval(async () => {
-    tm.textContent = ((performance.now() - t0) / 1000).toFixed(1) + "s";
-    try {
-      const r = await fetch("http://127.0.0.1:__PORT__/api/boot", { cache: "no-store" });
-      if (!r.ok) return;
-      const snap = await r.json();
-      const phases = snap.phases || [];
-      render(phases);
-      fill.style.width = ((snap.done ? 1 : Math.min(0.95, phases.length / 8)) * 100) + "%";
-      if (snap.done) {
-        st.textContent = T.done;
-        clearInterval(tick);
-        setTimeout(() => { try { window.pywebview.api.splashDone(); } catch {} }, 260);
-      } else {
-        st.textContent = T.wait;
-      }
-    } catch {}
-  }, 200);
-  window.addEventListener("error", () => { st.textContent = T.fail; });
+    fill.style.width = ((snap.done ? 1 : Math.min(0.95, phases.length / 8)) * 100) + "%";
+    st.textContent = snap.done ? T.done : T.wait;
+  };
+  window.__bootFail = (msg) => { st.textContent = T.fail.replace("{m}", String(msg).slice(0, 120)); };
 </script>
 </body></html>
 """
@@ -425,30 +471,37 @@ def main(port: int | None = None) -> None:
             time.sleep(0.1)
         bootlog.mark("服务线程就绪")
 
-    os.environ["MOSLAB_PORT"] = str(runner.port)
     url = f"http://127.0.0.1:{runner.port}/"
     api = ClientApi(runner)
 
-    # 启动进度 splash：仅自起服务模式（attached 已有实例，服务早就绪，无需进度）。
-    # 主窗口 hidden=True 预建并提前加载 URL——splash 收尾时主页面往往已加载完毕。
-    window_kwargs = {}
-    if not attached:
+    if attached:
+        window = webview.create_window(
+            "MOSLab", url,
+            js_api=api,
+            width=1360, height=860, min_size=(980, 640),
+            background_color="#141414",
+        )
+    else:
+        # 窗口先建、GUI 循环先跑：命令到首个窗口只隔轻量导入；
+        # 服务启动在后台线程（重依赖也挪进该线程），bootlog 快照由
+        # _boot_drive_splash 逐拍 evaluate_js 推给 splash，完成后切主窗。
         api._splash = webview.create_window(
-            "MOSLab", html=_SPLASH_HTML.replace("__PORT__", str(runner.port)),
+            "MOSLab", html=_SPLASH_HTML,
             js_api=api,
             width=430, height=320, resizable=False, frameless=True, on_top=True,
             background_color="#141414",
         )
+        # 主窗暂以暗色空页隐藏预建；服务就绪后由驱动线程导航到真实地址
+        window = webview.create_window(
+            "MOSLab", "data:text/html,<body style='background:#141414'></body>",
+            js_api=api,
+            width=1360, height=860, min_size=(980, 640),
+            background_color="#141414",
+            hidden=True,
+        )
+        threading.Thread(target=_boot_drive_splash, args=(api, runner, url), daemon=True).start()
         threading.Thread(target=_splash_watchdog, args=(api,), daemon=True).start()
-        window_kwargs["hidden"] = True
 
-    window = webview.create_window(
-        "MOSLab", url,
-        js_api=api,
-        width=1360, height=860, min_size=(980, 640),
-        background_color="#141414",
-        **window_kwargs,
-    )
     api._window = window   # 换端口热迁移时窗口需要导航到新源
     webview.start(_hide_titlebar_icon, window, gui="edgechromium", icon=icon)
     # 窗口关闭：附着模式不动别人的服务；自起模式随 daemon 线程退出

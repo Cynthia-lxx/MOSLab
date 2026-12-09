@@ -15,24 +15,29 @@ import sys
 import time
 import webbrowser
 
-import uvicorn
 import webview  # noqa: F401  # 顶层导入：fspack AppType 推断需见 webview → GUI（无控制台 loader）
 
 from moslab.core import bootlog   # 尽早导入：t0 ≈ 进程起点，后续打点以此为基准
 
 bootlog.mark("入口与依赖模块导入")
 
-from moslab.api import create_app
 from moslab.core import appsettings
-from moslab.core.loghub import build_log_config
 
 bootlog.mark("核心配置加载")
+# uvicorn 与 moslab.api 是重依赖（FastAPI 全路由），仅纯服务器模式需要；
+# GUI 模式下它们由 clientapp 的后台启动线程导入（启动进度可见），顶层导入
+# 会把「命令 → 首个窗口」的延迟拉长数秒。
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 
 
 def run_server(host: str, port: int, color: bool, open_browser: bool) -> None:
+    import uvicorn
+
+    from moslab.api import create_app
+    from moslab.core.loghub import build_log_config
+
     if host != DEFAULT_HOST:
         print("WARNING: MOSLab is a local research tool; binding non-loopback is discouraged.")
     app = create_app()
