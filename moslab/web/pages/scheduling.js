@@ -1,5 +1,249 @@
-/* 调度：Windows 优先级层级与调度行为（《现代操作系统》2.4）。
- * 实现前挂占位页，落地后替换本文件实现。 */
-import { makePage } from "./placeholder.js";
+/* 调度版块（MOS 2.4）：Windows 优先级层级与调度行为。
+ *
+ * 每核占用（快层）：SystemProcessorPerformanceInformation 差分，毫秒级，
+ *   挂载即加载并每 2 秒自动差分（低频低耗，符合算力调度纪律）。
+ * 优先级实验台（读写，仅限本服务进程）：PriorityClass / 动态提升 /
+ *   处理器亲和性 / 单线程相对优先级，真调内核并读回。
+ * 调度差分（深扫，手动触发 + 后端缓存）：两次全系统线程快照的 CPU 时间
+ *   差分排行 —— 「谁在竞争 CPU」的实况维度。
+ * 与 processes 版块划界：静态优先级枚举在那里；这里做动态行为与实操。
+ */
+import { apiGet, apiPost } from "../api.js";
+import { t as translate } from "../i18n.js";
+import { assembleOnce } from "../motion.js";
 
-export const page = makePage("pt.sched.title", "pt.sched.sub");
+function esc(s) {
+  return String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function appear(el) {
+  el.classList.remove("sc-appear");
+  void el.offsetWidth;
+  el.classList.add("sc-appear");
+}
+
+const CLASS_LABEL = { idle: "Idle", below_normal: "Below normal", normal: "Normal",
+                      above_normal: "Above normal", high: "High", realtime: "Realtime" };
+
+export async function mount(el) {
+  el.innerHTML = `
+    <div class="page-head">
+      <h1>${translate("调度")}</h1>
+      <p>${translate("Windows 优先级层级与调度行为。")}</p>
+    </div>
+    <section class="sched-base">
+      <div class="sync-sec-head sched-base-head">
+        <h2>${translate("每核占用")}</h2>
+        <span class="sync-sec-hint" id="sched-topo-meta"></span>
+        <button id="sched-topo-refresh" type="button" class="as-btn"
+                title="${translate("每 2 秒自动差分一次")}">${translate("刷新")}</button>
+      </div>
+      <div class="sched-cores" id="sched-cores"></div>
+    </section>
+    <section class="sync-sec open" id="sched-sec-lab">
+      <div class="sync-sec-head" data-sec="lab">
+        <span class="sync-chevron"></span>
+        <h2>${translate("优先级实验台")}</h2>
+        <span class="sync-sec-hint">${translate("作用于本服务进程")}</span>
+      </div>
+      <div class="sync-sec-body"><div class="sync-sec-inner">
+        <div class="sched-lab" id="sched-lab">
+          <div class="loading-row">${translate("加载中…")}</div>
+        </div>
+      </div></div>
+    </section>
+    <section class="sync-sec" id="sched-sec-scan">
+      <div class="sync-sec-head" data-sec="scan">
+        <span class="sync-chevron"></span>
+        <h2>${translate("调度差分")}</h2>
+        <span class="sync-sec-hint">${translate("两次快照的 CPU 时间差分")}</span>
+        <span class="sync-scan-meta mono" id="sched-scan-meta"></span>
+        <button id="sched-scan-btn" type="button" class="as-btn"
+                title="${translate("采样窗口约 1 秒，结果缓存")}">${translate("采样")}</button>
+      </div>
+      <div class="sync-sec-body"><div class="sync-sec-inner">
+        <div class="sched-scan" id="sched-scan">
+          <div class="sync-placeholder">${translate("点击「采样」查看窗口内的调度实况")}</div>
+        </div>
+      </div></div>
+    </section>`;
+
+  const coresEl = el.querySelector("#sched-cores");
+  const topoMeta = el.querySelector("#sched-topo-meta");
+  const labEl = el.querySelector("#sched-lab");
+  const scanEl = el.querySelector("#sched-scan");
+  const scanMeta = el.querySelector("#sched-scan-meta");
+  const scanBtn = el.querySelector("#sched-scan-btn");
+
+  /* ---- 手风琴（同 syncobjects：头部 toggle，区内按钮不触发切换） ---- */
+  const secLab = el.querySelector("#sched-sec-lab");
+  const secScan = el.querySelector("#sched-sec-scan");
+  function setSection(name, open) {
+    const sec = name === "lab" ? secLab : secScan;
+    const wasOpen = sec.classList.contains("open");
+    secLab.classList.toggle("open", name === "lab" && open);
+    secScan.classList.toggle("open", name === "scan" && open);
+    if (wasOpen !== open) appear(sec.querySelector(".sync-sec-inner"));
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  }
+  el.querySelectorAll(".sync-sec-head").forEach((head) => {
+    head.addEventListener("click", () => {
+      const sec = head.parentElement;
+      setSection(head.dataset.sec, !sec.classList.contains("open"));
+    });
+    head.querySelectorAll("button, input").forEach((ctl) => {
+      ctl.addEventListener("click", (e) => e.stopPropagation());
+    });
+  });
+
+  /* ---- 每核占用（快层；2s 自动差分，元素摘除即停） ---- */
+  function renderTopo(t) {
+    topoMeta.textContent = `${t.nproc} LP`;
+    coresEl.innerHTML = t.cores.map((c) => `
+      <div class="sched-core" title="CPU ${c.i}">
+        <div class="sched-core-bar${c.busy === null ? " na" : ""}">
+          <div class="sched-core-fill" style="height:${c.busy === null ? 0 : Math.min(100, c.busy)}%"></div>
+        </div>
+        <div class="sched-core-label mono">${c.busy === null ? "—" : Math.round(c.busy)}</div>
+        <div class="sched-core-i mono">${c.i}</div>
+      </div>`).join("");
+  }
+  async function loadTopo() {
+    try { renderTopo(await apiGet("/api/sched/topo")); } catch { /* 快层失败静默，下次刷新再试 */ }
+  }
+  const topoTimer = setInterval(() => {
+    if (!coresEl.isConnected) { clearInterval(topoTimer); return; }
+    loadTopo();
+  }, 2000);
+  el.querySelector("#sched-topo-refresh").addEventListener("click", loadTopo);
+  await loadTopo();
+
+  /* ---- 优先级实验台 ---- */
+  function renderLab(s) {
+    const classChips = Object.keys(CLASS_LABEL).map((k) => `
+      <button type="button" class="sched-class${s.priorityClass === k ? " on" : ""}${k === "realtime" ? " rt" : ""}"
+              data-class="${k}" title="${CLASS_LABEL[k]}">${CLASS_LABEL[k]}</button>`).join("");
+    const coreCells = [];
+    for (let i = 0; i < 64; i++) {
+      const bit = 1 << i;
+      if (!(s.systemMask & bit)) break;
+      const on = !!(s.affinity & bit);
+      coreCells.push(`
+        <button type="button" class="sched-core-cell${on ? " on" : ""}" data-bit="${bit}"
+                title="CPU ${i}">${i}</button>`);
+    }
+    const threadRows = s.threads.map((t) => `
+      <tr>
+        <td class="mono"><span data-inspect="n:${t.tid}">${t.tid}</span></td>
+        <td class="mono num">${t.priority}</td>
+        <td class="mono num" data-tid="${t.tid}">
+          <button type="button" class="sched-tstep" data-d="-1" title="-1">−</button>
+          <b>${t.relPriority ?? "—"}</b>
+          <button type="button" class="sched-tstep" data-d="1" title="+1">+</button>
+        </td>
+      </tr>`).join("");
+    labEl.innerHTML = `
+      <div class="sched-lab-row">
+        <span class="sched-lab-label">${translate("优先级类")}</span>
+        <div class="sched-classes">${classChips}</div>
+      </div>
+      <div class="sched-lab-row">
+        <span class="sched-lab-label">${translate("动态提升")}
+          <span class="sched-q" title="${translate("系统按需临时抬升线程优先级的行为")}">?</span></span>
+        <button type="button" class="as-btn sched-boost${s.boostDisabled ? "" : " on"}">
+          ${s.boostDisabled ? translate("关") : translate("开")}</button>
+      </div>
+      <div class="sched-lab-row">
+        <span class="sched-lab-label">${translate("处理器亲和性")}</span>
+        <div class="sched-affinity">${coreCells.join("")}</div>
+      </div>
+      <div class="sched-lab-row">
+        <span class="sched-lab-label">${translate("线程")}</span>
+        <div class="sched-threads">
+          <table class="proc-table mono">
+            <thead><tr><th>${translate("TID")}</th><th>${translate("内核优先级")}</th>
+              <th>${translate("相对优先级")}</th></tr></thead>
+            <tbody>${threadRows}</tbody>
+          </table>
+        </div>
+      </div>`;
+    labEl.querySelectorAll(".sched-class").forEach((b) => {
+      b.addEventListener("click", () => applyOp({ target: "proc", op: "class", value: b.dataset.class }));
+    });
+    labEl.querySelector(".sched-boost").addEventListener("click", () => {
+      applyOp({ target: "proc", op: "boost", value: !s.boostDisabled });
+    });
+    labEl.querySelectorAll(".sched-core-cell").forEach((b) => {
+      b.addEventListener("click", () => {
+        const next = b.classList.contains("on") ? s.affinity & ~Number(b.dataset.bit)
+                                                : s.affinity | Number(b.dataset.bit);
+        applyOp({ target: "proc", op: "affinity", value: next });
+      });
+    });
+    labEl.querySelectorAll(".sched-tstep").forEach((b) => {
+      b.addEventListener("click", () => {
+        const cell = b.closest("[data-tid]");
+        const rel = Number(cell.querySelector("b").textContent);
+        applyOp({ target: "thread", op: "priority", key: Number(cell.dataset.tid), value: rel + Number(b.dataset.d) });
+      });
+    });
+    appear(labEl);
+  }
+
+  async function applyOp(body) {
+    try {
+      renderLab(await apiPost("/api/sched/self/op", body));
+    } catch (err) {
+      labEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }
+  }
+  async function loadLab() {
+    try { renderLab(await apiGet("/api/sched/self")); } catch (err) {
+      labEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }
+  }
+  await loadLab();
+
+  /* ---- 调度差分（深扫，手动触发） ---- */
+  let scanning = false;
+  async function doScan() {
+    if (scanning) return;
+    scanning = true;
+    setSection("scan", true);
+    scanBtn.disabled = true;
+    scanBtn.textContent = translate("采样中…");
+    try {
+      const d = await apiGet("/api/sched/snapshot?force=true");
+      scanMeta.textContent = `${d.window}s · ${d.active} threads`;
+      scanEl.innerHTML = `
+        <div class="sched-scan-meta-row">
+          <span>${translate("窗口")} <b class="mono">${d.window}s</b></span>
+          <span>${translate("调度总时间")} <b class="mono">${d.totalMs.toLocaleString()} ms</b></span>
+          <span>${translate("活跃线程")} <b class="mono">${d.active}</b></span>
+        </div>
+        <table class="proc-table mono">
+          <thead><tr><th>${translate("进程")}</th><th>${translate("TID")}</th>
+            <th>${translate("CPU 时间")}</th><th>${translate("占比")}</th></tr></thead>
+          <tbody>${d.threads.length ? d.threads.map((r) => `
+            <tr>
+              <td>${esc(r.name)} <span class="dim">${r.pid}</span></td>
+              <td class="mono"><span data-inspect="n:${r.tid}">${r.tid}</span></td>
+              <td class="mono num"><span data-inspect="n:${Math.round(r.cpuMs)}">${r.cpuMs.toFixed(1)} ms</span></td>
+              <td class="mono num">${r.share}%</td>
+            </tr>`).join("") : `<tr><td colspan="4" class="sched-empty">${translate("无运行数据")}</td></tr>`}
+          </tbody>
+        </table>`;
+      appear(scanEl);
+    } catch (err) {
+      scanEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    } finally {
+      scanning = false;
+      scanBtn.disabled = false;
+      scanBtn.textContent = translate("采样");
+    }
+  }
+  scanBtn.addEventListener("click", doScan);
+
+  assembleOnce(el.querySelector(".sched-base"), ":scope > *");
+}
