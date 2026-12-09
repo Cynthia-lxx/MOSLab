@@ -482,23 +482,14 @@ def main(port: int | None = None) -> None:
         # thread (heavy dependencies moved there too); bootlog snapshots are pushed to
         # the splash via evaluate_js by _boot_drive_splash, which switches to the main
         # window when done.
-        # Center the splash on the primary screen (GetSystemMetrics returns the
-        # same pixel space the WinForms-backed window is positioned in)
-        try:
-            import ctypes
-            _sw = ctypes.windll.user32.GetSystemMetrics(0)
-            _sh = ctypes.windll.user32.GetSystemMetrics(1)
-            _x = max(0, (_sw - 430) // 2)
-            _y = max(0, (_sh - 320) // 2)
-        except Exception:
-            _x = _y = None
-        _pos = {"x": _x, "y": _y} if _x is not None else {}
+        # No x/y here: pywebview scales initial_x/y by the monitor DPI factor
+        # (physical pixels would be doubled, throwing the window off-screen);
+        # omitted coordinates make the WinForms backend use CenterScreen.
         api._splash = webview.create_window(
             "MOSLab", html=_SPLASH_HTML,
             js_api=api,
             width=430, height=320, resizable=False, frameless=True, on_top=True,
             background_color="#141414",
-            **_pos,
         )
         # main window pre-created hidden with a dark blank page; the driver thread
         # navigates to the real URL once the server is ready

@@ -308,7 +308,9 @@ html, body {
   flex-direction: column;
 }
 
-.page--home { overflow-y: auto; }   /* the home page has little content; fallback scrolling */
+/* ---------- home start screen (registered route without a nav entry) ---------- */
+
+.page--home { overflow: hidden; }   /* nothing to scroll; the glow decor must not create scrollbars */
 
 .page-head { margin-bottom: 14px; flex: 0 0 auto; }
 
