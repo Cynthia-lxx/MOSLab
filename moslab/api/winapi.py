@@ -21,9 +21,12 @@ def catalog() -> dict:
 
 @router.get("/library")
 def library(request: Request) -> dict:
-    """PE 导出库状态；`since` 为客户端已收到的模块数，返回其后的增量清单。
+    """PE export library status; `since` is the number of modules the client
+    has already received, and the response contains the incremental list after it.
 
-    首次请求自动启动后台扫描；扫描进行中随到随回（前端轮询增量拉取）。
+    The first request automatically starts a background scan; results stream
+    back as they arrive while the scan is in progress (frontend polls and
+    pulls incrementally).
     """
     try:
         since = max(0, int(request.query_params.get("since", "0")))
@@ -37,7 +40,7 @@ def library(request: Request) -> dict:
 
 @router.post("/library/scan")
 def library_scan(body: dict | None = None) -> dict:
-    """手动触发（可选 force）重新扫描系统 DLL/EXE 导出表。"""
+    """Manually trigger (optionally force) a rescan of system DLL/EXE export tables."""
     return winapi_library.start_scan(force=bool((body or {}).get("force")))
 
 
@@ -46,7 +49,7 @@ def library_module(
     request: Request,
     name: Annotated[str, Query(min_length=1)],
 ) -> dict:
-    """单个 DLL 的导出函数列表（分页：offset/limit，limit=0 表示全部）。"""
+    """Export function list for a single DLL (paginated: offset/limit, limit=0 means all)."""
     qp = request.query_params
     try:
         offset = max(0, int(qp.get("offset", "0")))
@@ -77,13 +80,13 @@ def run(body: dict) -> dict:
 
 @router.get("/programs")
 def programs() -> dict:
-    """用户数据库中保存的编排程序（按更新时间倒序）。"""
+    """Orchestration programs saved in the user database (newest update first)."""
     return {"programs": userdb.list_programs()}
 
 
 @router.post("/programs")
 def programs_save(body: dict) -> dict:
-    """保存/更新编排：{name, program, asm_text?}，按名称 upsert。"""
+    """Save/update an orchestration: {name, program, asm_text?}, upsert by name."""
     name = (body.get("name") or "").strip()
     if not name:
         raise MoslabError("bad_program", '"name" is required')

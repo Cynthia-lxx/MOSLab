@@ -1,12 +1,14 @@
-/* 设置 — 客户端/服务器运行参数 + 终端实时镜像。
+/* Settings — client/server runtime parameters + live terminal mirror.
  *
- * 保存后生效路径：
- * - 内嵌客户端（pywebview）：window.pywebview.api.applySettings 热应用
- *   （端口变更 → 重启服务线程；终端开关 → 以 pythonw/python 重启整个程序）
- * - 浏览器模式：设置落盘，重启 MOSLab 后生效
+ * How saved settings take effect:
+ * - Embedded client (pywebview): window.pywebview.api.applySettings hot-applies
+ *   (port change → restart the service thread; terminal toggle → restart the whole
+ *   program with pythonw/python)
+ * - Browser mode: settings are persisted and take effect after restarting MOSLab
  *
- * 终端镜像：SSE(/api/app/logs/stream) 拉取 ANSI 彩色日志行 → 渲染成彩色 span，
- * 等宽代码字体、回放最近 200 行后实时追加。文案走 i18n（语言切换由 app.js 重挂本页）。
+ * Terminal mirror: SSE (/api/app/logs/stream) pulls ANSI-colored log lines → rendered
+ * as colored spans, monospace code font; replays the last 200 lines then appends live.
+ * Copy goes through i18n (app.js re-mounts this page on language switch).
  */
 
 import { apiGet, apiSend } from "../api.js";
@@ -22,7 +24,7 @@ const HINT =
   "服务器端口、程序终端开关、服务器模式下自动打开浏览器、终端输出实时镜像。" +
   "内嵌客户端内保存后立即生效；浏览器模式下重启 MOSLab 后生效。设置保存在 data/settings.json。";
 
-/* ANSI SGR → CSS 类（uvicorn 调色板：levelprefix / 状态码着色） */
+/* ANSI SGR → CSS classes (uvicorn palette: levelprefix / status code coloring) */
 const ANSI_COLOR = {
   30: "c-gray", 31: "c-red", 32: "c-green", 33: "c-yellow", 34: "c-blue",
   35: "c-magenta", 36: "c-cyan", 37: "c-white",
@@ -53,7 +55,7 @@ function ansiToHtml(text) {
 }
 
 export async function mount(el) {
-  // 路由层没有 unmount 钩子：重进页面先关掉上一次的镜像流
+  // The routing layer has no unmount hook: close the previous mirror stream before re-entering the page
   if (window.__mosES) { window.__mosES.close(); window.__mosES = null; }
 
   el.innerHTML = "";
@@ -137,9 +139,9 @@ export async function mount(el) {
       try {
         const { text } = JSON.parse(e.data);
         pushLine(text);
-      } catch { /* 忽略坏帧 */ }
+      } catch { /* ignore malformed frames */ }
     };
-    es.onerror = () => { /* EventSource 自动重连 */ };
+    es.onerror = () => { /* EventSource reconnects automatically */ };
     window.__mosES = es;
   }
 

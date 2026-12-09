@@ -1,12 +1,15 @@
-/* 同步对象：信号量、互斥体与事件的实操（《现代操作系统》2.3 同步）。
+/* Synchronization objects: hands-on with semaphores, mutexes and events
+   (Modern Operating Systems 2.3, synchronization).
  *
- * 实验台（快层）：服务进程内自建的命名对象（互斥体/信号量/自动·手动重置
- *   事件），挂载即加载；acquire/release/set/reset/wait 实时操纵并读回内核
- *   状态（NtQuery*）——副作用仅限服务进程。
- * 系统枚举（深扫）：全系统句柄表扫描同步对象，显式按钮触发（后端缓存 +
- *   TTL，遵守算力调度纪律），聚合到进程；行展开句柄明细，句柄行展开
- *   单句柄检视（对象名 + 类型状态）。
- * 内核术语（Mutant/Semaphore/Event/Timer、signaled）保留英文不翻译。
+ * Lab bench (fast tier): named objects created inside the service process
+ *   (mutant/semaphore/auto- and manual-reset events), loaded at mount;
+ *   acquire/release/set/reset/wait manipulate them in real time and read back
+ *   kernel state (NtQuery*) — side effects confined to the service process.
+ * System enumeration (deep scan): scans the whole-system handle table for sync
+ *   objects, triggered by an explicit button (backend cache + TTL, honoring the
+ *   compute-scheduling discipline), aggregated per process; rows expand to handle
+ *   details, handle rows expand to a single-handle inspection (object name + type state).
+ * Kernel terms (Mutant/Semaphore/Event/Timer, signaled) stay in English, untranslated.
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
@@ -14,7 +17,7 @@ import { assembleOnce } from "../motion.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
-  void el.offsetWidth;   // 重置动画
+  void el.offsetWidth;   // reset the animation
   el.classList.add("sc-appear");
 }
 
@@ -25,7 +28,7 @@ function esc(s) {
 
 const KIND_CLASS = { Mutant: "mutant", Semaphore: "semaphore", Event: "event", Timer: "timer" };
 
-/* 教学描述在前端 i18n（core 返回的 desc 是中文兜底） */
+/* Teaching descriptions live in the frontend i18n (the desc returned by core is the Chinese fallback) */
 const LAB_DESCS = {
   "mutex": "互斥体 Local\\MOSLabLabMutex，同一时刻至多一个持有者",
   "semaphore": "信号量 Local\\MOSLabLabSemaphore，计数 [0,5]，初始 2",
@@ -80,7 +83,7 @@ export async function mount(el) {
   const procsEl = el.querySelector("#sync-procs");
   const searchEl = el.querySelector("#sync-proc-search");
 
-  /* ---- 手风琴：头部点击 toggle（已展开的折叠、可全折叠），区内按钮不触发切换 ---- */
+  /* ---- Accordion: header click toggles (open sections collapse, all can collapse); buttons inside sections don't trigger toggling ---- */
   const secLab = el.querySelector("#sync-sec-lab");
   const secScan = el.querySelector("#sync-sec-scan");
   function setSection(name, open) {
@@ -89,13 +92,13 @@ export async function mount(el) {
     secLab.classList.toggle("open", name === "lab" && open);
     secScan.classList.toggle("open", name === "scan" && open);
     if (wasOpen !== open) {
-      // 新展开区整块快速淡入上浮（软切换的一部分）
+      // Newly expanded section fades in and floats up as a whole (part of the soft switch)
       appear(sec.querySelector(".sync-sec-inner"));
     }
-    // 切换可视区后重算布局（表格 sticky 头/strip 依赖尺寸）
+    // Recompute layout after switching the visible section (table sticky headers/strips depend on size)
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
-  function openSection(name) { setSection(name, true); }   // doScan 用：确保展开
+  function openSection(name) { setSection(name, true); }   // used by doScan: ensure expanded
   el.querySelectorAll(".sync-sec-head").forEach((head) => {
     head.addEventListener("click", () => {
       const sec = head.parentElement;
@@ -106,14 +109,14 @@ export async function mount(el) {
     });
   });
 
-  let scanData = null;        // 最近一次扫描聚合
-  let typeFilter = "";        // "" = 全部
+  let scanData = null;        // aggregated data from the most recent scan
+  let typeFilter = "";        // "" = all
   let procQuery = "";
   let expandedPid = null;
-  let handleDetail = null;    // { key, data } 展开的句柄详情
+  let handleDetail = null;    // { key, data } expanded handle detail
   let scanning = false;
 
-  /* ================= 实验台 ================= */
+  /* ================= Lab bench ================= */
 
   function cardButtons(it) {
     const btn = (op, label) =>
@@ -183,7 +186,7 @@ export async function mount(el) {
   labRefresh.addEventListener("click", loadLab);
   await loadLab();
 
-  /* ================= 系统枚举（深扫） ================= */
+  /* ================= System enumeration (deep scan) ================= */
 
   function passFilter(p) {
     if (typeFilter && !(p.counts[typeFilter] > 0)) return false;
@@ -317,7 +320,7 @@ export async function mount(el) {
   async function doScan() {
     if (scanning) return;
     scanning = true;
-    openSection("scan");   // 扫描时确保枚举区展开可见
+    openSection("scan");   // ensure the enumeration section is expanded and visible when scanning
     scanBtn.disabled = true;
     scanBtn.textContent = translate("扫描中…");
     try {
@@ -344,6 +347,6 @@ export async function mount(el) {
     renderProcs();
   });
 
-  // 入场：实验台卡片拼装（手风琴互斥切换时对新展开区整块快速淡入上浮）
+  // Entrance: lab bench cards assemble in (accordion exclusive switching makes newly expanded sections fade in and float up as a whole)
   assembleOnce(el.querySelector("#sync-sec-lab .sync-cards"), ":scope > *");
 }

@@ -1,12 +1,15 @@
-/* 启动进度 splash 控制器：静态骨架在 index.html（零 JS 可见），本模块接管。
+/* Boot progress splash controller: the static skeleton lives in index.html
+   (visible with zero JS), this module takes over.
  *
- * 数据源：
- * - 后端阶段：轮询 /api/boot（bootlog.snapshot，每阶段权重 2），done:true 后停止；
- * - 前端阶段：app.js 在关键节点调 boot.stage()（每阶段权重 1）；
- * - 进度 = 已完成权重 / 总权重（首个响应前按估算的后端阶段数计），封顶 99%，
- *   finish() 才到 100% 并淡出移除；
- * - ETA = 已耗时 × (1-p)/p，p > 0.08 才显示（早期估计不稳）。
- * splash 早于 i18n 模块运行，文案按 localStorage 自带双语，不走 translate()。
+ * Data sources:
+ * - Backend phases: poll /api/boot (bootlog.snapshot, weight 2 per phase), stop after done:true;
+ * - Frontend phases: app.js calls boot.stage() at key points (weight 1 per stage);
+ * - progress = completed weight / total weight (before the first response, based on the
+ *   estimated number of backend phases), capped at 99%; only finish() reaches 100%
+ *   and fades the splash out;
+ * - ETA = elapsed × (1-p)/p, shown only when p > 0.08 (early estimates are unstable).
+ * The splash runs before the i18n module, so its copy is bilingual inline from
+ * localStorage and does not go through translate().
  */
 
 const zh = localStorage.getItem("moslab-lang") === "zh";
@@ -26,18 +29,8 @@ const TEXT = zh
       front: ["UI modules ready", "UI skeleton ready", "First page mounted"],
     };
 
-/* 后端阶段名 → 英文显示（bootlog 打点名是中文常量，EN 用户给映射，缺失回退原文） */
-const PHASE_EN = {
-  "入口与依赖模块导入": "Entry & dependency imports",
-  "核心配置加载": "Core config load",
-  "API 路由模块导入": "API route module imports",
-  "应用骨架创建": "App skeleton created",
-  "核心路由挂载": "Core routes mounted",
-  "静态资源挂载": "Static assets mounted",
-  "客户端依赖导入": "Client dependency imports",
-  "服务线程就绪": "Server thread ready",
-  "后端就绪": "Backend ready",
-};
+/* Backend phase names come from bootlog marks (English constants now),
+   so they render as-is in both languages. */
 
 const root = document.getElementById("boot-splash");
 const fill = root?.querySelector(".boot-bar-fill");
@@ -46,13 +39,13 @@ const timeEl = root?.querySelector(".boot-time");
 const itemsEl = root?.querySelector(".boot-items");
 
 const T0 = performance.now();
-const SERVER_EST = 6;          // 首个 /api/boot 响应前的后端阶段数估算
-const SERVER_W = 2;            // 后端阶段权重（前端阶段权重 1）
+const SERVER_EST = 6;          // estimated number of backend phases before the first /api/boot response
+const SERVER_W = 2;            // backend phase weight (frontend stage weight is 1)
 let serverPhases = [];         // [{name, ms, total}]
 let serverDone = false;
-let noBootApi = false;         // 旧版后端无 /api/boot：只按前端阶段推进
+let noBootApi = false;         // older backend without /api/boot: advance on frontend stages only
 let stopped = false;
-let wantFinish = false;   // app.js 已就绪：实际移除还要等后端 boot 数据（见 maybeFinish）
+let wantFinish = false;   // app.js is ready: actual removal still waits for backend boot data (see maybeFinish)
 const frontStages = [];
 
 function weightTotal() {
@@ -62,10 +55,6 @@ function weightTotal() {
 
 function weightDone() {
   return serverPhases.length * SERVER_W + frontStages.length;
-}
-
-function phaseName(p) {
-  return zh ? p.name : (PHASE_EN[p.name] ?? p.name);
 }
 
 function render() {
@@ -80,7 +69,7 @@ function render() {
     statusEl.textContent = s;
   }
   if (itemsEl) {
-    itemsEl.replaceChildren(...[...serverPhases.map((ph) => ({ name: phaseName(ph), ms: ph.ms })),
+    itemsEl.replaceChildren(...[...serverPhases.map((ph) => ({ name: ph.name, ms: ph.ms })),
                                 ...frontStages.map((name) => ({ name, ms: null }))]
       .slice(-8)
       .map((row) => {
@@ -111,7 +100,7 @@ async function pollServer() {
         render();
         if (serverDone) return;
       }
-    } catch { /* 服务未就绪：下轮再试 */ }
+    } catch { /* service not ready: retry next round */ }
     await new Promise((res) => setTimeout(res, 200));
   }
 }
@@ -120,7 +109,8 @@ let finishTimer = 0;
 
 function maybeFinish() {
   if (!wantFinish || stopped || !root) return;
-  // 后端 boot 数据未到且未超兜底上限：再等等（慢启动是 splash 的主要覆盖对象）
+  // Backend boot data not yet in and fallback cap not reached: keep waiting
+  // (slow startups are the main scenario the splash covers)
   if (!serverDone && !noBootApi && performance.now() - T0 < 3000) return;
   stopped = true;
   if (fill) fill.style.width = "100%";
@@ -129,30 +119,31 @@ function maybeFinish() {
   finishTimer = setTimeout(() => root.remove(), 280);
 }
 export const boot = {
-  /** 后端阶段轮询启动（不 await，Splash 自行推进） */
+  /** Start backend phase polling (not awaited; the splash advances on its own) */
   server() { pollServer(); },
 
-  /** 前端阶段打点（app.js 关键节点调用；顺序即 TEXT.front 声明顺序） */
+  /** Frontend stage mark (called by app.js at key points; order matches TEXT.front declaration order) */
   stage() {
     if (stopped || frontStages.length >= TEXT.front.length) return;
     frontStages.push(TEXT.front[frontStages.length]);
     render();
   },
 
-  /** 启动完成：进度到 100%，淡出后移除 splash（重复调用幂等）。
-   * 页面挂载快于后端时（慢启动场景）推迟到 serverDone / noBootApi / 3s 兜底。 */
+  /** Startup finished: progress to 100%, fade out then remove the splash (idempotent).
+   * If the page mounts faster than the backend (slow-start scenario), defer until
+   * serverDone / noBootApi / the 3s fallback. */
   finish() {
     if (!root || stopped) return;
     wantFinish = true;
     maybeFinish();
   },
 
-  /** 启动失败兜底：状态行显示错误（splash 尚在时才有意义） */
+  /** Startup failure fallback: show the error in the status line (only meaningful while the splash is up) */
   fail(message) {
     if (!root || stopped) return;
     if (statusEl) statusEl.textContent = TEXT.fail.replace("{m}", String(message).slice(0, 120));
   },
 };
 
-/* 模块加载期的全局错误直接上报到 splash（移除后静默） */
+/* Global errors during module loading are reported directly to the splash (silent after removal) */
 window.addEventListener("error", (e) => boot.fail(e.message));

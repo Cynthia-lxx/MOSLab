@@ -307,11 +307,12 @@ def exports(path: str, offset: int = 0, limit: int = 200) -> dict[str, Any]:
 # ---------------------------------------------------------------- resources
 
 def _entry_label(entry: Any, is_type: bool) -> tuple[str, int | None]:
-    """资源目录条目的规范标签。
+    """Canonical label for a resource directory entry.
 
-    pefile 对命名条目设置 entry.name（PE_STRING：带 2 字节长度前缀的
-    bytes 子类，必须 str() 取内容）且 entry.id 为 None；数字条目则相反。
-    返回 (label, numeric_id)；命名条目 numeric_id 为 None。
+    For named entries pefile sets entry.name (PE_STRING: a bytes subclass
+    with a 2-byte length prefix; use str() to get the content) and entry.id
+    is None; numeric entries are the opposite. Returns (label, numeric_id);
+    numeric_id is None for named entries.
     """
     name = getattr(entry, "name", None)
     if name is not None:

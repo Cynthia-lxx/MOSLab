@@ -1,11 +1,11 @@
-"""跨打包方式统一的根目录与冻结判定。
+"""Unified root-directory and frozen-mode detection across packaging methods.
 
-支持三种运行形态：
-  开发模式      项目根（moslab/core/.. 的上两级）
-  PyInstaller   sys.frozen=True，exe 旁边
-  fspack        sys.frozen 不设置；dist 根有 _entry_moslab.py 标记文件，
-                sys.executable 为 dist\\moslab.exe（C loader）或
-                dist\\runtime\\python.exe（直接调试入口脚本）
+Three run modes are supported:
+  dev mode      project root (two levels above moslab/core/..)
+  PyInstaller   sys.frozen=True, next to the exe
+  fspack        sys.frozen not set; the dist root has the _entry_moslab.py
+                marker file, and sys.executable is dist\\moslab.exe (C
+                loader) or dist\\runtime\\python.exe (direct debug entry script)
 """
 
 from __future__ import annotations
@@ -13,14 +13,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_ENTRY_MARKER = "_entry_moslab.py"   # fspack 生成的入口 wrapper，dist 根唯一
+_ENTRY_MARKER = "_entry_moslab.py"   # fspack-generated entry wrapper, unique in the dist root
 
 
 def fspack_dist_root() -> Path | None:
-    """fspack 产物根目录（含 _entry_moslab.py 的目录）；非 fspack 运行返回 None。
+    """fspack artifact root (the directory containing _entry_moslab.py); returns None when not running under fspack.
 
-    sys.executable 两种形态各向上探测一层：loader exe 本身在 dist 根；
-    runtime 解释器在其下一级 runtime/ 目录。
+    sys.executable has two shapes, each probed one level upward: the loader
+    exe itself sits in the dist root; the runtime interpreter sits one level
+    below it in the runtime/ directory.
     """
     exe_dir = Path(sys.executable).resolve().parent
     for base in (exe_dir, exe_dir.parent):
@@ -30,12 +31,12 @@ def fspack_dist_root() -> Path | None:
 
 
 def is_frozen() -> bool:
-    """是否运行于打包产物（PyInstaller 或 fspack）。"""
+    """Whether running from a packaged artifact (PyInstaller or fspack)."""
     return bool(getattr(sys, "frozen", False)) or fspack_dist_root() is not None
 
 
 def base_dir() -> Path:
-    """数据文件（data/）所在根目录：exe/dist 旁（打包）或项目根（开发）。"""
+    """Root directory holding data files (data/): next to the exe/dist (packaged) or the project root (dev)."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     dist = fspack_dist_root()

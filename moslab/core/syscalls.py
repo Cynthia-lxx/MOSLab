@@ -1,14 +1,19 @@
-"""Syscalls 功能核心：ntdll 导出普查 + 只读白名单调用。
+"""Syscalls feature core: ntdll export census + read-only whitelisted invocation.
 
-三层结构的教学落点：
-  应用 → Win32 API（kernel32 等，文档化） → Native API（ntdll!Nt*，未文档化） → syscall 指令 → ntoskrnl
-本模块提供两件事：
-  1) export_census()：用 PE 导出表直接解析本机 ntdll.dll，实时枚举/分类全部导出符号；
-  2) catalog()/invoke()：一组**只读白名单**系统调用的结构化调用与结果渲染。
-    静态白名单在本进程内执行（与 NTLab 试验台同策略）；不支持任意 Nt* 调用，
-    拒绝名单外名称（not_whitelisted）。
+The pedagogical landing point of the three-layer structure:
+  app → Win32 API (kernel32 etc., documented) → Native API (ntdll!Nt*,
+  undocumented) → syscall instruction → ntoskrnl
+This module provides two things:
+  1) export_census(): parses the local ntdll.dll directly via its PE export
+     table, enumerating/classifying all exported symbols live;
+  2) catalog()/invoke(): structured invocation and result rendering for a
+     **read-only whitelist** of system calls. The static whitelist runs in
+     this process (same policy as the NTLab workbench); arbitrary Nt* calls
+     are not supported, and names outside the list are rejected
+     (not_whitelisted).
 
-所有 ctypes 调用均为只读查询或显式标注的轻副作用（NtDelayExecution）。
+All ctypes calls are read-only queries or explicitly flagged light side
+effects (NtDelayExecution).
 """
 
 from __future__ import annotations
@@ -29,16 +34,16 @@ def _ntdll_path() -> Path:
     return Path(root) / "System32" / "ntdll.dll"
 
 
-# ---------------------------------------------------------------- 导出普查
+# ---------------------------------------------------------------- export census
 
 def _category_of(name: str) -> str:
-    """ntdll 导出符号分类（教学口径）。"""
+    """ntdll export symbol classification (teaching-oriented)."""
     if name.startswith(("NtUser", "NtGdi")):
-        return "win32k"      # win32k 转发（win32u.dll），不走 ntoskrnl 的系统调用表
+        return "win32k"      # win32k forwarding (win32u.dll), bypasses ntoskrnl's syscall table
     if name.startswith("Zw"):
-        return "zw"          # 内核态语义包装（用户态与 Nt* 等价）
+        return "zw"          # kernel-mode semantic wrapper (user-mode equivalent of Nt*)
     if name.startswith("Nt"):
-        return "nt"          # Native API：真正的系统调用包装
+        return "nt"          # Native API: the real syscall wrappers
     if name.startswith("Rtl"):
         return "rtl"
     if name.startswith("Ldr"):
@@ -51,7 +56,7 @@ _CATEGORIES = ["nt", "zw", "win32k", "rtl", "ldr", "other"]
 
 def export_census(search: str | None = None, category: str | None = None,
                   offset: int = 0, limit: int = 400) -> dict[str, Any]:
-    """解析本机 ntdll.dll 导出表，按类别统计并返回过滤后的条目。"""
+    """Parse the local ntdll.dll export table, tally by category, and return filtered entries."""
     path = _ntdll_path()
     if not path.is_file():
         raise NotFoundError(f"ntdll.dll not found at {path}")
@@ -88,7 +93,7 @@ def export_census(search: str | None = None, category: str | None = None,
     }
 
 
-# ---------------------------------------------------------------- 白名单目录
+# ---------------------------------------------------------------- whitelist catalog
 
 _CATALOG: list[dict[str, Any]] = [
     {
@@ -200,7 +205,7 @@ def catalog() -> dict[str, Any]:
     return {"items": _CATALOG, "total": len(_CATALOG)}
 
 
-# ---------------------------------------------------------------- 调用实现
+# ---------------------------------------------------------------- call implementations
 
 class _SYSTEM_BASIC_INFORMATION(ctypes.Structure):
     _fields_ = [
@@ -302,7 +307,7 @@ def _delay(args: dict[str, Any]) -> dict[str, Any]:
     ms = int(args.get("ms", 100))
     if not (1 <= ms <= 2000):
         raise MoslabError("bad_param", "ms 超出范围 1-2000")
-    delay = ctypes.c_longlong(-ms * 10)   # 负数 = 相对时间，单位 100ns
+    delay = ctypes.c_longlong(-ms * 10)   # negative = relative time, in 100ns units
     t0 = time.perf_counter_ns()
     ret = _ntdll.NtDelayExecution(False, ctypes.byref(delay))
     elapsed_ms = (time.perf_counter_ns() - t0) / 1e6
@@ -368,7 +373,7 @@ _HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 
 
 def invoke(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-    """执行白名单内的调用；名单外一律拒绝。"""
+    """Run a whitelisted call; anything outside the list is rejected."""
     meta = _BY_NAME.get(name)
     if meta is None:
         raise MoslabError("not_whitelisted", f"{name} 未开放调用")

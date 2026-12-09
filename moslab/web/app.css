@@ -1,7 +1,7 @@
 /* moslab layout & page styles. Tokens/themes come from vendor (osu!-derived, MIT). */
 
-/* ---------- 字体：osu! 风格 —— 西文 Comfortaa（圆几何体，近似 Torus）+ 中文 Noto Sans SC；
-   旧方案（Torus/Segoe UI/雅黑）作为后备。Comfortaa 为 OFL 许可（fonts/OFL.txt）。 ---------- */
+/* ---------- Fonts: osu! style — Latin Comfortaa (round geometric, close to Torus) + CJK Noto Sans SC;
+   the old stack (Torus/Segoe UI/YaHei) kept as fallback. Comfortaa is OFL-licensed (fonts/OFL.txt). ---------- */
 
 @font-face {
   font-family: "Comfortaa";
@@ -26,14 +26,14 @@
 
 * { box-sizing: border-box; }
 
-/* 表单控件默认不继承 body 字体（落到浏览器系统字体），全局纠正 */
+/* Form controls don't inherit the body font by default (they fall back to browser system fonts); corrected globally */
 button, input, select, textarea { font-family: inherit; }
 
 :root {
-  /* 等宽字体栈：中文回退到雅黑，避免浏览器默认把 CJK 落到宋体 */
+  /* Monospace font stack: CJK falls back to YaHei, avoiding the browser default of dropping CJK into SimSun */
   --moslab-font-mono: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
-  /* UI 字体：Comfortaa 覆盖拉丁字形，CJK 优先系统 Noto Sans SC（本机装有
-     NotoSansSC-VF.ttf），旧栈（Torus→Segoe→雅黑）整体后移为后备。 */
+  /* UI font: Comfortaa covers Latin glyphs, CJK prefers system Noto Sans SC (installed locally as
+     NotoSansSC-VF.ttf); the old stack (Torus→Segoe→YaHei) moved back wholesale as fallback. */
   --font-family: "Comfortaa", "Noto Sans SC", "Torus", "Segoe UI", system-ui,
     -apple-system, "Microsoft YaHei", sans-serif;
 }
@@ -58,6 +58,7 @@ html, body {
   flex-direction: column;
   background: var(--ui-surface-sunken, #0a0a0a);
   border-right: 1px solid var(--ui-border, #222);
+  position: relative;   /* anchor for the floating nav bulk-toggle pill */
 }
 
 .brand {
@@ -99,6 +100,23 @@ html, body {
 #nav::-webkit-scrollbar { width: 8px; }
 #nav::-webkit-scrollbar-thumb { background: var(--ui-background-2, #333); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
 #nav::-webkit-scrollbar-thumb:hover { background: var(--ui-background-1, #555); border: 2px solid transparent; background-clip: padding-box; }
+
+/* Floating bulk toggle for nav groups. Shows when the user rapidly opens
+   (or closes) several groups in a row; absolutely positioned above the
+   sidebar footer so it never pushes existing elements around. */
+.nav-bulk {
+  position: absolute; right: 12px; z-index: 30;
+  padding: 5px 12px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #2a2a2a) 80%, transparent);
+  background: var(--ui-surface, #1c1c1c);
+  color: var(--ui-text, #ddd); font-size: 12px; font-family: inherit;
+  cursor: pointer; opacity: 0; transform: translateY(5px); pointer-events: none;
+  transition: opacity calc(160ms * var(--motion-scale, 1)) ease,
+              transform calc(160ms * var(--motion-scale, 1)) ease,
+              background-color calc(160ms * var(--motion-scale, 1)) ease;
+}
+.nav-bulk.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.nav-bulk:hover { background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface, #1c1c1c)); }
 
 #nav a {
   display: flex;
@@ -147,7 +165,7 @@ html, body {
 
 .sidebar-foot .ver { font-size: 11px; color: var(--ui-text-muted, #888); font-family: var(--moslab-font-mono); }
 
-/* 主题色点 + 语言切换 */
+/* Theme color dots + language switch */
 .side-controls {
   display: flex;
   align-items: center;
@@ -186,7 +204,7 @@ html, body {
 }
 .lang-btn:hover { color: var(--ui-accent, #66ccff); border-color: var(--ui-accent, #66ccff); }
 
-/* credits：头像 + Made with ♡ by CynthiaLx_ + GitHub 链接 */
+/* credits: avatar + Made with ♡ by CynthiaLx_ + GitHub link */
 .credits { display: flex; align-items: center; gap: 9px; padding: 6px 0 2px; }
 .credits .avatar {
   width: 30px; height: 30px;
@@ -216,14 +234,14 @@ html, body {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;            /* 一屏原则：文档级不滚动，滚动内收给各页 */
+  overflow: hidden;            /* one-screen principle: no document-level scrolling, scrolling is pushed down into each page */
   display: flex;
   flex-direction: column;
   padding: 22px 30px 30px;
-  position: relative;          /* route-loading 覆盖层定位基准 */
+  position: relative;          /* positioning basis for the route-loading overlay */
 }
 
-/* 慢加载兜底：懒加载模块 > 250ms 时出现的加载动画（快页在延迟前移除，不闪） */
+/* Slow-load fallback: spinner shown when a lazy module takes over 250ms (fast pages remove it before the delay elapses, no flash) */
 .route-loading {
   position: absolute; inset: 0; z-index: 5;
   display: grid; place-items: center;
@@ -243,7 +261,7 @@ html, body {
 @keyframes route-loading-in { to { opacity: 1; } }
 @keyframes route-loading-spin { to { transform: rotate(360deg); } }
 
-/* 启动进度 splash：静态骨架（index.html）+ boot.js 接管；完成后 boot-done 淡出移除 */
+/* Boot progress splash: static skeleton (index.html) + boot.js takes over; boot-done fades it out and removes it when finished */
 #boot-splash {
   position: fixed; inset: 0; z-index: 99999;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -275,10 +293,11 @@ html, body {
 .boot-item { display: flex; justify-content: space-between; gap: 12px; }
 .boot-item-ms { color: var(--ui-accent, #66ccff); opacity: 0.75; }
 
-/* .page 的入场动画已全部移交 motion.css（ntl-page-in 编排）。
- * 历史教训：这里曾残留骨架期的 `animation: page-in 220ms ease-out`，
- * 它在 .page-entering 摘除后回落生效、从 opacity 0 重放 → 「入场后闪一下」。
- * 同名/同元素的动画声明只能有一处权威来源。 */
+/* .page's entrance animations have all been moved to motion.css (ntl-page-in orchestration).
+ * Lesson learned: a leftover skeleton-phase `animation: page-in 220ms ease-out` once lived here;
+ * after .page-entering was removed it fell back into effect and replayed from opacity 0 →
+ * "a flash right after entering".
+ * A same-name/same-element animation declaration can only have one authoritative source. */
 .page {
   max-width: 1180px;
   margin: 0 auto;
@@ -289,11 +308,11 @@ html, body {
   flex-direction: column;
 }
 
-.page--home { overflow-y: auto; }   /* 首页内容少，兜底滚动 */
+.page--home { overflow-y: auto; }   /* the home page has little content; fallback scrolling */
 
 .page-head { margin-bottom: 14px; flex: 0 0 auto; }
 
-/* 页头折叠按钮横排 */
+/* Page header collapsible buttons in a row */
 .page-head-actions {
   display: flex;
   gap: 10px;
@@ -302,7 +321,7 @@ html, body {
   margin-top: 8px;
 }
 
-/* 编排操作行：页头右侧（仅编排 tab 可见） */
+/* Orchestration action row: header right side (visible only on the orchestration tab) */
 .pg-compose-actions {
   display: flex;
   gap: 8px;
@@ -311,7 +330,7 @@ html, body {
   margin-left: auto;
 }
 
-/* PE 资源页签：工具条 + 数据库存档列表 */
+/* PE resource tabs: toolbar + database archive list */
 .res-toolbar {
   display: flex;
   gap: 10px;
@@ -348,7 +367,7 @@ html, body {
 
 .res-arch-row .res-arch-ops a:hover { text-decoration: underline; }
 
-/* ============ 资源修改器（独立页） ============ */
+/* ============ Resource editor (standalone page) ============ */
 
 .resed-split {
   display: grid;
@@ -468,7 +487,7 @@ html, body {
   resize: vertical;
 }
 
-/* ---- 预览即编辑：代码编辑器（行号槽 + 高亮 pre + 透明 textarea，同字体同行高保证对齐） ---- */
+/* ---- WYSIWYG preview: code editor (line-number gutter + highlighted pre + transparent textarea, same font/line-height to guarantee alignment) ---- */
 
 .resed-code {
   display: flex;
@@ -567,7 +586,7 @@ html, body {
   text-overflow: ellipsis;
 }
 
-/* ---- 预览即编辑：虚拟滚动 Hex 表格（hex/ascii 双列 contenteditable 就地编辑） ---- */
+/* ---- WYSIWYG preview: virtual-scrolling hex table (hex/ascii dual columns edited in place via contenteditable) ---- */
 
 .hexed-wrap {
   margin-top: 10px;
@@ -583,7 +602,7 @@ html, body {
   font-family: var(--moslab-font-mono, "Cascadia Code", Consolas, "Microsoft YaHei", monospace);
   font-size: 12.5px;
   line-height: 20px;
-  user-select: none; /* 选区为自定义模型，禁用原生文本选择 */
+  user-select: none; /* selection is a custom model; native text selection disabled */
 }
 
 .hexed-spacer {
@@ -638,7 +657,7 @@ html, body {
 .hexed:focus,
 .hexed:focus-visible { outline: none; }
 
-/* 光标格与选区（自定义模型，键事件挂在 .hexed 上） */
+/* Cursor cell and selection (custom model; key events attached to .hexed) */
 .hexed-c.cur,
 .hexed-a.cur {
   outline: 1px solid var(--ui-accent, #66ccff);
@@ -653,7 +672,7 @@ html, body {
 
 .hexed-c.cur.sel { background: rgba(102, 204, 255, 0.12); }
 
-/* hex 光标的 nibble 指示：当前 nibble 下划线加亮 */
+/* Hex cursor's nibble indicator: the current nibble underlined and highlighted */
 .hexed-c .nib.caret {
   text-decoration: underline;
   color: #fff;
@@ -678,14 +697,14 @@ html, body {
   text-overflow: ellipsis;
 }
 
-/* ---- 图像编辑器 Overlay（ShearedOverlayContainer 式，对齐 osu.Game/Overlays/Mods） ---- */
+/* ---- Image editor overlay (ShearedOverlayContainer style, aligned with osu.Game/Overlays/Mods) ---- */
 
 .imged-overlay {
   position: fixed;
   inset: 0;
   z-index: 3000;
   display: none;
-  /* 水平安全边距：sheared 底板内容区按此收缩 */
+  /* Horizontal safe margin: the sheared base plate's content area shrinks by this */
   --imged-side: clamp(16px, 4vw, 70px);
 }
 
@@ -704,8 +723,9 @@ html, body {
 }
 
 .imged-overlay.closing .imged-backdrop {
-  /* 退场必须用独立 keyframes：同名动画按 animation-name 持久化，
-     改参数不会重启——打开时播完后 finished，reverse 只会填充到 from（瞬隐） */
+  /* The exit must use separate keyframes: same-name animations persist by animation-name,
+     so changing parameters doesn't restart them — after the open animation finishes, reverse
+     only fills back to "from" (instantly invisible) */
   animation: imged-fade-out calc(500ms * var(--motion-scale, 1)) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
@@ -735,7 +755,7 @@ html, body {
   to { opacity: 0; }
 }
 
-/* header 卡片：双层圆角 14（ShearedOverlayHeader），入场 MoveToY(0) */
+/* Header card: double-layer radius 14 (ShearedOverlayHeader), entrance MoveToY(0) */
 .imged-header {
   position: relative;
   flex: none;
@@ -813,7 +833,7 @@ html, body {
 .imged-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .imged-close:hover { color: var(--ui-accent, #66ccff); background: color-mix(in srgb, var(--ui-accent, #66ccff) 10%, transparent); transform: rotate(90deg); }
 
-/* 主区：一块大的 sheared 底板（纯装饰，允许出血）+ 内部直立小分区区块 */
+/* Main area: one large sheared base plate (pure decoration, allowed to bleed) + internal upright section blocks */
 .imged-main {
   position: relative;
   flex: 1;
@@ -823,7 +843,7 @@ html, body {
   padding: 14px var(--imged-side);
 }
 
-/* 大底板：整块斜切（OsuGame.SHEAR=0.2），仅作背景装饰，不裁内容 */
+/* Large base plate: one full shear (OsuGame.SHEAR=0.2), background decoration only, doesn't clip content */
 .imged-plate {
   position: absolute;
   inset: 0;
@@ -853,7 +873,7 @@ html, body {
   to { opacity: 0; transform: skewX(-11.3deg) translateY(700px); }
 }
 
-/* 直立分区区块：内容本身不斜切，窄窗口下不会被裁 */
+/* Upright section blocks: the content itself isn't sheared, so it won't be clipped on narrow windows */
 .imged-section {
   position: relative;
   z-index: 1;
@@ -910,7 +930,7 @@ html, body {
   color: var(--ui-text-muted, #888);
 }
 
-/* 工具列 */
+/* Toolbar column */
 .imged-tool-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -990,7 +1010,7 @@ html, body {
 
 .imged-slider-label { font-size: 11.5px; color: var(--ui-text-muted, #999); }
 
-/* 画布区 */
+/* Canvas area */
 .imged-viewport {
   position: relative;
   flex: 1;
@@ -1101,7 +1121,7 @@ html, body {
   color: var(--ui-text-muted, #999);
 }
 
-/* 图层面板 */
+/* Layers panel */
 .imged-layer-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
 
 .imged-layer-item {
@@ -1161,7 +1181,7 @@ html, body {
 
 .imged-btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* 调色盘 */
+/* Color palette */
 .imged-color-top { display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .imged-wheel, .imged-sv { border-radius: 8px; cursor: crosshair; touch-action: none; }
 .imged-sv { outline: 1px solid var(--ui-border, #2a2a2a); }
@@ -1365,7 +1385,7 @@ html, body {
 
 .page-head p { margin: 0; color: var(--ui-text-muted, #888); font-size: 13px; }
 
-/* 页头悬停提示：操作说明收纳进 tooltip */
+/* Page header hover hint: operation instructions tucked into a tooltip */
 .page-hint {
   display: inline-flex;
   align-items: center;
@@ -1384,7 +1404,7 @@ html, body {
   vertical-align: 3px;
 }
 
-/* 自绘 tooltip（data-tip 驱动，body 直挂 fixed，不受 overflow 裁剪） */
+/* Self-drawn tooltip (data-tip driven, attached to body with fixed positioning, not clipped by overflow) */
 .app-tip {
   position: fixed;
   z-index: 9999;
@@ -1405,7 +1425,7 @@ html, body {
 }
 .app-tip.on { opacity: 1; transform: translateY(0); }
 
-/* 跨功能交接（Send to …）：行内发送按钮 + 发送菜单 */
+/* Cross-feature handoff (Send to …): inline send buttons + send menu */
 .handoff-btn {
   position: absolute; right: 6px; top: 50%;
   transform: translateY(-50%);
@@ -1465,8 +1485,9 @@ html, body {
 }
 .handoff-submenu.flip { left: auto; right: 100%; margin-left: 0; margin-right: 2px; }
 
-/* 侧边栏交接新消息点：有 待消费 handoff 对象 的功能路由
-   （专用 span，不复用 ::before/::after —— 那两个伪元素已被 active 条与分隔线占用） */
+/* Sidebar handoff new-message dot: feature routes with pending handoff objects
+   (dedicated span, not reusing ::before/::after — those two pseudo-elements are already
+   taken by the active bar and the separator) */
 #nav a .handoff-dot {
   display: none;
   position: absolute; right: 10px; top: 50%;
@@ -1484,7 +1505,7 @@ html, body {
   to { opacity: 1; transform: translateY(-50%) scale(1); }
 }
 
-/* PE 分析器：顶部文件选择区可折叠（解析成功后自动收起，为结果区让出垂直空间） */
+/* PE analyzer: the top file-selection area is collapsible (auto-collapses after a successful parse, yielding vertical space to the results area) */
 #pe-top.collapsed .page-head,
 #pe-top.collapsed .pe-top-extra { display: none; }
 #pe-top.collapsed .panel { margin-bottom: 10px; }
@@ -1499,7 +1520,7 @@ html, body {
   to { opacity: 1; transform: none; }
 }
 
-/* WinAPI 试验台：左目录 / 右工作区，内部滚动，一屏原则 */
+/* WinAPI playground: left catalog / right workspace, internal scrolling, one-screen principle */
 .playground { flex: 1; min-height: 0; display: flex; gap: 14px; }
 .pg-left {
   flex: 0 0 300px; display: flex; flex-direction: column; min-height: 0;
@@ -1511,7 +1532,7 @@ html, body {
 }
 .pg-item:hover { background: color-mix(in srgb, var(--ui-accent) 10%, transparent); }
 .pg-item.sel { background: color-mix(in srgb, var(--ui-accent) 18%, transparent); }
-/* 左侧积木库分组（控制流 / Windows API / DLLs） */
+/* Left block library groups (control flow / Windows API / DLLs) */
 .pg-group-h, .pg-mod-h {
   display: flex; align-items: center; gap: 6px; width: 100%;
   padding: 7px 8px; margin: 4px 0 2px;
@@ -1520,7 +1541,7 @@ html, body {
   cursor: pointer; text-align: left;
 }
 .pg-group-h { font-weight: 600; color: var(--ui-accent); position: relative; }
-/* 扫描进度条：osu ExpandingBar 式 2px 底线，宽度 500ms OutQuint 跟随 */
+/* Scan progress bar: osu ExpandingBar-style 2px underline, width follows over 500ms OutQuint */
 .pg-scan-bar {
   position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px;
   background: color-mix(in srgb, var(--ui-accent) 20%, transparent);
@@ -1530,7 +1551,7 @@ html, body {
   display: block; height: 100%; background: var(--ui-accent);
   transition: width 500ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
-/* 新到行 / 展开分组的错峰浮入（osu 300ms OutQuint 入场） */
+/* Staggered float-in for new rows / expanded groups (osu 300ms OutQuint entrance) */
 .pg-pop {
   animation-name: ntl-fade-in-up;
   animation-duration: calc(300ms * var(--motion-scale, 1));
@@ -1551,7 +1572,7 @@ html, body {
   border-color: var(--ui-accent); transform: translateY(-1px);
 }
 .pg-more-btn:disabled { opacity: .5; cursor: default; }
-/* 受限 API 徽标：2.4s 缓慢呼吸，提醒「半启用」 */
+/* Restricted API badge: slow 2.4s breathing, signaling "half-enabled" */
 .pg-export.restricted .pg-badge {
   animation: ntl-badge-pulse calc(2.4s / max(var(--motion-scale, 1), .001)) var(--ease-out, ease-out) infinite;
 }
@@ -1564,7 +1585,7 @@ html, body {
 }
 .pg-group-h[data-open="true"] .chev, .pg-mod-h[data-open="true"] .chev { transform: rotate(90deg); }
 .pg-group-meta { margin-left: auto; font-size: 10px; font-weight: 400; color: var(--ui-text-muted, #888); }
-/* 展开/收起：osu ExpandingContainer 的 grid 0fr→1fr 平滑过渡（不整树重绘） */
+/* Expand/collapse: osu ExpandingContainer's smooth grid 0fr→1fr transition (no full-tree repaint) */
 .pg-group-body {
   display: grid; grid-template-rows: 0fr; opacity: 0;
   transition: grid-template-rows 320ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
@@ -1573,7 +1594,7 @@ html, body {
 .pg-group[data-open="true"] > .pg-group-body,
 .pg-mod[data-open="true"] > .pg-group-body { grid-template-rows: 1fr; opacity: 1; }
 .pg-group-inner { min-height: 0; overflow: hidden; }
-/* 汇编高亮：透明 textarea 叠在高亮 pre 上（同一字体/行高保证光标对齐） */
+/* Assembly highlighting: transparent textarea stacked over a highlighted pre (same font/line-height guarantees cursor alignment) */
 .asm-editor { position: relative; }
 .asm-editor pre, .asm-editor textarea {
   margin: 0; padding: 8px 10px;
@@ -1622,8 +1643,8 @@ html, body {
 .pg-right { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .pg-body { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; padding-right: 4px; }
 
-/* 填充式视图（编排/汇编）：占满 .pg-body，不产生整体滚动；
-   超界滚动收敛到画布（编排）/编辑器与结果区（汇编）内部 */
+/* Fill views (orchestration/assembly): fill .pg-body without producing whole-view scrolling;
+   overflow scrolling converges into the canvas (orchestration) / editor and results area (assembly) */
 .pg-fill {
   height: 100%; min-height: 0;
   display: flex; flex-direction: column; gap: 10px;
@@ -1638,7 +1659,7 @@ html, body {
 .asm-editor textarea { height: 100%; }
 .pg-fill > .panel .pg-desync-banner { flex: 0 0 auto; }
 .pg-fill .pg-asm-result, .pg-fill #pg-asm-banner { flex: 0 0 auto; }
-/* 编排画布：弹性占满剩余高度，块多时画布内部滚动（视图本体不滚） */
+/* Orchestration canvas: flex-fills the remaining height; when blocks overflow, the canvas scrolls internally (the view itself doesn't scroll) */
 .pg-canvas {
   flex: 1; min-height: 140px; overflow-y: auto; padding: 10px;
   border: 1px dashed color-mix(in srgb, var(--ui-border) 85%, transparent);
@@ -1648,7 +1669,7 @@ html, body {
 .pg-canvas.pg-into { border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
 .pg-card .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .pg-card .row label { font-size: 12px; color: var(--ui-text-muted, #888); flex: 0 0 110px; text-align: right; }
-/* 积木块：call 蓝 / repeat 绿 / if 橙 / break·continue 红 */
+/* Block colors: call blue / repeat green / if orange / break·continue red */
 .pg-blk { border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 12.5px; }
 .pg-blk.call {
   background: color-mix(in srgb, #4aa3ff 10%, transparent);
@@ -1725,13 +1746,13 @@ html, body {
 .pg-step-card td.k { color: var(--ui-text-muted, #888); white-space: nowrap; }
 .pg-step-card td.v { font-family: var(--moslab-font-mono); word-break: break-all; }
 
-/* PE 分析器：结果区占满剩余高度，标签体内部滚动 */
-/* pe-result / tabs 卡片化：osu OsuTabControl 的整行选择语义 + 滑动底线（strip 属性） */
+/* PE analyzer: results area fills the remaining height, tab body scrolls internally */
+/* pe-result / tabs cardified: osu OsuTabControl's full-row selection semantics + sliding underline (strip property) */
 .pe-result { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 14px; }
 .pe-result-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .pe-tabbody { flex: 1; min-height: 0; overflow: auto; margin-top: 12px; padding-right: 4px; }
 
-/* ---------- 动作按钮：osu ScreenBackButton / ShowMoreButton 风格 ---------- */
+/* ---------- Action buttons: osu ScreenBackButton / ShowMoreButton style ---------- */
 .ntl-action-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   height: 30px; padding: 0 12px;
@@ -1739,7 +1760,7 @@ html, body {
   border-radius: 6px;
   background: color-mix(in srgb, var(--ui-accent) 9%, var(--ui-surface, #1e1e1e));
   color: var(--ui-text, #eee);
-  /* Torus 优先；中文由系统字体回退。细体 + 字距，不用粗体中文 */
+  /* Torus first; CJK falls back to system fonts. Light weight + letter spacing, no bold CJK */
   font-family: var(--font-family, "Segoe UI"), "Microsoft YaHei", sans-serif;
   font-size: 12.5px; font-weight: var(--font-weight-regular, 400);
   letter-spacing: .03em; line-height: 1;
@@ -1777,7 +1798,7 @@ html, body {
   margin-left: 2px;
 }
 
-/* ---------- 横行多选一：PE 结果与 Playground 同一张 tab 卡 ---------- */
+/* ---------- One-of-many horizontal row: PE results and Playground share this tab card ---------- */
 #pg-tabs, .pe-result-wrap ui-tabs {
   flex: 0 0 auto;
   padding: 8px 14px 2px;
@@ -1801,7 +1822,7 @@ html, body {
   background: var(--ui-surface, #1e1e1e);
 }
 
-/* ---------- 展开/收起：osu ExpandingContainer 的 grid 0fr→1fr ---------- */
+/* ---------- Expand/collapse: osu ExpandingContainer's grid 0fr→1fr ---------- */
 .ntl-toggle-btn { margin-top: 10px; margin-bottom: 4px; }
 .ntl-toggle-btn .chev { transition: transform 300ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)); }
 .ntl-toggle-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
@@ -1817,7 +1838,7 @@ html, body {
 }
 .ntl-collapse.open .ntl-collapse-inner { padding: 10px 4px 4px; }
 
-/* ---------- 其余微动效 ---------- */
+/* ---------- Remaining micro-animations ---------- */
 .pg-item { transition: background 140ms var(--ease-out, ease-out), transform 180ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)); }
 .pg-item:hover { transform: translateX(2px); }
 .pg-sync-chip { transition: color 240ms var(--ease-out, ease-out), border-color 240ms var(--ease-out, ease-out), background 240ms var(--ease-out, ease-out); }
@@ -1832,13 +1853,13 @@ html, body {
   to { opacity: 1; transform: none; }
 }
 
-/* ObjDir：双栏占满剩余高度，两栏各自内滚 */
+/* ObjDir: two columns filling the remaining height, each column scrolling internally */
 .objdir { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: stretch; }
 .objdir-left { height: 100%; min-height: 0; overflow: auto; border-radius: 10px; }
 .objdir-right { min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .objdir-right > .panel { flex: 1; min-height: 0; overflow: auto; }
 
-/* 面包屑路径栏 */
+/* Breadcrumb path bar */
 .crumb {
   display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
   padding: 8px 10px; margin-bottom: 12px;
@@ -1854,7 +1875,7 @@ html, body {
 .crumb a:hover { background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
 .crumb .sep { color: var(--ui-text-muted, #888); }
 
-/* 表格过滤框 */
+/* Table filter box */
 .filter-input {
   width: 240px; padding: 6px 10px; margin-bottom: 10px;
   border: 1px solid var(--ui-border); border-radius: 6px;
@@ -1865,7 +1886,7 @@ html, body {
 .filter-input:focus { border-color: var(--ui-accent); width: 300px; }
 .filter-input::placeholder { color: var(--ui-text-muted, #888); }
 
-/* 表格头信息行 */
+/* Table header meta row */
 .table-meta { color: var(--ui-text-muted); margin: 0 0 8px; font-size: 12.5px; flex: 0 0 auto; }
 
 .panel {
@@ -1968,7 +1989,7 @@ html, body {
   animation: ntl-fade-in-up calc(240ms * var(--motion-scale, 1)) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
-/* ---- 调试页（客户端/服务器运行参数） ---- */
+/* ---- Debug page (client/server runtime parameters) ---- */
 .dbg-panel { max-width: 720px; }
 
 .dbg-row {
@@ -2002,7 +2023,7 @@ html, body {
 }
 .dbg-input:focus { border-color: var(--ui-accent, #66ccff); outline: none; }
 
-/* 拨动开关 */
+/* Toggle switches */
 .dbg-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
 .dbg-switch input { display: none; }
 .dbg-switch i {
@@ -2059,7 +2080,7 @@ html, body {
   padding: 1px 5px; border-radius: 4px;
 }
 
-/* 主页底部：调试入口条 */
+/* Home page bottom: debug entry bar */
 .dbg-entry {
   display: flex;
   align-items: center;
@@ -2081,7 +2102,7 @@ html, body {
 .dbg-entry-txt b { margin-right: 6px; }
 .dbg-entry-state { font-size: 12px; color: var(--ui-text-muted, #888); }
 
-/* 终端实时镜像 */
+/* Live terminal mirror */
 .dbg-term-wrap { margin-top: 16px; }
 .dbg-term-head {
   display: flex; align-items: center; gap: 8px;
@@ -2127,7 +2148,7 @@ html, body {
 /* spinner row */
 .loading-row { display: flex; align-items: center; gap: 10px; color: var(--ui-text-muted); padding: 8px 0; }
 
-/* 编排 ⇄ 汇编 同步状态 */
+/* Orchestration ⇄ assembly sync status */
 .pg-sync-chip {
   font-size: 12px; padding: 3px 10px; border-radius: 999px;
   border: 1px solid rgba(66, 194, 122, 0.6); color: #7fd8a4;
@@ -2149,7 +2170,7 @@ html, body {
 ::-webkit-scrollbar-thumb { background: var(--ui-background-2, #333); border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--ui-background-1, #555); border: 3px solid transparent; background-clip: padding-box; }
 
-/* ---------- 加载进度条（osu ExpandingBar 式 3px 细条 + 百分比） ---------- */
+/* ---------- Loading progress bar (osu ExpandingBar-style 3px thin bar + percent) ---------- */
 
 #resed-load { margin-top: 12px; min-height: 22px; }
 
@@ -2159,7 +2180,7 @@ html, body {
   margin: 6px 0 4px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.07);
-  /* 裁掉巡游 fill 越出轨道的部分（margin-left 100% + 自身 30% 宽） */
+  /* Clip the roaming fill's part that overflows the track (margin-left 100% + its own 30% width) */
   overflow: hidden;
 }
 
@@ -2174,8 +2195,9 @@ html, body {
 
 .loadbar > i.indet {
   width: 30%;
-  /* 基态必须与 loadbar-indet 的 from 一致：动画采样晚于首次绘制一帧时，
-     否则会先以 margin-left:0 贴左缘画出一帧再跳回起点（闪现）。 */
+  /* The base state must match loadbar-indet's "from": animation sampling happens one frame
+     after first paint, otherwise one frame is painted pinned to the left edge at margin-left:0
+     before jumping back to the start (flash). */
   margin-left: -30%;
   animation: loadbar-indet 1.2s var(--ease-out, ease-out) infinite;
 }
@@ -2242,11 +2264,11 @@ html, body {
   color: var(--ui-text, #eee);
 }
 
-/* 组内任一子项 active 时组头高亮 */
+/* Group header highlights when any child item is active */
 #nav .nav-group-btn.has-active { color: var(--ui-text, #eee); }
 #nav .nav-group-btn.has-active .ico { color: var(--ui-accent); }
 
-/* 第二级：grid-template-rows 0fr -> 1fr 展开/收起（纯 CSS 动画，无 JS 计时） */
+/* Second level: grid-template-rows 0fr -> 1fr expand/collapse (pure CSS animation, no JS timing) */
 #nav .nav-sub {
   display: grid;
   grid-template-rows: 0fr;
@@ -2255,7 +2277,7 @@ html, body {
 #nav .nav-item.open .nav-sub { grid-template-rows: 1fr; }
 #nav .nav-sub-inner { overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding-left: 14px; }
 
-/* 子项：左侧竖轨 + 缩进 */
+/* Child items: left vertical rail + indent */
 #nav .nav-sub a { position: relative; padding-left: 10px; font-weight: 500; font-size: 13px; }
 #nav .nav-sub a::after {
   content: '';
@@ -2266,7 +2288,7 @@ html, body {
 }
 #nav .nav-item.open > .nav-sub a::after { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
 
-/* ==== 占位页 + Appearance 页 ==== */
+/* ==== Placeholder page + Appearance page ==== */
 .placeholder-panel {
   display: flex;
   align-items: center;
@@ -2391,8 +2413,8 @@ html, body {
 .chip.active { border-color: var(--ui-accent); color: var(--ui-accent); }
 .sc-x-meta { margin: 10px 2px; font-size: 12px; color: var(--ui-text-muted, #888); }
 .sc-x-table, .sc-result-wrap { overflow: auto; max-height: 62vh; }
-/* 导出普查 / 对照表：带框滚动卡片（#content 一屏原则下滚动内收）；
-   .sc-map 复用本类作为 mapping 表的包裹层 */
+/* Export census / mapping table: framed scrolling cards (scrolling pushed inward under the #content one-screen principle);
+   .sc-map reuses this class as the mapping table's wrapper */
 .sc-x-table {
   border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
   background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
@@ -2434,7 +2456,7 @@ html, body {
   animation-delay: calc(var(--i, 0) * 20ms);
 }
 
-/* 主题切换：颜色平滑过渡 */
+/* Theme switching: smooth color transitions */
 body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   transition:
     background-color calc(180ms * var(--motion-scale, 1)) ease-out,
@@ -2483,7 +2505,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .sh-tab-close:hover { color: #ff8787; background: color-mix(in srgb, #ff8787 14%, transparent); }
 .sh-shellpick {
-  margin-bottom: 7px;   /* 抬离 tabbar 下边线（标签保持贴线） */
+  margin-bottom: 7px;   /* lift off the tabbar's bottom edge (tabs stay flush with the line) */
   padding: 5px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
   border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; font-family: inherit;
 }
@@ -2509,9 +2531,10 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sh-scan:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
 .sh-scan:disabled { opacity: 0.6; cursor: wait; }
 
-/* ==== Address Space（地址空间只读检查器）====
- * 布局：页头（目标选择器/刷新在 page-head-actions）+ as-wrap 双栏填充式，
- * 左=汇总卡+区域表，右=hex 预览。区域表/预览各自内部滚动，视图本体不滚。
+/* ==== Address Space (read-only virtual memory inspector) ====
+ * Layout: page header (target picker/refresh in page-head-actions) + as-wrap two-column fill layout,
+ * left = summary card + region table, right = hex preview. Region table/preview each scroll internally,
+ * the view itself doesn't scroll.
  */
 
 .as-pick {
@@ -2521,7 +2544,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .as-pick:focus { border-color: var(--ui-accent); outline: none; }
 
-/* 页头操作按钮：幽灵样式（与 as-pick 同族） */
+/* Header action buttons: ghost style (same family as as-pick) */
 .as-btn {
   padding: 5px 12px; background: transparent; color: var(--ui-text, #ddd);
   border: 1px solid var(--ui-border, #333); border-radius: 5px;
@@ -2560,7 +2583,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 
 .as-summary { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
 
-/* 系统宏观数据：独立排布（与进程无关），弱化色调 */
+/* System macro stats: laid out separately (process-independent), subdued tones */
 .as-sys {
   display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
   font-size: 12px; color: var(--ui-text-muted, #999);
@@ -2570,7 +2593,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-sys .k { color: var(--ui-text-muted, #888); font-size: 11px; }
 .as-sys .v { color: var(--ui-text, #ccc); font-weight: 600; margin-right: 6px; }
 
-/* 进程数据小表 */
+/* Process data small tables */
 .as-mini { display: flex; flex-direction: column; }
 .as-mini .k { color: var(--ui-text-muted, #888); font-size: 11px; }
 .as-mini .v { font-size: 12px; font-weight: 600; }
@@ -2591,9 +2614,9 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-mini-table td.k { color: var(--ui-text-muted, #999); font-size: 11px; }
 .as-mini-table td.v { font-weight: 600; font-family: var(--moslab-font-mono, monospace); font-size: 11.5px; }
 
-/* taskmgr 式进程选择器（弹层比入口宽；页头 actions 行首向右延伸，z-index 高于侧栏） */
+/* taskmgr-style process picker (popup wider than the entry; the header actions row extends rightward, z-index above the sidebar) */
 .as-picker { position: relative; }
-/* 右对齐锚定：picker 靠近视口右缘时弹层向左展开，不撑出横向滚动 */
+/* Right-aligned anchoring: when the picker is near the viewport's right edge the popup opens leftward, no horizontal scrollbar */
 .as-picker--right .as-pop { left: auto; right: 0; }
 .as-pop {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
@@ -2615,7 +2638,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .as-pop-head .pid { text-align: right; }
 .as-pop-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 6px; }
-/* 弹层列表滚动条提亮（全局 thumb #333 在 surface 上对比不足，形同隐形） */
+/* Brightened popup list scrollbar (the global #333 thumb has too little contrast on surface, effectively invisible) */
 .as-pop-list::-webkit-scrollbar { width: 12px; }
 .as-pop-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ui-text-muted, #999) 45%, transparent); border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
 .as-pop-list::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ui-text-muted, #aaa) 70%, transparent); border: 3px solid transparent; background-clip: padding-box; }
@@ -2632,7 +2655,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-pop-item .img { color: var(--ui-text-muted, #999); font-family: var(--moslab-font-mono, monospace); font-size: 11px; }
 .as-pop-more { padding: 6px 10px; font-size: 11px; color: var(--ui-text-muted, #888); }
 
-/* 区域表滚动哨兵（位于滚动容器底部） */
+/* Region table scroll sentinel (at the scroll container's bottom) */
 .as-sentinel { padding: 6px 0 2px; text-align: center; min-height: 26px; }
 
 .as-regions {
@@ -2664,7 +2687,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .as-tag.st-free { background: color-mix(in srgb, #888 15%, transparent); color: #999; }
 .as-tag.st-reserve { background: color-mix(in srgb, #ffcc66 16%, transparent); color: #ffcc66; }
-/* 保护属性色板（与状态 tag 同风格） */
+/* Protection attribute palette (same style as the state tags) */
 .as-tag.pt-readonly { background: color-mix(in srgb, #66cc99 14%, transparent); color: #66cc99; }
 .as-tag.pt-readcopy { background: color-mix(in srgb, #7fd0ff 14%, transparent); color: #7fd0ff; }
 .as-tag.pt-execute_read { background: color-mix(in srgb, #66cc99 14%, transparent); color: #8fe0b8; }
@@ -2689,7 +2712,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-hexline .hx .z { color: var(--ui-text-muted, #555); }
 .as-hexline .asc { color: #7fd0ff; }
 
-/* ---------- 进程版块（Processes）：taskmgr 式列表 + 全屏叠加详情 ---------- */
+/* ---------- Processes section: taskmgr-style list + full-screen overlay detail ---------- */
 .proc-toolbar { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .proc-toolbar .dbg-input { width: 260px; }
 .proc-toolbar .as-btn.on { border-color: var(--ui-accent); color: var(--ui-accent); }
@@ -2701,8 +2724,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
   background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
 }
-/* 列模板来自 --proc-cols（Name 列 minmax(0,1fr) 消除 min-content 撑爆，
-   深度缩进只作用于 Name 单元格内部；其余列可拖拽调宽并持久化） */
+/* Column template from --proc-cols (Name column minmax(0,1fr) removes the min-content blowout,
+   depth indentation only acts inside the Name cell; other columns drag-resizable and persisted) */
 .proc-head, .proc-row {
   display: grid;
   grid-template-columns: var(--proc-cols, minmax(0,1fr) 72px 76px 60px 92px 64px);
@@ -2733,13 +2756,13 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .proc-row .pid, .proc-row .ppid { color: var(--ui-text-muted, #888); }
 .proc-row .ws, .proc-row .cpu { color: var(--ui-text-muted, #888); text-align: right; }
 .proc-row .th { text-align: right; }
-/* 新进程着色（借鉴 TaskExplorer：新增行 #00FF7F 绿色渐隐） */
+/* New-process highlighting (modeled on TaskExplorer: new rows fade from #00FF7F green) */
 .proc-row.row-new { animation: proc-new 2s ease-out both; }
 @keyframes proc-new {
   0% { background: color-mix(in srgb, #00ff7f 20%, transparent); }
   100% { background: transparent; }
 }
-/* 全屏叠加详情（osu! 式：整屏滑入，返回/Esc 关闭） */
+/* Full-screen overlay detail (osu! style: slides in over the whole screen, Back/Esc closes) */
 .proc-overlay {
   position: fixed; inset: 0; z-index: 2900;
   display: flex; flex-direction: column;
@@ -2763,8 +2786,9 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .proc-ov-meta { margin: 6px 0 0; font-size: 12px; color: var(--ui-text-muted, #999); }
 .proc-ov-meta b { color: var(--ui-text, #ccc); font-weight: 600; }
-/* 顶部 padding 必须为 0：body 是滚动容器，sticky 表头粘在其可视区顶，
-   若有上内边距，滚过的行会从表头与顶栏之间的缝隙露出 */
+/* Top padding must be 0: body is the scroll container and the sticky header sticks to the top
+   of its visible area; with top padding, scrolled rows would peek out through the gap between
+   header and top bar */
 .proc-ov-body { flex: 1; overflow: auto; padding: 0 20px 12px; }
 .proc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .proc-table th {
@@ -2778,14 +2802,14 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .proc-table td.num { text-align: right; color: var(--ui-text-muted, #888); }
 .proc-table .mod-off { color: var(--ui-text-muted, #777); font-size: 11px; }
 
-/* ---------- 同步对象版块（Sync Objects）：实验台 + 系统枚举（手风琴，互斥展开） ---------- */
+/* ---------- Sync Objects section: lab bench + system enumeration (accordion, mutually exclusive expansion) ---------- */
 .sync-sec {
   margin-top: 14px; padding: 10px 14px;
   border: 1px solid var(--ui-border, #2a2a2a); border-radius: 10px;
   background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
   display: flex; flex-direction: column; min-height: 0;
 }
-/* 展开的系统枚举区吃满剩余高度，表格在区内滚动（页面本体不滚） */
+/* The expanded system enumeration section consumes the remaining height, the table scrolls inside it (the page itself doesn't scroll) */
 .sync-sec#sync-sec-scan.open { flex: 1 1 auto; }
 .sync-sec-head {
   display: flex; align-items: center; gap: 10px;
@@ -2802,11 +2826,12 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   transition: transform calc(150ms * var(--motion-scale, 1)) ease;
 }
 .sync-sec.open .sync-chevron { transform: rotate(45deg); }
-/* 折叠/展开：grid 行高过渡。两侧必须同构（minmax(0,0fr) ↔ minmax(0,1fr)），
-   0fr ↔ minmax(0,1fr) 单位结构不同 Chrome 不插值 → 硬切 + 折叠瞬间布局错位 */
+/* Collapse/expand: grid row-height transition. Both sides must be structurally identical
+   (minmax(0,0fr) ↔ minmax(0,1fr)); 0fr ↔ minmax(0,1fr) differ in unit structure so Chrome
+   won't interpolate → hard cut + momentary layout misalignment on collapse */
 .sync-sec-body {
   display: grid; grid-template-rows: minmax(0, 0fr); opacity: 0;
-  min-height: 0;   /* flex 子项收缩许可：缺了它 8617px 内容会把整个区域撑破 */
+  min-height: 0;   /* flex child shrink permission: without it, 8617px of content blows the section apart */
   transition: grid-template-rows calc(180ms * var(--motion-scale, 1)) cubic-bezier(0.16, 1, 0.3, 1),
               opacity calc(180ms * var(--motion-scale, 1)) cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -2891,7 +2916,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sync-more { padding: 5px 10px; font-size: 11.5px; color: var(--ui-text-muted, #888); }
 .sync-placeholder { padding: 26px 10px; text-align: center; font-size: 12.5px; color: var(--ui-text-muted, #777); }
 
-/* ---------- 调度版块（Scheduling）：每核占用 + 优先级实验台 + 调度差分 ---------- */
+/* ---------- Scheduling section: per-core usage + priority lab + scheduling delta ---------- */
 .sched-base {
   margin-top: 14px; padding: 10px 14px;
   border: 1px solid var(--ui-border, #2a2a2a); border-radius: 10px;
@@ -2967,14 +2992,17 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   transition: border-color 120ms ease, color 120ms ease;
 }
 .sched-tstep:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
-.sched-scan-meta-row {
-  display: flex; gap: 18px; font-size: 12px; color: var(--ui-text-muted, #999);
+/* Delta table scrolls inside its section. The accordion clips content
+   (overflow hidden on .sync-sec-inner); without a scrollbar the rows
+   beyond the viewport would be unreachable. */
+.sched-scan { flex: 1; min-height: 0; overflow-y: auto; }
+.sched-scan-meta-row { display: flex; gap: 18px; font-size: 12px; color: var(--ui-text-muted, #999);
   margin-bottom: 8px;
 }
 .sched-scan-meta-row b { color: var(--ui-text, #ddd); font-weight: 600; }
 .sched-empty { text-align: center; color: var(--ui-text-muted, #888); padding: 16px 0; }
 
-/* ==== Inspector（检视叠加卡片）：轻触数字/地址/大小/字符/模块弹出解读 ==== */
+/* ==== Inspector (overlay cards): tap a number/address/size/character/module to pop an interpretation ==== */
 [data-inspect] { cursor: zoom-in; transition: color 120ms ease; }
 [data-inspect]:hover { color: var(--ui-accent, #7fd0ff); }
 .insp-pop {
@@ -3020,7 +3048,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .insp-empty { color: var(--ui-text-muted, #888); padding: 6px 0; }
 .insp-pop .dim { color: var(--ui-text-muted, #888); }
 
-/* ==== 计算器 / 日期时间工具（叠加面板） ==== */
+/* ==== Calculator / date-time tool (overlay panel) ==== */
 .calc-overlay { position: fixed; inset: 0; z-index: 3100; display: flex; align-items: flex-start; justify-content: center; padding: 60px 20px 20px; }
 .calc-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); animation: insp-in calc(140ms * var(--motion-scale, 1)) ease-out both; }
 .calc-panel {
@@ -3072,7 +3100,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .calc-adj-unit { padding: 3px 6px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-family: inherit; font-size: 12px; }
 .calc-adj-res { font-size: 11.5px; color: var(--ui-accent, #7fd0ff); }
 
-/* ---------- 经典 IPC 模拟（classicipc） ---------- */
+/* ---------- Classic IPC simulation (classicipc) ---------- */
 .ipc-body { padding: 4px 0 10px; }
 .ipc-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ipc-speed { padding: 4px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-family: inherit; font-size: 12px; }
@@ -3088,7 +3116,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .ipc-strat.on { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); color: var(--ui-text, #eee); border-color: color-mix(in srgb, var(--ui-accent) 45%, transparent); }
 .ipc-stage-wrap { margin-top: 12px; }
 
-/* 哲学家进餐 */
+/* Dining philosophers */
 .ipc-phil-stage { position: relative; width: 300px; height: 244px; margin: 4px auto 0; }
 .ipc-phil-center {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -3120,7 +3148,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   border: 1px solid rgba(237, 17, 33, 0.45);
 }
 
-/* 读者-写者 */
+/* Readers-writers */
 .ipc-rw { display: flex; flex-direction: column; gap: 8px; max-width: 660px; }
 .ipc-rw-res {
   width: 170px; height: 44px; border-radius: 8px;
@@ -3149,7 +3177,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .ipc-rw-meta { display: flex; gap: 16px; font-size: 12px; color: var(--ui-text-muted, #888); }
 
-/* 睡眠理发师 */
+/* Sleeping barber */
 .ipc-barber { display: flex; flex-direction: column; gap: 12px; }
 .ipc-barber-node {
   width: 130px; height: 44px; border-radius: 8px;
@@ -3170,7 +3198,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .ipc-seat:not(:empty) { border-style: solid; }
 .ipc-barber-meta { display: flex; gap: 18px; font-size: 12px; color: var(--ui-text-muted, #888); }
 
-/* classicipc 模拟标识 */
+/* classicipc simulation badge */
 .ipc-sim-tag {
   display: inline-block;
   margin-left: 10px;
@@ -3186,18 +3214,18 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   cursor: help;
 }
 
-/* 模拟版块统一标识：琥珀色描边（与页头「模拟」徽章同色系）。
-   任何纯模拟（不与真实系统交互）的 sync-sec 版块加 .sim 类即可。 */
+/* Unified badge for simulation sections: amber outline (same color family as the header "Simulation" badge).
+   Any pure simulation (no real system interaction) sync-sec section just needs the .sim class. */
 .sync-sec.sim {
   border-color: color-mix(in srgb, #d29922 45%, var(--ui-border, #2a2a2a));
   background: color-mix(in srgb, #d29922 3%, transparent);
 }
 .sync-sec.sim .sync-sec-head h2 { color: #d29922; }
 
-/* classicipc 参数与终止条件 */
+/* classicipc params and termination conditions */
 .ipc-params { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
 .ipc-param { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #888); }
-.ipc-param ui-slider { width: 150px; }   /* 覆盖 :host 240px（osu 滑杆移植件） */
+.ipc-param ui-slider { width: 150px; }   /* overrides :host 240px (osu slider port) */
 .ipc-param b { min-width: 34px; text-align: right; font-size: 11px; color: var(--ui-text, #ddd); font-weight: 600; }
 .ipc-term { padding: 4px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-family: inherit; font-size: 12px; }
 .ipc-term-n { width: 72px; padding: 4px 6px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; }

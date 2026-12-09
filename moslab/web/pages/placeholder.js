@@ -1,7 +1,9 @@
-/* 占位页工厂：新功能模块落地前，导航条目先挂一个标题 + 未实现提示的空页。
+/* Placeholder page factory: before a new feature module lands, the nav entry points to
+   an empty page with a title + not-implemented notice.
  *
- * 用法：export const syscalls = makePage("sys.title");
- * 功能实现后把注册指向真实页面模块即可，NAV_TREE 不用动。
+ * Usage: export const syscalls = makePage("sys.title");
+ * Once the feature is implemented, point the registration at the real page module;
+ * NAV_TREE needs no changes.
  */
 
 import { t } from "../i18n.js";

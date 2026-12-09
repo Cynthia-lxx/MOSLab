@@ -29,7 +29,7 @@ def _image(pe) -> bytes:
 
 
 def _iat_map(pe) -> dict[int, str]:
-    """IAT slot RVA → "dll!function"（含序号导入的 #ordinal 形式）。"""
+    """IAT slot RVA → "dll!function" (including the #ordinal form for ordinal imports)."""
     base = pe.OPTIONAL_HEADER.ImageBase
     m: dict[int, str] = {}
     _ensure_dirs(pe, "imports")
@@ -72,7 +72,7 @@ def disasm(path: str, rva: int = 0, count: int = 200) -> dict:
                 "op": ins.op_str,
                 "section": section_of_rva(pe, ins.address),
             }
-            # rip-relative 目标命中 IAT → 附上 dll!func 注释（IDA 风味）
+            # rip-relative target hits the IAT → attach a dll!func comment (IDA flavor)
             m = _RIP_RE.search(ins.op_str)
             if m:
                 tgt = ins.address + ins.size + int(m.group(2), 16) * (1 if m.group(1) == "+" else -1)
@@ -83,7 +83,7 @@ def disasm(path: str, rva: int = 0, count: int = 200) -> dict:
             items.append(item)
             pos += ins.size
         else:
-            # 无效字节（数据/对齐填充）：标记 db 并跳 1 字节继续线性扫描
+            # invalid bytes (data/alignment padding): emit db and skip 1 byte, continuing the linear sweep
             items.append({
                 "rva": pos, "size": 1,
                 "bytes": f"{img[pos]:02X}",

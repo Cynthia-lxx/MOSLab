@@ -1,14 +1,16 @@
-/* 带进度的加载工具（osu ExpandingBar 风格）。
+/* Loading helpers with progress (osu ExpandingBar style).
  *
- * - apiGetProgress / fetchBytesProgress / fetchBlobProgress：fetch + ReadableStream
- *   按 Content-Length 分段回报进度（服务器未给长度时以 indeterminate 模式展示）。
- * - apiUploadProgress：XMLHttpRequest upload.onprogress（fetch 无上传进度）。
- * - createLoadbar：3px 细进度条 + 百分比标签，finish() 后 300ms 淡出移除。
+ * - apiGetProgress / fetchBytesProgress / fetchBlobProgress: fetch + ReadableStream,
+ *   reports progress in Content-Length chunks (falls back to indeterminate mode
+ *   when the server doesn't provide a length).
+ * - apiUploadProgress: XMLHttpRequest upload.onprogress (fetch has no upload progress).
+ * - createLoadbar: 3px thin progress bar + percent label, fades out and is removed
+ *   300ms after finish().
  */
 
 const frame = (fn) => requestAnimationFrame(fn);
 
-/** 细进度条：{ el, set(loaded, total), indeterminate(), finish() } */
+/** Thin progress bar: { el, set(loaded, total), indeterminate(), finish() } */
 export function createLoadbar(label = "加载中…") {
   const el = document.createElement("div");
   el.className = "loadbar";
@@ -54,7 +56,7 @@ export function createLoadbar(label = "加载中…") {
   return { el, set, indeterminate, finish };
 }
 
-/** 分段读取响应体（进度回调 loaded/total；total 未知为 0）。 */
+/** Read the response body in chunks (progress callback gets loaded/total; total is 0 when unknown). */
 async function readBody(res, onProgress) {
   const total = Number(res.headers.get("content-length")) || 0;
   if (!res.body) {
@@ -85,7 +87,7 @@ function throwHttpError(res, data) {
   throw e;
 }
 
-/** JSON GET，带读取进度。 */
+/** JSON GET with read progress. */
 export async function apiGetProgress(path, params = {}, onProgress) {
   const url = new URL(path, location.origin);
   Object.entries(params).forEach(([k, v]) => {
@@ -100,7 +102,7 @@ export async function apiGetProgress(path, params = {}, onProgress) {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 
-/** 二进制 GET，带读取进度。 */
+/** Binary GET with read progress. */
 export async function fetchBytesProgress(path, onProgress) {
   const res = await fetch(path);
   if (!res.ok) {
@@ -110,7 +112,7 @@ export async function fetchBytesProgress(path, onProgress) {
   return new Uint8Array(await readBody(res, onProgress));
 }
 
-/** Blob GET（打包下载等），带读取进度。 */
+/** Blob GET (bundled downloads etc.) with read progress. */
 export async function fetchBlobProgress(path, onProgress) {
   const res = await fetch(path);
   if (!res.ok) {
@@ -120,7 +122,7 @@ export async function fetchBlobProgress(path, onProgress) {
   return new Blob([await readBody(res, onProgress)]);
 }
 
-/** POST 上传（XMLHttpRequest，带上传进度）。 */
+/** POST upload (XMLHttpRequest, with upload progress). */
 export function apiUploadProgress(path, file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

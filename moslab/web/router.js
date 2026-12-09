@@ -1,9 +1,11 @@
 /* Tiny hash router with page exit/enter orchestration (motion.js).
  *
- * 功能加载简并性：register(name, pageOrLoader) 的 pageOrLoader 既可以是
- * 页面模块对象（含 mount），也可以是 () => import(...) 加载器——加载器
- * 只在页面首次被访问时执行并缓存（loaded），之后访问零额外开销。
- * 新增功能=注册一个加载器，不增加启动成本，也不给其他功能添负担。
+ * Feature-loading degeneracy: the pageOrLoader passed to register(name, pageOrLoader)
+ * can be either a page module object (with mount) or a () => import(...) loader —
+ * the loader only executes on the page's first visit and is cached (loaded),
+ * so subsequent visits cost nothing extra.
+ * Adding a feature = registering one loader: no startup cost, no burden on
+ * other features.
  */
 
 import { enterPage, exitPage } from "./motion.js";
@@ -12,8 +14,9 @@ import { t as translate } from "./i18n.js";
 import { syncNav } from "./nav.js";
 
 const routes = new Map();
-const loaded = new Map();   // name -> 已解析页面模块（加载器结果缓存）
+const loaded = new Map();   // name -> resolved page module (loader result cache)
 const DEFAULT_ROUTE = "settings";
+let booted = false;         // initial render: nav groups stay collapsed per spec
 
 export function register(name, page) {
   routes.set(name, page);
@@ -33,11 +36,11 @@ export function query() {
 }
 
 let navigating = false;
-let pendingNav = false;   // 导航进行中到达的 hashchange：记一笔，当前渲染完成后补渲染
-// 之前直接 return 丢弃——慢 mount 期间用户的点击被静默吞掉，
-// 表现为「地址栏变了但页面不动」。
+let pendingNav = false;   // hashchange arriving mid-navigation: note it, re-render after the current render finishes
+// Previously we returned early and dropped it — clicks during a slow mount were
+// silently swallowed, showing as "the address bar changed but the page didn't".
 
-/** 解析注册项：加载器执行一次并缓存；返回带 mount 的页面对象。 */
+/** Resolve a registered entry: run the loader once and cache it; returns the page object with mount. */
 async function resolvePage(name, entry) {
   if (typeof entry !== "function") return entry;
   if (loaded.has(name)) return loaded.get(name);
@@ -50,7 +53,7 @@ async function resolvePage(name, entry) {
   return resolved;
 }
 
-/** 加载/挂载失败时的兜底页（不吞错误信息，保证内容可见可导航）。 */
+/** Fallback page for load/mount failures (never swallows the error, keeps content visible and navigable). */
 function fallbackPage(name, err) {
   return {
     async mount(el) {
@@ -70,19 +73,23 @@ export async function render(content) {
   document.querySelectorAll("#nav a").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === name);
   });
-  syncNav(document.getElementById("nav"), name);
+  syncNav(document.getElementById("nav"), name, { expand: booted });
+  booted = true;
   await exitPage(content);
   content.replaceChildren();
-  // 慢加载兜底：懒加载模块/挂载耗时 > 250ms 时显示加载动画（CSS 延迟出现，快页不闪）
+  // Slow-load fallback: show a spinner when a lazy module/mount takes over 250ms
+  // (CSS delay before it appears, so fast pages never flash it)
   const loading = document.createElement("div");
   loading.className = "route-loading";
   loading.innerHTML = `<div class="route-loading-box"><span class="route-loading-ring"></span><span>${translate("加载中…")}</span></div>`;
   content.appendChild(loading);
   const el = document.createElement("div");
-  // page-entering 在 mount 之前就挂上：page-waiting 暂停动画、page-hidden
-  // 锁 opacity:0 —— mount 中的中间态绝不以全亮先被绘制；起播空窗期
-  // （摘 paused → animationstart 之间的延迟）也由 page-hidden 继续锁定，
-  // enterPage 在 animationstart 时才摘除。加载动画独立于 page 容器，不受此锁影响。
+  // page-entering is attached before mount: page-waiting pauses animations and
+  // page-hidden locks opacity:0 — intermediate mount states are never painted
+  // at full brightness first; the gap before animation start (between removing
+  // paused and animationstart) stays locked by page-hidden too, and enterPage
+  // removes it on animationstart. The spinner lives outside the page container,
+  // so it isn't affected by this lock.
   el.className = `page page--${name} page-entering page-waiting page-hidden`;
   content.appendChild(el);
   try {
@@ -92,9 +99,9 @@ export async function render(content) {
     const fb = fallbackPage(name, err);
     await fb.mount(el);
   } finally {
-    loading.remove();   // 慢加载时可见；快页在 250ms 延迟前就被移除，从未显示
+    loading.remove();   // visible only on slow loads; fast pages remove it before the 250ms delay elapses, so it never shows
   }
-  applyDom(el);   // 挂载后立即按当前语言刷新 [data-i18n-*]（静态骨架直接出译文）
+  applyDom(el);   // refresh [data-i18n-*] right after mount in the current language (static skeleton gets translations immediately)
   enterPage(el);
 }
 
@@ -106,7 +113,7 @@ export function start(content) {
       do {
         pendingNav = false;
         await render(content);
-      } while (pendingNav);   // 渲染期间又来了新目标：用最新 hash 补一轮
+      } while (pendingNav);   // a new target arrived during render: run another round with the latest hash
     })().finally(() => { navigating = false; });
   });
   return render(content);

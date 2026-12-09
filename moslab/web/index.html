@@ -6,7 +6,8 @@
   <link rel="icon" href="data:,">
   <title>MOSLab</title>
   <script>
-    // 防闪引导：在样式表应用前恢复上次选择的主题与语言（默认英文）
+    // Anti-flash bootstrap: restore the previously chosen theme and language before the
+    // stylesheets apply (defaults to English)
     document.documentElement.dataset.theme = localStorage.getItem("moslab-theme") || "blue";
     if (localStorage.getItem("moslab-lang") !== "zh") document.documentElement.lang = "en";
   </script>
@@ -17,7 +18,8 @@
   <link rel="stylesheet" href="/motion.css">
 </head>
 <body>
-  <!-- 启动进度 splash：静态骨架零 JS 可见；boot.js 接管进度/条目/耗时后淡出移除 -->
+  <!-- Boot progress splash: static skeleton visible with zero JS; boot.js takes over
+       progress/entries/elapsed time, then fades it out and removes it -->
   <div id="boot-splash">
     <div class="boot-brand">
       <span class="brand-mark">MO</span>
@@ -31,7 +33,8 @@
     <div class="boot-items mono"></div>
   </div>
   <script>
-    // splash 文字本地化：boot.js 是 ES 模块（加载晚于首帧），先在行内按存储的语言换文案防闪
+    // Splash text localization: boot.js is an ES module (loads later than the first frame),
+    // so swap the copy inline per the stored language here to prevent flashing
     if (localStorage.getItem("moslab-lang") === "zh") {
       const el = document.querySelector("#boot-splash .boot-status");
       if (el) el.textContent = "正在联系后端…";
@@ -43,7 +46,7 @@
         <span class="brand-mark">MO</span>
         <span class="brand-name">MOSLab</span>
       </div>
-      <!-- 导航由 nav.js 数据驱动构建（两级结构）；入场索引在构建时内联写入 -->
+      <!-- Navigation is built data-driven by nav.js (two-level structure); entrance indices are inlined at build time -->
       <nav id="nav"></nav>
       <div class="sidebar-foot">
         <div class="side-controls">

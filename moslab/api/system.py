@@ -40,7 +40,7 @@ class ExploreBody(BaseModel):
 
 @router.post("/explore")
 def explore(body: ExploreBody) -> dict:
-    """在资源管理器中定位本地文件/目录（无害 shell-out，仅 explorer /select）。"""
+    """Locate a local file/directory in Explorer (harmless shell-out, explorer /select only)."""
     path = os.path.abspath(body.path)
     if not os.path.exists(path):
         raise MoslabError("sys_path_missing", "文件不存在")

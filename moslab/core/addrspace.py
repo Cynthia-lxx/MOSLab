@@ -1,12 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Address Space（地址空间）：只读的进程虚拟内存检查器。
+"""Address Space: a read-only process virtual-memory inspector.
 
-定位与安全边界：
-- 只读。全部能力基于 VirtualQueryEx / EnumProcessModulesEx / ReadProcessMemory
-  （仅 PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ 打开目标），不触碰任何
-  写原语（VirtualAllocEx / WriteProcessMemory 等在本模块中不存在）。
-- 本进程展示完整细节；远进程以受限权限打开，打不开的（受保护系统进程）逐个跳过。
-- hex 预览有硬上限（默认 256 字节），且只允许落在「已提交且可读」的区域内。
+Positioning and safety boundary:
+- Read-only. All capabilities are based on VirtualQueryEx /
+  EnumProcessModulesEx / ReadProcessMemory (targets opened with only
+  PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ); no write primitive
+  is touched (VirtualAllocEx / WriteProcessMemory etc. do not exist in this
+  module).
+- This process is shown in full detail; remote processes are opened with
+  restricted access and those that cannot be opened (protected system
+  processes) are skipped one by one.
+- The hex preview has a hard cap (default 256 bytes) and is only allowed to
+  land within "committed and readable" regions.
 """
 from __future__ import annotations
 
@@ -36,7 +41,7 @@ MEM_PRIVATE = 0x20000
 MEM_MAPPED = 0x40000
 MEM_IMAGE = 0x1000000
 
-MAX_HEX = 256   # 单次 hex 预览硬上限（字节）
+MAX_HEX = 256   # hard cap per hex preview (bytes)
 
 _READABLE_PROTECT = {
     0x02, 0x04, 0x20, 0x40,   # READONLY, READCOPY, EXECUTE_READ, READWRITE
@@ -52,7 +57,7 @@ class _MBI64(ctypes.Structure):
                         ("RegionSize", ctypes.c_size_t), ("State", wt.DWORD),
                         ("Protect", wt.DWORD), ("Type", wt.DWORD), ("__alignment2", wt.DWORD)]
         _fields_ = [("_s", _S), ("RegionSize", ctypes.c_size_t)]
-    _anonymous_ = ["_u", "_s"]   # 双层展平：mbi.BaseAddress / mbi.RegionSize 直取
+    _anonymous_ = ["_u", "_s"]   # double flattening: mbi.BaseAddress / mbi.RegionSize accessed directly
     _fields_ = [("_u", _U)]
 
 
@@ -67,7 +72,7 @@ def _protect_name(p: int) -> str:
              0x10: "execute", 0x20: "execute_read", 0x40: "execute_readwrite",
              0x80: "execute_writecopy"}
     base = names.get(p & 0xFF, hex(p & 0xFF))
-    if p & 0x200:   # PAGE_TARGETS_INVALID 等 modifiers 不单列
+    if p & 0x200:   # modifiers such as PAGE_TARGETS_INVALID are not listed separately
         base += "+"
     return base
 
@@ -86,17 +91,19 @@ def _close(h: int) -> None:
         k32.CloseHandle(h)
 
 
-# ---- 进程友好名（exe 版本资源 FileDescription，即任务管理器显示名） ----
-# 渐进策略：list_processes 本体毫秒级返回（desc 仅回填缓存中已有的）；
-# 缺失项交给后台 daemon 线程补（每 exe 一次版本资源读取，路径级缓存），
-# 补完置 desc_ready，前端延迟后补拉一次即可拿到。
+# ---- process friendly names (exe version-resource FileDescription, i.e. the Task Manager display name) ----
+# Progressive strategy: list_processes itself returns in milliseconds (desc
+# only backfills entries already in the cache); missing items are handed to a
+# background daemon thread (one version-resource read per exe, cached by
+# path); once filled desc_ready is set and the frontend re-pulls once after a
+# delay to get them.
 _desc_lock = threading.Lock()
-_desc_by_path: dict[str, str] = {}     # exe 完整路径 -> FileDescription（"" = 无版本信息）
-_desc_pending: set[str] = set()        # 已 kick、尚未完成读取的路径
+_desc_by_path: dict[str, str] = {}     # full exe path -> FileDescription ("" = no version info)
+_desc_pending: set[str] = set()        # paths kicked but not yet finished reading
 
 
 def _version_fields(path: str) -> dict:
-    """读 exe/dll 版本资源的常用 StringFileInfo 字段；任何失败返回 {}（只读文件访问）。"""
+    """Read common StringFileInfo fields from an exe/dll version resource; returns {} on any failure (read-only file access)."""
     try:
         size = ver.GetFileVersionInfoSizeW(path, None)
         if not size:
@@ -111,7 +118,7 @@ def _version_fields(path: str) -> dict:
                 or vlen.value < 4 or not p.value):
             return {}
         lang_cp = ctypes.cast(p, ctypes.POINTER(wt.DWORD)).contents.value
-        # Translation DWORD：低字 = langID，高字 = codepage（子键形如 040904B0）
+        # Translation DWORD: low word = langID, high word = codepage (subkey like 040904B0)
         prefix = f"\\StringFileInfo\\{(lang_cp & 0xFFFF):04X}{(lang_cp >> 16):04X}\\"
         out = {}
         for key in ("FileDescription", "FileVersion", "ProductName", "CompanyName"):
@@ -126,12 +133,12 @@ def _version_fields(path: str) -> dict:
 
 
 def _file_description(path: str) -> str:
-    """读 exe/dll 版本资源的 FileDescription；任何失败返回 ""（只读文件访问）。"""
+    """Read the FileDescription from an exe/dll version resource; returns "" on any failure (read-only file access)."""
     return _version_fields(path).get("FileDescription", "")
 
 
 def locate(pid: int, addr: int) -> dict:
-    """地址定位：addr 落在哪个区域 / 哪个模块内（含偏移）。只读。"""
+    """Address location: which region / which module addr falls in (with offset). Read-only."""
     h = _open(pid, PROCESS_VM_READ)
     if not h:
         raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
@@ -165,7 +172,7 @@ def locate(pid: int, addr: int) -> dict:
 
 
 def module_info(pid: int, base: int) -> dict:
-    """模块档案：路径 / 映像大小 / 文件 stat / 版本信息。只读。"""
+    """Module profile: path / image size / file stat / version info. Read-only."""
     h = _open(pid, PROCESS_VM_READ)
     if not h:
         raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
@@ -201,17 +208,17 @@ def _fill_desc_thread(paths: list[str]) -> None:
             _desc_pending.discard(path)
     with _desc_lock:
         if not _desc_pending:
-            pass   # 全部补完；desc_ready 由调用方按 pending/缓存判定
+            pass   # all backfilled; desc_ready is decided by the caller from pending/cache
 
 
 def _desc_ready_for(paths: list[str]) -> bool:
-    """当前这批进程的友好名是否全部就绪（缓存命中或判定为无版本信息）。"""
+    """Whether the friendly names for this batch of processes are all ready (cache hit or judged to have no version info)."""
     with _desc_lock:
         return all((not p) or (p in _desc_by_path and p not in _desc_pending) for p in paths)
 
 
 def _kick_desc_fill(paths: list[str]) -> None:
-    """把缺 desc 的路径交给后台线程补（不阻塞调用方）。"""
+    """Hand paths missing desc to a background thread (never blocks the caller)."""
     with _desc_lock:
         missing = [p for p in paths if p and p not in _desc_by_path and p not in _desc_pending]
         _desc_pending.update(missing)
@@ -220,7 +227,7 @@ def _kick_desc_fill(paths: list[str]) -> None:
 
 
 def list_processes() -> dict:
-    """可枚举的进程列表（打不开的只给名字尽力而为；desc 渐进回填）。"""
+    """Enumerable process list (best-effort name-only for unopenable ones; desc backfilled progressively)."""
     n = 4096
     arr = (wt.DWORD * n)()
     needed = wt.DWORD()
@@ -250,7 +257,7 @@ def list_processes() -> dict:
 
 
 def _walk_regions(h: int, max_addr: int):
-    """从 0 走到 max_addr，产出 (mbi)。VirtualQueryEx 失败即止。"""
+    """Walk from 0 to max_addr, yielding (mbi). Stops on VirtualQueryEx failure."""
     addr = 0
     mbi = _MBI64()
     while addr < max_addr:
@@ -258,9 +265,9 @@ def _walk_regions(h: int, max_addr: int):
         if not res:
             break
         yield mbi
-        if mbi.RegionSize == 0:   # 防御：步进为 0 会死循环
+        if mbi.RegionSize == 0:   # defensive: a zero stride would loop forever
             break
-        addr += mbi.RegionSize   # 64 位线性推进（32 位截断会在 4GB 边界回卷死循环）
+        addr += mbi.RegionSize   # 64-bit linear advance (32-bit truncation would wrap at the 4GB boundary and loop forever)
 
 
 class MODULEINFO(ctypes.Structure):
@@ -269,7 +276,7 @@ class MODULEINFO(ctypes.Structure):
 
 
 def _module_map(h: int) -> dict:
-    """模块基址 -> {name, path}（打不开 VM_READ 的进程返回空表）。"""
+    """Module base -> {name, path} (returns an empty table for processes whose VM_READ cannot be opened)."""
     needed = wt.DWORD()
     arr = (ctypes.c_void_p * 4096)()
     LIST_MODULES_ALL = 0x03
@@ -294,12 +301,12 @@ def _module_map(h: int) -> dict:
 
 
 def _module_records(h: int) -> list:
-    """[{base, name, path, size}]，按基址升序。"""
+    """[{base, name, path, size}], sorted by base ascending."""
     return [{"base": b, **v} for b, v in sorted(_module_map(h).items())]
 
 
 def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = True) -> dict:
-    """区域列表（分页）+ 模块映射。commit_only 只看已提交区域。"""
+    """Region list (paginated) + module mapping. commit_only shows committed regions only."""
     h = _open(pid, PROCESS_VM_READ)
     if not h:
         raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
@@ -351,7 +358,7 @@ def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = Tru
 
 
 def summary(pid: int) -> dict:
-    """汇总卡：内存负载 + 区域聚合。"""
+    """Summary card: memory load + region aggregation."""
     class MEMORYSTATUSEX(ctypes.Structure):
         _fields_ = [("dwLength", wt.DWORD), ("dwMemoryLoad", wt.DWORD),
                     ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
@@ -404,7 +411,7 @@ def summary(pid: int) -> dict:
 
 
 def hex_preview(pid: int, addr: int, length: int = 128) -> dict:
-    """有界只读预览：addr 必须落在目标进程「已提交且可读」的区域内。"""
+    """Bounded read-only preview: addr must fall within a "committed and readable" region of the target process."""
     length = max(1, min(int(length), MAX_HEX))
     h = _open(pid, PROCESS_VM_READ)
     if not h:

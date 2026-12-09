@@ -1,7 +1,8 @@
-"""用户数据库（SQLite）：保存编排程序与 PE 导出库缓存。
+"""User database (SQLite): stores orchestration programs and the PE export library cache.
 
-位于 data/user.db（随仓库忽略）。所有访问经模块级锁串行化；sqlite3 连接
-以 check_same_thread=False 打开、由锁保护。
+Lives at data/user.db (git-ignored). All access is serialized by a
+module-level lock; the sqlite3 connection is opened with
+check_same_thread=False and protected by that lock.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Any
 
 from moslab.core.errors import MoslabError
 
-# 打包（PyInstaller EXE / fspack dist）：数据库放 exe 旁边（portable）；开发模式放项目根
+# Packaging (PyInstaller EXE / fspack dist): database sits next to the exe (portable); dev mode uses the project root
 from moslab.core.apppaths import base_dir as _base_dir
 
 _DB_PATH = _base_dir() / "data" / "user.db"
@@ -71,10 +72,10 @@ def _conn() -> sqlite3.Connection:
     return _CONN
 
 
-# ---------------- 编排程序 ----------------
+# ---------------- Orchestration programs ----------------
 
 def save_program(name: str, program: list[dict], asm_text: str = "") -> dict:
-    """按名称 upsert 保存编排。"""
+    """Upsert an orchestration by name."""
     now = time.time()
     with _LOCK:
         c = _conn()
@@ -125,10 +126,10 @@ def _program_row(row: sqlite3.Row) -> dict:
     }
 
 
-# ---------------- PE 导出库缓存 ----------------
+# ---------------- PE export library cache ----------------
 
 def save_library(modules: dict[str, dict], built_at: float) -> None:
-    """整库写入（单事务覆盖旧缓存）。"""
+    """Write the whole library (single transaction overwriting the old cache)."""
     with _LOCK:
         c = _conn()
         c.execute("BEGIN")
@@ -158,7 +159,7 @@ def save_library(modules: dict[str, dict], built_at: float) -> None:
 
 
 def load_library() -> dict[str, dict] | None:
-    """读取缓存的整库；无缓存返回 None。"""
+    """Read the cached whole library; returns None if no cache exists."""
     with _LOCK:
         c = _conn()
         mods = {r["name"]: r["path"] for r in
@@ -195,11 +196,11 @@ def library_built_at() -> float | None:
     return float(row["value"]) if row else None
 
 
-# ---------------- PE 资源拆包归档 ----------------
+# ---------------- PE resource pack archives ----------------
 
 def save_archive(file_name: str, content: bytes, count: int,
                  manifest: list[dict]) -> int:
-    """存一份资源打包 zip（BLOB），返回归档 id。"""
+    """Store a resource pack zip (BLOB) and return the archive id."""
     with _LOCK:
         c = _conn()
         cur = c.execute(
@@ -213,7 +214,7 @@ def save_archive(file_name: str, content: bytes, count: int,
 
 
 def list_archives() -> list[dict]:
-    """归档列表（不含 BLOB 本体）。"""
+    """Archive list (without the BLOB payload)."""
     with _LOCK:
         rows = _conn().execute(
             "SELECT id, file_name, created_at, size, count FROM resource_archives "
@@ -222,7 +223,7 @@ def list_archives() -> list[dict]:
 
 
 def get_archive(aid: int) -> dict:
-    """取一份归档（含 content BLOB 与 manifest）。"""
+    """Fetch one archive (including the content BLOB and manifest)."""
     with _LOCK:
         row = _conn().execute(
             "SELECT * FROM resource_archives WHERE id=?", (aid,)).fetchone()

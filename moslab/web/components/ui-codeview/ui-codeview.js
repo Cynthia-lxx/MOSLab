@@ -62,8 +62,8 @@ function esc(s) {
 }
 
 function colorOps(op, row = null) {
-  // rip-relative 地址 → 先占位并算出绝对目标；裸 hex 立即数 → 可点击（有行上下文时）；
-  // 寄存器 → .reg。占位符先换出，避免内部 0x… 被二次包装。
+  // rip-relative addresses → placeholder first, absolute target computed later; bare hex immediates → clickable (with row context);
+  // registers → .reg. Placeholders are swapped out first to avoid inner 0x… being double-wrapped.
   const rips = [];
   let html = esc(op).replace(/\[rip\s*([+-])\s*(0x[0-9a-fA-F]+)\]/gi, (m, sign, hx) => {
     const idx = rips.length;
@@ -222,7 +222,7 @@ export class UiCodeViewElement extends HTMLElement {
       if (more.length) this.appendRows(more);
     } finally {
       this._loadingMore = false;
-      // 追加后可能仍不满足滚动条件（页太小），继续补页
+      // After appending, the scroll condition may still not be met (page too small); keep appending
       this._maybeLoadMore();
     }
   }

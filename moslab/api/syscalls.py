@@ -1,4 +1,4 @@
-"""Syscalls 端点：ntdll 导出普查、白名单目录、白名单调用。"""
+"""Syscalls endpoints: ntdll export census, whitelist catalog, whitelisted invocation."""
 
 from __future__ import annotations
 

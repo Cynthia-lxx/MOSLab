@@ -1,14 +1,16 @@
-/* 进程版块（进程与线程 · 1）：进程/线程/作业的枚举与状态。
+/* Processes section (Processes & Threads · 1): enumeration and state of processes/threads/jobs.
  *
- * 快层：/api/procs/list 全量快照（NtQuerySystemInformation，毫秒级），
- *       挂载即加载，树由前端按 ppid 自建；自动刷新默认关闭（手动按钮）。
- * 深层：点击进程 → 全屏叠加界面（overlay）展示线程详情 + 起始地址模块归属。
- * 通用能力：数值/地址/大小一律打 data-inspect（检视）与计算器入口全站可用。
+ * Fast tier: /api/procs/list full snapshot (NtQuerySystemInformation, millisecond-level),
+ *       loaded at mount, tree built by the frontend from ppid; auto-refresh off by default (manual button).
+ * Deep tier: clicking a process → full-screen overlay showing thread details + start-address module attribution.
+ * Shared capability: numbers/addresses/sizes always carry data-inspect (inspect cards), and the
+ *       calculator entry is available site-wide.
  *
- * 列布局借鉴 TaskExplorer（GPL-3.0）的列布局持久化 + 版本号约定：
- * localStorage key 带版本，列定义变更时 bump 作废旧布局。
- * Name 列 minmax(0,1fr)：0 下限消除 min-content 约束，树的深度缩进
- * 只影响 Name 单元格内部，不会撑宽列推挤全行；其余列可拖拽调宽。
+ * Column layout borrows TaskExplorer's (GPL-3.0) column layout persistence + versioning convention:
+ * the localStorage key is versioned; bump it when column definitions change to invalidate old layouts.
+ * Name column minmax(0,1fr): the 0 floor removes the min-content constraint, so the tree's depth
+ * indentation only affects the inside of the Name cell and can't widen the column pushing the whole
+ * row; the other columns are drag-resizable.
  */
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
@@ -16,7 +18,7 @@ import { assembleOnce } from "../motion.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
-  void el.offsetWidth;   // 重置动画
+  void el.offsetWidth;   // reset the animation
   el.classList.add("sc-appear");
 }
 
@@ -79,23 +81,23 @@ export async function mount(el) {
   const autoBtn = el.querySelector("#proc-auto");
   const overlayEl = el.querySelector("#proc-overlay");
 
-  let items = [];            // 快层快照
+  let items = [];            // fast-tier snapshot
   let selPid = null;
   let mode = "tree";         // tree | flat
   let query = "";
   let autoTimer = null;
-  let lastSnap = null;       // CPU% 统计基线（上一次快照的 items）
-  let lastSnapAt = 0;        // 上一次快照的获取时刻（差分的 dt 基准）
+  let lastSnap = null;       // CPU% stats baseline (the previous snapshot's items)
+  let lastSnapAt = 0;        // when the previous snapshot was taken (the delta's dt basis)
   let fetchedAt = 0;
-  let newPids = new Set();   // 两次快照之间新出现的 pid（着色提示）
+  let newPids = new Set();   // pids newly appearing between two snapshots (highlight hint)
 
-  /* ---- 列宽拖拽（表头右缘 handle，rAF 合并；借鉴 TaskExplorer 列布局持久化） ---- */
+  /* ---- Column width dragging (handle at the header's right edge, rAF merged; modeled on TaskExplorer's column layout persistence) ---- */
   function saveCols() {
     try { localStorage.setItem(COLS_KEY, cols); } catch {}
   }
   function bindColResize(head) {
     head.querySelectorAll(":scope > span").forEach((cell, i) => {
-      if (i === 0) return;   // Name 列自动占余，不拖
+      if (i === 0) return;   // the Name column auto-fills the remainder, not draggable
       const hd = document.createElement("span");
       hd.className = "col-hd";
       hd.title = translate("拖动调整列宽");
@@ -128,7 +130,7 @@ export async function mount(el) {
     });
   }
 
-  /* ---- 列表渲染：树状（ppid 归并）/ 平铺 ---- */
+  /* ---- List rendering: tree (merged by ppid) / flat ---- */
   function match(it) {
     if (!query) return true;
     if (/^\d+$/.test(query)) return String(it.pid).startsWith(query);
@@ -197,19 +199,19 @@ export async function mount(el) {
         .filter((it) => !inSet.has(it.ppid))
         .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
       for (const r of roots) emit(r.pid, 0);
-      for (const it of shown) emit(it.pid, 0);   // 孤儿环兜底
+      for (const it of shown) emit(it.pid, 0);   // orphan-cycle fallback
     }
     rowsEl.innerHTML = html;
     bindColResize(rowsEl.querySelector(".proc-head"));
     rowsEl.querySelectorAll(".proc-row").forEach((row) => {
       row.addEventListener("click", (ev) => {
-        if (ev.target.closest("[data-inspect], [data-send]")) return;   // 检视/交接点击不进详情
+        if (ev.target.closest("[data-inspect], [data-send]")) return;   // inspect/handoff clicks don't open the detail
         openDetail(Number(row.dataset.pid));
       });
     });
   }
 
-  /* ---- 深层：全屏叠加界面（osu! 式）展示线程详情 ---- */
+  /* ---- Deep tier: full-screen overlay (osu! style) showing thread details ---- */
   async function openDetail(pid) {
     selPid = pid;
     renderList();
@@ -228,7 +230,7 @@ export async function mount(el) {
     overlayEl.querySelector("#proc-ov-back").addEventListener("click", closeDetail);
     try {
       const d = await apiGet(`/api/procs/threads?pid=${pid}`);
-      if (selPid !== pid) return;   // 等待期间用户已切换/关闭
+      if (selPid !== pid) return;   // the user switched/closed while waiting
       const rows = d.threads.map((th) => `
         <tr>
           <td class="mono"><span data-inspect="n:${th.tid}">${th.tid}</span></td>
@@ -281,7 +283,7 @@ export async function mount(el) {
     if (e.key === "Escape" && overlayEl.isConnected && !overlayEl.hidden) closeDetail();
   });
 
-  /* ---- 快层加载 + 自动刷新（默认关；CPU% 需两次快照差分） ---- */
+  /* ---- Fast-tier loading + auto refresh (off by default; CPU% needs a two-snapshot delta) ---- */
   async function refresh(silent = true) {
     try {
       const t0 = Date.now();

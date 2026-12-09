@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""同步对象版块 core 层测试（不依赖 TestClient/httpx，范式同 test_procs.py）。"""
+"""Sync objects module core-layer tests (no TestClient/httpx; same pattern as test_procs.py)."""
 import pytest
 
 from moslab.core import sync
@@ -7,7 +7,7 @@ from moslab.core.errors import NotFoundError
 
 
 def test_lab_state_selfcontained():
-    """实验台状态自含：4 个对象、类型正确、信号量计数在界内。"""
+    """Lab state is self-contained: 4 objects, correct kinds, semaphore count in range."""
     st = sync.lab_state()
     assert st["pid"] > 0
     assert {it["key"] for it in st["items"]} == {"mutex", "semaphore", "event-auto", "event-manual"}
@@ -22,7 +22,7 @@ def test_lab_state_selfcontained():
 
 
 def test_lab_op_semaphore_p_v():
-    """信号量 P/V 语义：acquire 减 1、release 加 1（先连发 release 回到上限）。"""
+    """Semaphore P/V semantics: acquire decrements, release increments (release repeatedly to reach the cap first)."""
     for _ in range(6):
         st = sync.lab_op("semaphore", "release")
         it = next(i for i in st["items"] if i["key"] == "semaphore")
@@ -40,7 +40,7 @@ def test_lab_op_semaphore_p_v():
 
 
 def test_lab_op_mutex_ownership():
-    """互斥体所有权：acquire 后 ownedByCaller=True、available=0，release 复原。"""
+    """Mutex ownership: after acquire ownedByCaller=True and available=0; release restores."""
     st = sync.lab_op("mutex", "acquire")
     m = next(i for i in st["items"] if i["key"] == "mutex")
     assert m["ownedByCaller"] is True and m["available"] == 0
@@ -50,7 +50,7 @@ def test_lab_op_mutex_ownership():
 
 
 def test_lab_op_event_flip():
-    """手动重置事件：reset 后无信号、set 后有信号。"""
+    """Manual-reset event: unsignaled after reset, signaled after set."""
     st = sync.lab_op("event-manual", "reset")
     e = next(i for i in st["items"] if i["key"] == "event-manual")
     assert e["signaled"] is False
@@ -60,15 +60,15 @@ def test_lab_op_event_flip():
 
 
 def test_lab_op_invalid():
-    """非法 key/操作 → NotFoundError。"""
+    """Invalid key/operation -> NotFoundError."""
     with pytest.raises(NotFoundError):
         sync.lab_op("nope", "acquire")
     with pytest.raises(NotFoundError):
-        sync.lab_op("mutex", "set")   # mutex 不支持事件操作
+        sync.lab_op("mutex", "set")   # mutex does not support event operations
 
 
 def test_scan_aggregate_selfcontained():
-    """深扫聚合自含：类型过滤正确、进程计数与类型汇总一致、自身进程在内。"""
+    """Deep scan aggregate is self-contained: type filter correct, per-process counts match type totals, self process included."""
     agg = sync.scan(force=True)
     assert agg["total"] > 0
     assert set(agg["types"]) <= {"Mutant", "Semaphore", "Event", "Timer"}
@@ -76,11 +76,11 @@ def test_scan_aggregate_selfcontained():
     totals = sum(p["total"] for p in agg["procs"])
     assert totals == agg["total"]
     me = next(p for p in agg["procs"] if p["pid"] == sync.os.getpid())
-    assert me["total"] >= 2   # 实验台至少 mutex+semaphore 命名对象已被本进程持有
+    assert me["total"] >= 2   # the lab's mutex+semaphore named objects are at least held by this process
 
 
 def test_proc_handles_and_handle_info():
-    """明细 + 单句柄检视：本进程任一同步句柄可复制、类型可解析。"""
+    """Details + single-handle inspection: any sync handle of this process can be duplicated and its type resolved."""
     me = sync.os.getpid()
     ph = sync.proc_handles(me)
     assert ph["total"] >= 2 and ph["truncated"] is False
@@ -92,6 +92,6 @@ def test_proc_handles_and_handle_info():
 
 
 def test_handle_info_bad_pid():
-    """不存在的进程 → NotFoundError（诚实降级）。"""
+    """Nonexistent process -> NotFoundError (honest degradation)."""
     with pytest.raises(NotFoundError):
         sync.handle_info(0xDEADBEEF, 0x8)

@@ -36,10 +36,10 @@ def test_detect_shells():
     ids = {s["id"] for s in shells}
     assert "powershell" in ids
     assert "cmd" in ids
-    assert "gitbash" in ids          # 本机装有 Git for Windows
-    assert "wsl" not in ids          # 本机未装 WSL 发行版
+    assert "gitbash" in ids          # Git for Windows installed on this machine
+    assert "wsl" not in ids          # no WSL distro installed on this machine
     for s in shells:
-        assert shell_argv(s["id"])   # 每个探测结果都能取到启动参数
+        assert shell_argv(s["id"])   # every detected shell has launch args
 
 
 def test_shell_argv_unknown():
@@ -48,18 +48,18 @@ def test_shell_argv_unknown():
 
 def test_scan_shells_persists_cache():
     r = scan_shells()
-    assert r["total"] >= 2                       # powershell + cmd 必在
+    assert r["total"] >= 2                       # powershell + cmd must exist
     assert all("path" in it for it in r["items"])
     from moslab.core.apppaths import base_dir
     from pathlib import Path
     cache = Path(base_dir()) / "data" / "shell_scan.json"
-    assert cache.is_file()                       # 扫描缓存持久化
+    assert cache.is_file()                       # scan cache persisted
 
 
 def test_detect_shells_after_scan_consistent():
     a = detect_shells()
     b = detect_shells()
-    assert {s["id"] for s in a} == {s["id"] for s in b}   # 注册表稳定
+    assert {s["id"] for s in a} == {s["id"] for s in b}   # registry is stable
 
 
 def test_shell_prompt_and_echo(session_factory):
@@ -100,7 +100,7 @@ def test_shell_resize(session_factory):
     s = ShellSession(["powershell.exe", "-NoLogo"], cols=80, rows=24, on_output=cb)
     session_factory.append(s)
     _wait_for(chunks, "PS ")
-    s.resize(120, 40)   # 不抛异常即通过
+    s.resize(120, 40)   # passes if no exception is raised
     s.write("$Host.UI.RawUI.WindowSize\r\n")
     _wait_for(chunks, "Width", 10)
 

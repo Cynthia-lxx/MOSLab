@@ -1,25 +1,29 @@
-/* 检视叠加卡片（inspector popover）：
+/* Inspector popover cards:
  *
- * 轻触页面上的数字 / 地址 / 大小 / 字符 / 模块，弹出一张小卡片给出解读。
- * 通用组件：任何页面 import 本模块并 installInspector() 即可；
- * 可检视元素用 data-inspect 属性标注（事件委托，一次安装全站生效）：
- *   data-inspect="n:0xA871633"     数字（dec/hex 均可）：进制、类型、bit、时间戳解读
- *   data-inspect="a:0x000064180000" 地址：数值换算 + 4K 页拆解 + 所在区域/模块（钩子）
- *   data-inspect="s:659456"        字节数：精确值、页数、2 的幂、参照物比例
- *   data-inspect="c:100"           字符（码点数值）：名称、类别、转义
- *   data-inspect="m:19644:0x7FFA1230000"  模块：路径/大小/版本 + 资源管理器定位/下载
- *   data-inspect="f:19644"         映像文件：进程映像的路径 + os.stat 元数据（按需单点调用）
+ * Tap a number / address / size / character / module on the page to pop a small
+ * card with an interpretation.
+ * Generic component: any page imports this module and calls installInspector();
+ * inspectable elements are marked with the data-inspect attribute (event
+ * delegation, one install works site-wide):
+ *   data-inspect="n:0xA871633"     number (dec/hex both fine): radix, type, bits, timestamp reading
+ *   data-inspect="a:0x000064180000" address: numeric conversion + 4K page breakdown + region/module (hooked)
+ *   data-inspect="s:659456"        byte size: exact value, page count, powers of 2, reference ratios
+ *   data-inspect="c:100"           character (codepoint number): name, category, escape
+ *   data-inspect="m:19644:0x7FFA1230000"  module: path/size/version + explorer reveal/download
+ *   data-inspect="f:19644"         image file: process image path + os.stat metadata (single on-demand call)
  *
- * 地址定位钩子：页面可注册 registerAddressLocator(fn(addr:number) → Promise)，
- * 注册后 a: 卡片会异步补上目标进程的区域/模块定位信息（如地址空间页）。
- * 形式参考 NTLab resedit-imgedit 的 overlay（本组件为轻量 popover 版）：
- * 每次调用新建卡片、关闭即销毁；Esc/点击外部关闭；动效走 --motion-scale。
+ * Address locator hook: pages can register registerAddressLocator(fn(addr:number) → Promise);
+ * once registered, a: cards asynchronously add region/module location info for the target
+ * process (e.g. the address space page).
+ * Form follows the NTLab resedit-imgedit overlay (this component is a lightweight popover
+ * version): a new card per invocation, destroyed on close; Esc/click-outside closes;
+ * animation scales with --motion-scale.
  */
 import { apiGet, apiPost } from "./api.js";
 import { t as translate } from "./i18n.js";
 import { openCalc } from "./calc.js";
 
-/* ---- 常量表 ---- */
+/* ---- Constant tables ---- */
 
 const ASCII_NAMES = [
   "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "TAB", "LF",
@@ -29,7 +33,7 @@ const ASCII_NAMES = [
 
 const ESCAPES = { 0: "\\0", 8: "\\b", 9: "\\t", 10: "\\n", 13: "\\r", 27: "\\e" };
 
-// 大小参照锚点（字节数 -> i18n 键）
+// Size reference anchors (byte count -> i18n key)
 const SIZE_ANCHORS = [
   [1, "1 个字符"],
   [512, "MBR 扇区"],
@@ -49,13 +53,13 @@ const INT_TYPES = [
   ["int64", -0x8000000000000000, 0x7fffffffffffffff], ["uint64", 0, 0xffffffffffffffff],
 ];
 
-/* ---- 工具 ---- */
+/* ---- Utilities ---- */
 
 function fmtInt(n) {
   return n.toLocaleString("en-US");
 }
 
-// 解析为 BigInt（64 位精度安全）；支持 0x 前缀与十进制，失败返回 null
+// Parse to BigInt (64-bit precision safe); supports 0x prefix and decimal, returns null on failure
 function parseBig(text) {
   const t = String(text).replace(/[() ]/g, "");
   try {
@@ -66,12 +70,12 @@ function parseBig(text) {
 }
 
 function fmtBig(b) {
-  // < 2^53 走本地化数字，更大时十进制直出（少见）
+  // < 2^53 uses localized numbers; larger values print decimal directly (rare)
   return b < 9007199254740992n ? fmtInt(Number(b)) : b.toString(10);
 }
 
 function humanSize(n) {
-  // 进入 return 时 n 已是当前单位的值（KB 起每轮迭代已除过 1024）
+  // On reaching return, n is already the value in the current unit (divided by 1024 each iteration from KB up)
   for (const unit of ["B", "KB", "MB", "GB", "TB"]) {
     if (n < 1024 || unit === "TB") {
       return unit === "B" ? `${n} B` : `${n.toFixed(1)} ${unit}`;
@@ -91,7 +95,7 @@ function fmtDate(ms) {
   }
 }
 
-/* ---- 行构造 ---- */
+/* ---- Row builders ---- */
 
 function kvRow(label, valueHtml, mono = true) {
   return `<div class="insp-row"><span class="k">${translate(label)}</span>`
@@ -99,7 +103,7 @@ function kvRow(label, valueHtml, mono = true) {
 }
 
 function groupBin(big, bits) {
-  // 按 8 位分组显示二进制 + 每组 bit 范围标尺；置位高亮
+  // Binary displayed in 8-bit groups + a per-group bit-range ruler; set bits highlighted
   const width = bits;
   const chunks = [];
   for (let hi = width - 1; hi >= 0; hi -= 8) {
@@ -143,7 +147,7 @@ function renderNumber(raw) {
   if (fits) rows += kvRow("可容纳类型", fits, false);
   rows += kvRow("置位 / 是否 2 的幂", `${popcount} / ${isPow2 ? translate("是") + (B > 1n ? `（2^${B.toString(2).length - 1}）` : "") : translate("否")}`);
 
-  // 时间戳解读（条件显示）
+  // Timestamp readings (shown conditionally)
   const tsRows = [];
   if (B >= 100000000n && B < 4102444800n) {
     tsRows.push(kvRow("Unix 时间戳（秒）", fmtDate(Number(B) * 1000), false));
@@ -165,7 +169,7 @@ function renderSize(raw) {
   }
   const pages = Math.ceil(n / 4096);
   const pow = Number.isInteger(Math.log2(n)) && n > 0 ? Math.log2(n) : null;
-  // 参照：最近的锚点（二级信息，收进换算行的 tooltip）
+  // References: closest anchors (secondary info, tucked into the conversion row's tooltip)
   const ratios = SIZE_ANCHORS
     .map(([v, key]) => ({ key, r: n / v, abs: Math.abs(n / v - 1) }))
     .sort((a, b) => a.abs - b.abs)
@@ -191,7 +195,8 @@ function renderSize(raw) {
 
 function charInfo(cp) {
   if (cp <= 32 || cp === 127) {
-    // 不可见字符：显示标准缩写（Space/DEL/控制字符名），不显示引号包裸字符
+    // Invisible characters: show the standard abbreviation (Space/DEL/control character name),
+    // not the bare character wrapped in quotes
     const name = cp === 32 ? "Space" : cp === 127 ? "DEL" : (ASCII_NAMES[cp] || "control");
     return { name, glyph: cp === 32 ? "␣" : (cp === 127 ? "ⓧ" : ASCII_NAMES[cp] || "?"),
              ctrl: cp !== 32, esc: ESCAPES[cp] || null };
@@ -234,7 +239,7 @@ function renderAddressBase(raw) {
   return rows;
 }
 
-/* ---- 地址定位钩子与模块卡 ---- */
+/* ---- Address locator hook and module card ---- */
 
 let addressLocator = null;   // fn(addr:number) -> Promise<{found,...}>
 
@@ -296,14 +301,14 @@ async function fillModule(rowsEl, pid, base) {
     rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
       try {
         await apiPost("/api/system/explore", { path: info.path });
-      } catch { /* explorer 打开失败静默 */ }
+      } catch { /* explorer reveal failure, stay silent */ }
     });
     rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
       try {
         await navigator.clipboard.writeText(info.path);
         e.target.textContent = translate("已复制");
         setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
-      } catch { /* 剪贴板不可用静默 */ }
+      } catch { /* clipboard unavailable, stay silent */ }
     });
   } catch (err) {
     if (rowsEl.isConnected) {
@@ -333,14 +338,14 @@ async function fillImage(rowsEl, pid) {
     rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
       try {
         await apiPost("/api/system/explore", { path: info.path });
-      } catch { /* explorer 打开失败静默 */ }
+      } catch { /* explorer reveal failure, stay silent */ }
     });
     rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
       try {
         await navigator.clipboard.writeText(info.path);
         e.target.textContent = translate("已复制");
         setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
-      } catch { /* 剪贴板不可用静默 */ }
+      } catch { /* clipboard unavailable, stay silent */ }
     });
   } catch (err) {
     if (rowsEl.isConnected) {
@@ -349,7 +354,7 @@ async function fillImage(rowsEl, pid) {
   }
 }
 
-/* ---- popover 生命周期 ---- */let popEl = null;
+/* ---- popover lifecycle ---- */let popEl = null;
 let anchorEl = null;
 let currentKey = "";
 
@@ -416,7 +421,7 @@ function openPop(anchor, type, value) {
   }
   pop.innerHTML = "";
   pop.appendChild(rows);
-  // 数字卡的计算器按钮：打开叠加计算器并带入当前值
+  // Number card's calculator button: open the overlay calculator preloaded with the current value
   const calcBtn = rows.querySelector('button[data-act="calc"]');
   if (calcBtn) {
     calcBtn.addEventListener("click", (e) => {
@@ -435,11 +440,11 @@ function onDocClick(e) {
   if (trg) {
     const key = trg.dataset.inspect;
     if (popEl && currentKey === key && anchorEl === trg) {
-      closePop();               // 轻触同一元素 = 切换
+      closePop();               // tapping the same element = toggle
     } else {
       openPop(trg, key.slice(0, 1), key.slice(2));
     }
-    return;                     // 不阻止冒泡：行级 click（如 hex 预览）仍生效
+    return;                     // no stopPropagation: row-level clicks (e.g. hex preview) still work
   }
   if (popEl && !popEl.contains(e.target)) closePop();
 }

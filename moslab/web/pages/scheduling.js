@@ -1,13 +1,16 @@
-/* 调度版块（MOS 2.4）：Windows 优先级层级与调度行为。
+/* Scheduling section (MOS 2.4): Windows priority levels and scheduling behavior.
  *
- * 每核占用（快层）：SystemProcessorPerformanceInformation 差分，毫秒级，
- *   挂载即加载并每 2 秒自动差分（低频低耗，符合算力调度纪律）。
- * 优先级实验台（读写，默认本服务进程，可经进程选择器切换目标）：
- *   PriorityClass / 动态提升 / 处理器亲和性 / 单线程相对优先级，
- *   真调内核并读回。
- * 调度差分（深扫，手动触发 + 后端缓存）：两次全系统线程快照的 CPU 时间
- *   差分排行 —— 「谁在竞争 CPU」的实况维度。
- * 与 processes 版块划界：静态优先级枚举在那里；这里做动态行为与实操。
+ * Per-core usage (fast tier): SystemProcessorPerformanceInformation deltas,
+ *   millisecond-level; loaded at mount and auto-differenced every 2 seconds
+ *   (low frequency, low cost, honoring the compute-scheduling discipline).
+ * Priority lab (read/write, targets this service's process by default, switchable
+ *   via the process picker): PriorityClass / dynamic boost / processor affinity /
+ *   per-thread relative priority — really calls into the kernel and reads back.
+ * Scheduling delta (deep scan, manually triggered + backend cache): CPU-time
+ *   delta ranking between two whole-system thread snapshots — the live dimension
+ *   of "who is competing for the CPU".
+ * Division of labor vs the processes section: static priority enumeration lives
+ *   there; this page does dynamic behavior and hands-on operations.
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
@@ -80,7 +83,7 @@ export async function mount(el) {
   const scanMeta = el.querySelector("#sched-scan-meta");
   const scanBtn = el.querySelector("#sched-scan-btn");
 
-  /* ---- 手风琴（同 syncobjects：头部 toggle，区内按钮不触发切换） ---- */
+  /* ---- Accordion (same as syncobjects: header toggles, buttons inside the section don't trigger toggling) ---- */
   const secLab = el.querySelector("#sched-sec-lab");
   const secScan = el.querySelector("#sched-sec-scan");
   function setSection(name, open) {
@@ -101,7 +104,7 @@ export async function mount(el) {
     });
   });
 
-  /* ---- 每核占用（快层；2s 自动差分，元素摘除即停） ---- */
+  /* ---- Per-core usage (fast tier; 2s auto-delta, stops when the elements are removed) ---- */
   let coreRows = null;
   function buildCores(cores) {
     coresEl.innerHTML = cores.map((c) => `
@@ -159,7 +162,7 @@ export async function mount(el) {
     });
   }
   async function loadTopo() {
-    try { renderTopo(await apiGet("/api/sched/topo")); } catch { /* 快层失败静默，下次刷新再试 */ }
+    try { renderTopo(await apiGet("/api/sched/topo")); } catch { /* fast tier failure stays silent, retry at next refresh */ }
   }
   const topoTimer = setInterval(() => {
     if (!coresEl.isConnected) { clearInterval(topoTimer); return; }
@@ -168,15 +171,16 @@ export async function mount(el) {
   el.querySelector("#sched-topo-refresh").addEventListener("click", loadTopo);
   await loadTopo();
 
-  /* ---- 优先级实验台（目标进程：默认本服务进程，可经选择器或交接切换） ---- */
-  // 交接领取：Processes 等发送方投递的 process 对象在此消费（TTL 过期静默丢弃）
+  /* ---- Priority lab (target process: this service's process by default, switchable via picker or handoff) ---- */
+  // Handoff claim: process objects delivered by senders like Processes are consumed here
+  // (TTL-expired ones are silently dropped)
   const handed = claim("scheduling");
-  let labPid = (handed?.type === "process" && handed.payload?.pid) || null;   // null = 本服务进程
+  let labPid = (handed?.type === "process" && handed.payload?.pid) || null;   // null = this service's process
   const labHint = el.querySelector("#sched-lab-hint");
   const picker = createProcPicker({
     host: el.querySelector("#sched-pick-host"),
-    lazy: true,   // 挂载不枚举全系统进程，首次展开弹层才拉列表
-    alignRight: true,   // picker 在区头右缘，弹层向左展开防整页横移
+    lazy: true,   // no whole-system process enumeration at mount; the list is fetched when the popup first expands
+    alignRight: true,   // picker sits at the section header's right edge; the popup opens leftward to prevent whole-page horizontal shift
     onPick: (pid) => {
       labPid = pid;
       loadLab();
@@ -272,7 +276,7 @@ export async function mount(el) {
   }
   await loadLab();
 
-  /* ---- 调度差分（深扫，手动触发） ---- */
+  /* ---- Scheduling delta (deep scan, manually triggered) ---- */
   let scanning = false;
   async function doScan() {
     if (scanning) return;

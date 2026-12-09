@@ -1,20 +1,27 @@
 # -*- coding: utf-8 -*-
-"""进程与线程版块的 NT 快照层（2026-12-08 实装）。
+"""NT snapshot layer for the processes & threads section (implemented 2026-12-08).
 
-全部只读：数据源 = NtQuerySystemInformation(SystemProcessInformation)，
-不开任何目标进程句柄即可拿到进程（PID/PPID/会话/时间/工作集/句柄数）与
-线程（TID/状态/等待原因/优先级/上下文切换/起始地址）全量快照。
+Fully read-only: the data source is
+NtQuerySystemInformation(SystemProcessInformation); a full snapshot of
+processes (PID/PPID/session/times/working set/handle count) and threads
+(TID/state/wait reason/priority/context switches/start address) is obtained
+without opening any handle to the target processes.
 
-两级探测纪律（用户算力调度原则）：
-- 快层 snapshot()：毫秒级，进程列表页挂载/自动刷新可自动调用；
-- 深层 threads()：选中进程才调用，起始地址做模块归属
-  （复用 addrspace 的 OpenProcess(QUERY_LIMITED|VM_READ) + EnumProcessModulesEx）。
+Two-tier probing discipline (the user's compute-scheduling principle):
+- Fast tier snapshot(): milliseconds; may be called automatically on
+  process-list page mount/auto refresh;
+- Deep tier threads(): called only for a selected process; start addresses
+  are attributed to modules (reuses addrspace's
+  OpenProcess(QUERY_LIMITED|VM_READ) + EnumProcessModulesEx).
 
-布局：头部（到 SessionId）与线程记录（0x50）各 Windows 版本一致；中段在
-Win11 24H2+ 多 3 个 8 字节字段致尾部漂移（实测 PageDirectoryBase 在 0x70、
-线程数组起于 0x100 而非经典的 0xE8），故线程数组起点由 NextEntryOffset
-动态推导（NextEntryOffset - 0x50×线程数），工作集等尾部字段从线程起点
-倒推读取。ImageName.Buffer 无 NUL 保证，按 Length 用 wstring_at 手动切。
+Layout: the header (up to SessionId) and thread records (0x50) are identical
+across Windows versions; the middle section on Win11 24H2+ gains 3 extra
+8-byte fields, shifting the tail (measured: PageDirectoryBase at 0x70 and
+the thread array starting at 0x100 instead of the classic 0xE8). Therefore
+the thread array start is derived dynamically from NextEntryOffset
+(NextEntryOffset - 0x50×thread count), and tail fields such as working set
+are read backwards from the thread-array start. ImageName.Buffer is not
+NUL-terminated; slice it manually by Length with wstring_at.
 """
 from __future__ import annotations
 
@@ -30,7 +37,7 @@ _ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 _SystemProcessInformation = 5
-_HUNDRED_NS = 1e7   # FILETIME：100ns 单位每秒
+_HUNDRED_NS = 1e7   # FILETIME: 100ns units per second
 
 
 class _UNICODE_STRING(ctypes.Structure):
@@ -59,12 +66,15 @@ class _SYSTEM_THREAD_INFORMATION(ctypes.Structure):
 
 
 class _SYSTEM_PROCESS_INFORMATION(ctypes.Structure):
-    """只定义到 SessionId 的头部（各 Windows 版本一致）。
+    """Header only, up to SessionId (identical across Windows versions).
 
-    头部之后的字段偏移随版本漂移（本机 Win11 24H2+ 在 PageDirectoryBase
-    一带比经典布局多 3 个 8 字节字段：实测 PageDirectoryBase 在 0x70 且
-    线程数组起于 0x100 而非经典的 0xE8），因此工作集等尾部字段一律用
-    「线程数组起点倒推」的动态偏移读取，不写死布局。"""
+    Field offsets after the header drift across versions (on the local Win11
+    24H2+ build the region around PageDirectoryBase has 3 extra 8-byte
+    fields versus the classic layout: measured PageDirectoryBase at 0x70 and
+    the thread array starting at 0x100 instead of the classic 0xE8).
+    Therefore tail fields such as working set are always read with the
+    "derive backwards from the thread-array start" dynamic offsets; the
+    layout is never hard-coded."""
     _fields_ = [
         ("NextEntryOffset", wt.DWORD),
         ("NumberOfThreads", wt.DWORD),
@@ -104,15 +114,15 @@ WAIT_REASONS = {
 
 
 def _query(class_id: int) -> tuple[ctypes.Array, int]:
-    """NtQuerySystemInformation 通用调用，返回 (缓冲区, 实际使用字节数)。"""
+    """Generic NtQuerySystemInformation call; returns (buffer, bytes actually used)."""
     size = 1 << 20
     while True:
         buf = ctypes.create_string_buffer(size)
         needed = ctypes.c_uint()
         ret = _ntdll.NtQuerySystemInformation(class_id, buf, size, ctypes.byref(needed))
-        if ret == 0xC0000004:   # STATUS_INFO_LENGTH_MISMATCH → 加倍重试
+        if ret == 0xC0000004:   # STATUS_INFO_LENGTH_MISMATCH → double and retry
             size *= 2
-            if size > (1 << 27):   # 128MB 上限防御
+            if size > (1 << 27):   # defensive 128MB cap
                 raise MoslabError("procs_snapshot_failed", "快照缓冲区超出上限")
             continue
         if ret != 0:
@@ -122,13 +132,16 @@ def _query(class_id: int) -> tuple[ctypes.Array, int]:
 
 
 def _locate_threads(buf, offset: int, size: int, pid: int, nthreads: int):
-    """在条目内定位线程数组起点（条目尾部含变长的名字字符串，无法用
-    NextEntryOffset 反推）。
+    """Locate the thread-array start inside an entry (the entry tail holds a
+    variable-length name string, so it cannot be back-derived from
+    NextEntryOffset).
 
-    定位依据：每条线程记录的 ClientId.ProcessId（记录内 +0x28）都是本条目
-    的 pid，N 条线程 → pid 的 qword 在头部之后重复出现 N 次、步长 0x50。
-    扫描 pid 的 qword 命中并找一段步长 0x50、长度恰为 N 的命中段。
-    单线程条目（N=1）无步长可验，取首个命中诚实降级。"""
+    Basis: each thread record's ClientId.ProcessId (record +0x28) is the
+    pid of this entry; N threads → the pid qword repeats N times after the
+    header with stride 0x50. Scan for qword hits of the pid and find a run
+    of hits with stride 0x50 and length exactly N. Single-thread entries
+    (N=1) have no stride to verify; take the first hit as an honest
+    fallback."""
     if nthreads <= 0 or pid <= 0:
         return None
     head = ctypes.sizeof(_SYSTEM_PROCESS_INFORMATION)
@@ -152,23 +165,23 @@ def _locate_threads(buf, offset: int, size: int, pid: int, nthreads: int):
 
 
 def _snapshot_raw() -> list[dict]:
-    """SystemProcessInformation 全量快照 → 原始 dict 列表（进程+内嵌线程）。"""
+    """SystemProcessInformation full snapshot → raw dict list (processes + embedded threads)."""
     buf, used = _query(_SystemProcessInformation)
-    stride = ctypes.sizeof(_SYSTEM_THREAD_INFORMATION)   # 0x50，Win10/11 实测一致
+    stride = ctypes.sizeof(_SYSTEM_THREAD_INFORMATION)   # 0x50, verified identical on Win10/11
     items = []
     offset = 0
     while offset < used:
         p = ctypes.cast(ctypes.byref(buf, offset), ctypes.POINTER(_SYSTEM_PROCESS_INFORMATION)).contents
-        # 进程名：内核给的指针 + Length 字节（无 NUL 保证），手动切
+        # process name: kernel-supplied pointer + Length bytes (no NUL guarantee), sliced manually
         name = ""
         if p.ImageName.Buffer and p.ImageName.Length:
             name = ctypes.wstring_at(p.ImageName.Buffer, p.ImageName.Length // 2)
         pid = p.UniqueProcessId or 0
         nthreads = p.NumberOfThreads
-        # 条目大小：NextEntryOffset；末条目（next=0）用缓冲区剩余量兜底
+        # entry size: NextEntryOffset; the last entry (next=0) falls back to the remaining buffer size
         entry_size = p.NextEntryOffset or (used - offset)
         tbase = _locate_threads(buf, offset, entry_size, pid, nthreads)
-        # 工作集等尾部字段从线程数组起点倒推（尾部右对齐，Win10/11 通吃）：
+        # tail fields such as working set are derived backwards from the thread-array start (tail right-aligned, works on Win10/11):
         # PeakWS = tbase-0x78, WS = tbase-0x70
         peak_ws = ws = 0
         if tbase:
@@ -216,7 +229,7 @@ def _snapshot_raw() -> list[dict]:
 
 
 def snapshot() -> dict:
-    """快层：进程列表（不含线程，毫秒级；树由前端按 ppid 自建）。"""
+    """Fast tier: process list (no threads, milliseconds; the frontend builds the tree from ppid)."""
     items = _snapshot_raw()
     out = []
     for it in items:
@@ -229,9 +242,10 @@ _ThreadQuerySetWin32StartAddress = 9
 
 
 def _thread_start(tid: int):
-    """线程 Win32 起始地址（SystemProcessInformation 在本机 Win11 上恒回 0，
-    安全加固屏蔽了该字段，须逐线程经 NtQueryInformationThread 取）。
-    打不开的线程返回 None（诚实降级）。"""
+    """Thread Win32 start address (SystemProcessInformation always returns 0
+    on the local Win11 — security hardening masks that field — so it must be
+    fetched per thread via NtQueryInformationThread).
+    Returns None for threads that cannot be opened (honest fallback)."""
     h = _k32.OpenThread(_THREAD_QUERY_INFORMATION, False, tid)
     if not h:
         return None
@@ -246,11 +260,13 @@ def _thread_start(tid: int):
 
 
 def threads(pid: int) -> dict:
-    """深层：指定进程的线程详情 + 起始地址模块归属（选中进程才调用）。
+    """Deep tier: thread details for a process + start-address module attribution (called only for a selected process).
 
-    模块归属：打开目标进程 QUERY_LIMITED|VM_READ，EnumProcessModulesEx
-    建模块区间表（复用 addrspace._module_map），起始地址落入哪个模块即
-    归属 module+offset；打不开 VM_READ 的进程归属列留空（诚实降级）。
+    Module attribution: open the target process with QUERY_LIMITED|VM_READ,
+    build a module range table via EnumProcessModulesEx (reusing
+    addrspace._module_map), and attribute a start address to whichever
+    module contains it as module+offset; for processes whose VM_READ cannot
+    be opened the attribution column is left empty (honest fallback).
     """
     raw = _snapshot_raw()
     hit = next((it for it in raw if it["pid"] == pid), None)
@@ -298,10 +314,12 @@ def threads(pid: int) -> dict:
 
 
 def image_info(pid: int) -> dict:
-    """按需：进程映像文件的快速检视（路径 + os.stat 元数据）。
+    """On demand: quick inspection of the process image file (path + os.stat metadata).
 
-    检视是用户单点行为，只查单个进程（毫秒级），绝不放进快层批量做。
-    打不开的进程（受保护系统进程）path 诚实留空；文件已删除则只有路径。
+    Inspection is a user single-click action; only one process is queried
+    (milliseconds) and it is never batched into the fast tier. Processes
+    that cannot be opened (protected system processes) honestly leave path
+    empty; if the file was deleted only the path is returned.
     """
     path = ""
     h = addrspace._open(pid)

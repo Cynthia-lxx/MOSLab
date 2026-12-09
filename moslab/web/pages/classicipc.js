@@ -1,15 +1,18 @@
-/* 经典 IPC 问题（MOS 2.5）：哲学家进餐、读者-写者、睡眠理发师。
+/* Classic IPC problems (MOS 2.5): dining philosophers, readers-writers, sleeping barber.
  *
- * 纯前端 tick 模拟（毫秒级低耗，无后端交互）——整页琥珀色标识（.sync-sec.sim
- * 与页头「模拟」徽章），与其他真实内核调用版块区分。
- * 可控性：成员数量 / 到达率 / 时长 / 应对策略 / 模拟速度 / 单步 / 终止条件
- * （不终止也是终止条件之一）；结构性参数（人数、座位数）复位后生效，
- * 概率与时长类参数即时生效。
- * 算力纪律：默认暂停，显式开始；隐藏区不推进（tick 前查 isConnected）。
+ * Pure-frontend tick simulation (millisecond-level, low cost, no backend interaction) —
+ * the whole page is marked amber (.sync-sec.sim and the "Simulation" badge in the page
+ * header) to distinguish it from sections with real kernel calls.
+ * Controllability: member count / arrival rate / durations / strategy / simulation speed /
+ * single-step / termination conditions (never terminating is itself one of the termination
+ * conditions); structural params (member count, seat count) take effect after reset,
+ * probability and duration params take effect immediately.
+ * Compute discipline: paused by default, started explicitly; hidden sections don't advance
+ * (isConnected checked before each tick).
  */
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
-/* osu! RoundedSliderBar 移植件（自绘 shadow DOM）：参数滑杆手感 */
+/* osu! RoundedSliderBar port (self-drawn shadow DOM): the feel of the parameter sliders */
 import "../vendor/components/ui-slider/ui-slider.js";
 
 function esc(s) {
@@ -25,7 +28,7 @@ function appear(el) {
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-const jit = (avg) => rand(Math.max(1, avg - 1), avg + 1);   // 均值 ±1 的抖动
+const jit = (avg) => rand(Math.max(1, avg - 1), avg + 1);   // jitter of ±1 around the mean
 
 export async function mount(el) {
   el.innerHTML = `
@@ -67,7 +70,7 @@ export async function mount(el) {
       </div></div>
     </section>`;
 
-  /* ---- 手风琴（同 scheduling：头部 toggle，区内控件不触发切换） ---- */
+  /* ---- Accordion (same as scheduling: header toggles, controls inside the section don't trigger toggling) ---- */
   const sections = { phil: el.querySelector("#ipc-sec-phil"), rw: el.querySelector("#ipc-sec-rw"), barber: el.querySelector("#ipc-sec-barber") };
   function setSection(name, open) {
     const sec = sections[name];
@@ -87,7 +90,7 @@ export async function mount(el) {
     });
   });
 
-  /* ---- 公共控制条：开始/单步/复位/速度/策略/参数/终止条件 ---- */
+  /* ---- Shared control bar: start/step/reset/speed/strategy/params/termination conditions ---- */
   function controls(host, { strategies = [], params = [], terms = [] }) {
     host.innerHTML = `
       <div class="ipc-controls">
@@ -164,7 +167,7 @@ export async function mount(el) {
         if (timer) { clearInterval(timer); timer = null; }
       },
       step() {
-        const reason = onTick(++steps);   // 传入当前步号，tick 内部做步数终止判定
+        const reason = onTick(++steps);   // pass the current step number; the tick does its own step-count termination check
         if (reason) {
           this.stop();
           const r = translate("已终止，{r}（{n} 步）", { r: reason, n: steps });
@@ -174,7 +177,7 @@ export async function mount(el) {
       },
     };
     play.addEventListener("click", () => api.running ? api.stop() : api.start());
-    // 参数滑杆数值联动显示（ui-slider 的 ui-change 拖动/键盘/双击复位都会触发）
+    // Linked numeric display for the parameter sliders (ui-slider's ui-change fires on drag/keyboard/double-click reset)
     host.querySelectorAll(".ipc-param ui-slider").forEach((sl) => {
       sl.addEventListener("ui-change", () => {
         const p = params.find((x) => x.key === sl.dataset.p);
@@ -210,7 +213,7 @@ export async function mount(el) {
     return api;
   }
 
-  /* ================= 哲学家进餐 ================= */
+  /* ================= Dining philosophers ================= */
   function mountPhil() {
     const host = el.querySelector("#ipc-phil");
     const meta = el.querySelector("#ipc-phil-meta");
@@ -339,7 +342,7 @@ export async function mount(el) {
     return ctl;
   }
 
-  /* ================= 读者-写者 ================= */
+  /* ================= Readers-writers ================= */
   function mountRW() {
     const host = el.querySelector("#ipc-rw");
     const meta = el.querySelector("#ipc-rw-meta");
@@ -412,7 +415,7 @@ export async function mount(el) {
     function tick(stepNo) {
       if (Math.random() * 100 < (ctl.param("rArr") || 40)) waitingR.push({ id: ++uid, kind: "r", left: jit(ctl.param("rLen") || 4), wait: 0 });
       if (Math.random() * 100 < (ctl.param("wArr") || 22)) waitingW.push({ id: ++uid, kind: "w", left: jit(ctl.param("wLen") || 3), wait: 0 });
-      // 准入
+      // Admission
       if (strat === "reader") {
         while (waitingR.length && !active.some((e) => e.kind === "w")) {
           const e = waitingR.shift(); active.push(e);
@@ -444,7 +447,7 @@ export async function mount(el) {
       active = active.filter((e) => e.left > 0);
       for (const e of [...waitingR, ...waitingW]) e.wait++;
       render();
-      // 终止判定
+      // Termination check
       const t = ctl.term();
       if (t.key === "starve") {
         const worst = Math.max(0, ...waitingR.map((e) => e.wait), ...waitingW.map((e) => e.wait));
@@ -477,7 +480,7 @@ export async function mount(el) {
     return ctl;
   }
 
-  /* ================= 睡眠理发师 ================= */
+  /* ================= Sleeping barber ================= */
   function mountBarber() {
     const host = el.querySelector("#ipc-barber");
     const meta = el.querySelector("#ipc-barber-meta");
@@ -608,12 +611,12 @@ export async function mount(el) {
     return ctl;
   }
 
-  /* ---- 首次展开自动推进（默认暂停，显式开始也随时可用） ---- */
+  /* ---- Auto-advance on first expansion (paused by default; explicit start remains available anytime) ---- */
   const sims = { phil: mountPhil(), rw: mountRW(), barber: mountBarber() };
   function onFirstOpen(name) {
     sims[name]?.start();
   }
-  sims.phil.start();   // 首屏区自动推进
+  sims.phil.start();   // the first-screen section auto-advances
 
   assembleOnce(el.querySelector("#ipc-sec-phil"), ":scope > *");
 }

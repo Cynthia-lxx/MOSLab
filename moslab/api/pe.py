@@ -87,7 +87,7 @@ def resource_extract(
     name: str,
     lang: int = 0,
 ) -> Response:
-    """提取单个资源数据，直接作为附件下载。"""
+    """Extract a single resource's data, returned directly as a download attachment."""
     data = pe_core.extract(_require_path(path), type, name, lang)
     stem = os.path.splitext(os.path.basename(path))[0]
     safe = f"{type}_{name}_lang{lang}.bin".replace("/", "_").replace("\\", "_")
@@ -96,7 +96,7 @@ def resource_extract(
 
 @router.get("/resources/pack")
 def resource_pack_download(path: str) -> Response:
-    """全部资源打包为 zip，直接流式下载（不入库）。"""
+    """Pack all resources into a zip and stream it as a download (not stored)."""
     blob, count, _manifest = pe_core.pack_zip(_require_path(path))
     stem = os.path.splitext(os.path.basename(path))[0]
     return _download_response(blob, f"{stem}.resources.zip", "application/zip")
@@ -104,7 +104,7 @@ def resource_pack_download(path: str) -> Response:
 
 @router.post("/resources/pack-save")
 def resource_pack_save(body: dict) -> dict:
-    """全部资源打包为 zip 并存入用户数据库，返回归档 id。"""
+    """Pack all resources into a zip, store it in the user database, and return the archive id."""
     path = _require_path(body.get("path"))
     blob, count, manifest = pe_core.pack_zip(path)
     stem = os.path.splitext(os.path.basename(path))[0]
@@ -132,7 +132,7 @@ def resource_archive_delete(aid: int) -> dict:
 
 @router.post("/resources/replace")
 def resource_replace(body: dict) -> dict:
-    """替换若干资源并重建 .rsrc 节（原地保存自动留 .bak；默认另存为）。"""
+    """Replace several resources and rebuild the .rsrc section (in-place saves keep an automatic .bak; defaults to save-as)."""
     path = _require_path(body.get("path"))
     entries = body.get("entries") or []
     if not isinstance(entries, list) or not entries:
@@ -221,7 +221,7 @@ def demangle(name: str) -> dict:
 
 @router.get("/resolve")
 def resolve(name: str) -> dict:
-    """按模块名（如 KERNEL32.dll）在系统目录中解析实际路径。"""
+    """Resolve the actual path of a module name (e.g. KERNEL32.dll) in the system directories."""
     n = (name or "").strip().strip("\\/")
     if not n or "/" in n or "\\" in n or ".." in n:
         raise InvalidPathError(f"invalid module name: {name!r}")
@@ -237,8 +237,10 @@ def resolve(name: str) -> dict:
 async def upload(file: UploadFile) -> dict:
     """Save an uploaded PE file to a temp dir and return its server-side path.
 
-    每次上传落盘为唯一文件名：解析器缓存中的 pefile.PE 持有旧上传文件的 mmap，
-    Windows 下同名覆盖会报 OSError errno 22（文件被锁），必须避开同名路径。
+    Each upload is written to disk under a unique filename: the pefile.PE
+    objects cached in the parser hold an mmap of the old uploaded file, and
+    overwriting the same name on Windows raises OSError errno 22 (file
+    locked), so same-name paths must be avoided.
     """
     name = os.path.basename(file.filename or "uploaded.bin")
     ext = os.path.splitext(name)[1].lower()

@@ -1,11 +1,14 @@
-/* taskmgr 式进程选择器（Address Space / Scheduling 共用）。
+/* taskmgr-style process picker (shared by Address Space / Scheduling).
  *
- * 形态与交互沿用 Address Space 页头选择器：可搜索（PID/映像名/进程名）、
- * 三键排序、友好名（FileDescription）后台渐进加载。
- * 进程列表按需拉取：lazy 模式首次展开弹层才请求全系统枚举（挂载零成本，
- * 符合算力调度纪律）；非 lazy 模式在挂载时立即拉取（深链/首屏需要目标）。
+ * Form and interaction follow the Address Space header picker: searchable
+ * (PID / image name / process name), three-key sorting, friendly names
+ * (FileDescription) loaded progressively in the background.
+ * The process list is fetched on demand: in lazy mode the full system enumeration
+ * is requested only when the popup first expands (zero mount cost, honoring the
+ * compute-scheduling discipline); in non-lazy mode it is fetched immediately at
+ * mount (deep links / first paint need a target).
  *
- * API 契约：GET /api/addrspace/processes → { items:[{pid,name,desc}], self, desc_ready }
+ * API contract: GET /api/addrspace/processes → { items:[{pid,name,desc}], self, desc_ready }
  */
 import { apiGet } from "./api.js";
 import { t as translate } from "./i18n.js";
@@ -20,11 +23,11 @@ function esc(s) {
 
 export function createProcPicker({
   host,
-  lazy = false,          // true: 首次展开弹层才拉进程列表
-  defaultPid = null,     // 初始目标（缺省回落到服务自身进程）
-  alignRight = false,    // true: 弹层右对齐锚定（picker 靠近视口右缘时防横向溢出）
-  onPick = null,         // (pid, name) => 用户主动选择时回调
-  onLoaded = null,       // () => 进程列表首次就绪（含默认目标已定）时回调
+  lazy = false,          // true: fetch the process list only when the popup first expands
+  defaultPid = null,     // initial target (falls back to the service's own process)
+  alignRight = false,    // true: anchor the popup right-aligned (prevents horizontal overflow when the picker is near the viewport's right edge)
+  onPick = null,         // (pid, name) => callback on explicit user selection
+  onLoaded = null,       // () => callback when the process list is first ready (default target included)
 } = {}) {
   host.innerHTML = `
     <div class="as-picker${alignRight ? " as-picker--right" : ""}">
@@ -57,21 +60,21 @@ export function createProcPicker({
   let loaded = false;
   let loading = false;
   let popOpen = false;
-  let sortKey = "name";      // "pid" | "name"（映像名） | "desc"（进程名/FileDescription）
+  let sortKey = "name";      // "pid" | "name" (image name) | "desc" (process name/FileDescription)
   let targetPid = null;
   let targetName = "";
   let descTries = 0;
 
   function sortProcs(items) {
     const arr = [...items];
-    // 打不开的进程（access denied / 无名）一律排尾，不占首屏
+    // Processes that can't be opened (access denied / unnamed) always sort to the tail, off the first screen
     const tailKey = (p) => (p.name === "(access denied)" || !p.name ? 1 : 0);
     const byName = (a, b, k) =>
       (a[k] || "").localeCompare(b[k] || "", undefined, { sensitivity: "base" });
     if (sortKey === "pid") {
       arr.sort((a, b) => tailKey(a) - tailKey(b) || a.pid - b.pid);
     } else if (sortKey === "desc") {
-      // 无进程名的排后面，同名再看映像名
+      // Those without a process name sort later; ties broken by image name
       arr.sort((a, b) => tailKey(a) - tailKey(b) || (!a.desc) - (!b.desc)
         || byName(a, b, "desc") || byName(a, b, "name") || a.pid - b.pid);
     } else {
@@ -93,7 +96,7 @@ export function createProcPicker({
     const q = (filter || "").trim().toLowerCase();
     let items = sortProcs(procs.items);
     if (q) {
-      // 匹配 PID / 映像名 / 进程名（友好名）
+      // Match PID / image name / process name (friendly name)
       items = items.filter((p) =>
         String(p.pid).includes(q)
         || p.name.toLowerCase().includes(q)
@@ -142,7 +145,7 @@ export function createProcPicker({
     search.value = "";
     renderSortBtns();
     renderPopList("");
-    // preventScroll：focus 的默认滚动会把滚动容器拉向弹层，造成整页瞬移
+    // preventScroll: focus's default scrolling pulls the scroll container toward the popup, teleporting the whole page
     search.focus({ preventScroll: true });
     ensureLoaded();
   }
@@ -165,7 +168,7 @@ export function createProcPicker({
     targetPid = pid;
     targetName = name || nameOf(pid) || "";
     renderPickerBtn();
-    // 交接标记：当前目标进程可被右键发送给同类型其他消费功能（互相跳转）
+    // Handoff marker: the current target process can be right-click-sent to other consuming features of the same type (mutual navigation)
     if (targetPid === null) delete root.dataset.handoff;
     else root.dataset.handoff = JSON.stringify({ type: "process", payload: { pid: targetPid, name: targetName } });
   }
@@ -177,7 +180,7 @@ export function createProcPicker({
     return procs?.items.find((p) => p.pid === pid)?.name || "";
   }
 
-  /* ---- 进程列表：按需加载（渐进就绪；友好名 desc_ready 后补拉一次合并） ---- */
+  /* ---- Process list: on-demand load (progressive readiness; one follow-up fetch merges friendly names after desc_ready) ---- */
   function applyProcs(r) {
     procs = { items: r.items, descReady: !!r.desc_ready };
     selfPid = r.self;
@@ -192,7 +195,7 @@ export function createProcPicker({
         applyProcs(r);
         if (popOpen && !had) renderPopList(search.value);
         pollDesc();
-      }).catch(() => { /* 背景补拉失败不影响主流程 */ });
+      }).catch(() => { /* background refetch failure doesn't affect the main flow */ });
     }, 2500);
   }
 

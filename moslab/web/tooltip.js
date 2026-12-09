@@ -1,9 +1,13 @@
-/* 站内自绘 tooltip：data-tip 属性驱动。
+/* In-app self-drawn tooltip, driven by the data-tip attribute.
  *
- * 原生 title 在部分环境不弹（且延迟 1s 起步），这里统一走自绘：
- * - body 直挂 fixed 定位，不受任何 overflow:hidden 祖先裁剪
- * - 事件委托 mouseover/mouseout，动态重渲染的内容无需重新绑定
- * - 悬停 150ms 后显示，120ms 淡入上浮（走 --motion-scale，reduce-motion 即关）
+ * Native title doesn't pop in some environments (and takes 1s+ to show),
+ * so everything here is self-drawn:
+ * - attached directly to body with fixed positioning, not clipped by any
+ *   overflow:hidden ancestor
+ * - event delegation via mouseover/mouseout, dynamically re-rendered
+ *   content needs no rebinding
+ * - shows after 150ms hover, 120ms fade-in + float-up (uses --motion-scale,
+ *   disabled under reduce-motion)
  */
 let tipEl = null;
 let showTimer = 0;
@@ -27,7 +31,8 @@ function show(anchorEl, text) {
   tip.classList.remove("on");
   tip.textContent = text;
   tip.style.display = "";
-  // 先摆到 (0,0) 量尺寸，再定位到锚点下方；放不下换上方，水平夹紧视口
+  // Park at (0,0) to measure, then position below the anchor; flip above if
+  // it doesn't fit, clamped horizontally to the viewport
   tip.style.left = "0px";
   tip.style.top = "0px";
   const r = anchorEl.getBoundingClientRect();
@@ -63,7 +68,7 @@ export function installTooltip() {
   document.addEventListener("mouseout", (e) => {
     if (e.target.closest?.("[data-tip]")) hide();
   });
-  // 滚动/点击即收，避免 tooltip 钉在原位
+  // Hide on scroll/click so the tooltip doesn't stay pinned in place
   window.addEventListener("scroll", hide, true);
   document.addEventListener("mousedown", hide, true);
 }

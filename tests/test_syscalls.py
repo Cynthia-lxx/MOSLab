@@ -10,7 +10,7 @@ def test_export_census_counts_sum():
     data = syscalls.export_census()
     assert data["dll_name"] == "ntdll.dll"
     assert data["total_exports"] == sum(data["counts"].values())
-    assert data["counts"]["nt"] > 300          # ntdll 实际导出 400+ 个 Nt*
+    assert data["counts"]["nt"] > 300          # ntdll actually exports 400+ Nt*
     assert data["counts"]["zw"] > 300
 
 

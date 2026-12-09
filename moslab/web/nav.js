@@ -1,19 +1,26 @@
 /* Two-level sidebar navigation (data-driven).
  *
- * 结构约定：
- * - 第一级：分组（children 数组）或直达叶子（route）。
- *   分组默认收起（只显示第一级）；点击组头展开/收起；
- *   访问组内任一子路由时自动展开并高亮，展开状态持久化到 localStorage。
- * - 新页面在 NAV_TREE 追加条目即可，无需改 index.html。
+ * Structure:
+ * - Top level: groups (children array) or direct leaves (route).
+ *   Groups ALWAYS start collapsed on launch (no persisted open state);
+ *   clicking a group header toggles it; visiting any child route inside
+ *   a group auto-expands and highlights it (in-memory only).
+ * - New pages just append an entry to NAV_TREE; index.html stays untouched.
  *
- * 入场动画（motion.css 的 ntl-nav-in）依赖元素上的 --ui-index：
- * buildNav 只在启动时构建一次并内联写入索引，不会重置已结束的动画。
+ * Entry animation (motion.css ntl-nav-in) relies on --ui-index on each
+ * element: buildNav runs once at startup and inlines the indices, never
+ * restarting finished animations.
  *
- * 跨功能交接新消息点：有 待消费 handoff 对象 的功能路由亮点
- * （handoff.js 落盘/消费时广播 handoff-update，syncNav 与该事件都会刷新）。
+ * Handoff new-message dots: routes with pending handoff objects light up
+ * (handoff.js broadcasts handoff-update; syncNav refreshes on routing).
+ *
+ * Rapid-toggle detection: 2+ group toggles in the same direction within
+ * 1.2s show a floating expand-all / collapse-all pill above the sidebar
+ * footer (absolutely positioned, never pushes existing elements).
  */
 
 import { pendingTargets } from "./handoff.js";
+import { t as translate } from "./i18n.js";
 
 export const THEMES = [
   { name: "red", hue: 0 }, { name: "orange", hue: 45 }, { name: "lime", hue: 90 },
@@ -53,28 +60,67 @@ export const NAV_TREE = [
       { route: "appearance", ico: "✦", labelKey: "nav.set.appearance" },
     ],
   },
-  // 后续功能模块在此追加分组或叶子条目：
+  // Append future feature groups or leaf entries here:
   // { key: "tools", ico: "⚡", labelKey: "nav.tools", children: [...] },
 ];
 
-const OPEN_KEY = "moslab-nav-open";
+/* Groups always start collapsed on launch (in-memory only, no persistence);
+   visiting a child route still auto-expands its group via syncNav. */
+const openSet = new Set();
 
-function loadOpenSet() {
-  try {
-    const v = JSON.parse(localStorage.getItem(OPEN_KEY) || "[]");
-    return new Set(Array.isArray(v) ? v : []);
-  } catch {
-    return new Set();
+/* Rapid-toggle detection: 2+ group toggles in the same direction within
+   RAPID_WINDOW ms signal an "expand/collapse everything" intent, and the
+   floating bulk button appears (it never occupies layout space). */
+const RAPID_WINDOW = 1200;
+const toggleTimes = [];
+let bulkTimer = 0;
+
+function navBulkButton(sidebar) {
+  let btn = sidebar.querySelector(":scope > .nav-bulk");
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nav-bulk";
+    btn.addEventListener("click", () => {
+      const open = btn.dataset.mode === "open";
+      const navEl = sidebar.querySelector("#nav");
+      navEl.querySelectorAll(".nav-item[data-group]").forEach((wrap) => {
+        wrap.classList.toggle("open", open);
+        if (open) openSet.add(wrap.dataset.group); else openSet.delete(wrap.dataset.group);
+      });
+      hideBulk();
+    });
+    sidebar.appendChild(btn);
   }
+  return btn;
 }
 
-function saveOpenSet(set) {
-  localStorage.setItem(OPEN_KEY, JSON.stringify([...set]));
+function hideBulk() {
+  const sidebar = document.getElementById("sidebar");
+  sidebar?.querySelector(":scope > .nav-bulk")?.classList.remove("show");
+  clearTimeout(bulkTimer);
 }
 
-const openSet = loadOpenSet();
+function showBulk(sidebar, open) {
+  const btn = navBulkButton(sidebar);
+  const foot = sidebar.querySelector(".sidebar-foot");
+  btn.style.bottom = `${(foot?.offsetHeight ?? 120) + 14}px`;
+  btn.dataset.mode = open ? "open" : "close";
+  btn.textContent = translate(open ? "全部展开" : "全部收起");
+  btn.classList.add("show");
+  clearTimeout(bulkTimer);
+  bulkTimer = setTimeout(hideBulk, 4000);
+}
 
-/** 构建两级导航（启动时调用一次）。 */
+function registerToggle(sidebar, open) {
+  const now = performance.now();
+  toggleTimes.push({ t: now, open });
+  while (toggleTimes.length && now - toggleTimes[0].t > RAPID_WINDOW) toggleTimes.shift();
+  const same = toggleTimes.filter((e) => e.open === open).length;
+  if (same >= 2) showBulk(sidebar, open);
+}
+
+/** Build the two-level navigation (called once at startup). */
 export function buildNav(navEl) {
   navEl.replaceChildren();
   let index = 0;
@@ -94,7 +140,7 @@ export function buildNav(navEl) {
       btn.addEventListener("click", () => {
         const open = wrap.classList.toggle("open");
         if (open) openSet.add(item.key); else openSet.delete(item.key);
-        saveOpenSet(openSet);
+        registerToggle(navEl.parentElement, open);
       });
       const sub = document.createElement("div");
       sub.className = "nav-sub";
@@ -120,7 +166,8 @@ export function buildNav(navEl) {
     navEl.appendChild(wrap);
   }
   applyOpenState(navEl);
-  // handoff 落盘/消费时即时刷新新消息点（syncNav 只在路由变化时跑）
+  // Refresh new-message dots immediately when handoff objects are stored/consumed
+  // (syncNav only runs on route changes)
   window.addEventListener("handoff-update", () => refreshDots(navEl));
 }
 
@@ -130,7 +177,7 @@ function applyOpenState(navEl) {
   });
 }
 
-/** 交接新消息点：有待消费对象的功能路由加 handoff-pending。 */
+/** Handoff new-message dots: add handoff-pending to routes with pending objects. */
 function refreshDots(navEl) {
   const pending = pendingTargets();
   navEl.querySelectorAll("a[data-route]").forEach((a) => {
@@ -138,20 +185,22 @@ function refreshDots(navEl) {
   });
 }
 
-/** 路由变化时同步：自动展开命中分组、标记 active 与 has-active。 */
-export function syncNav(navEl, route) {
+/** Route change sync: auto-expand the hit group (unless `expand` is false —
+ *  the initial render keeps everything collapsed), mark active / has-active. */
+export function syncNav(navEl, route, { expand = true } = {}) {
   navEl.querySelectorAll(".nav-item[data-group]").forEach((wrap) => {
     const key = wrap.dataset.group;
     const item = NAV_TREE.find((n) => n.key === key);
     const hit = item?.children?.some((c) => c.route === route) ?? false;
     if (hit) {
-      wrap.classList.add("open", "has-active");
-      if (!openSet.has(key)) { openSet.add(key); saveOpenSet(openSet); }
+      wrap.classList.add("has-active");
+      if (expand) { wrap.classList.add("open"); openSet.add(key); }
     } else {
       wrap.classList.remove("has-active");
     }
   });
-  // 非 leaf/group 命中时清理 child active（router.js 也会标，这里兜底）
+  // Clear child active state when the hit is not a leaf/group (router.js also
+  // marks it; this is a fallback)
   navEl.querySelectorAll(".nav-sub a").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === route);
   });

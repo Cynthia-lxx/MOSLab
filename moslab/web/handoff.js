@@ -1,40 +1,47 @@
-/* 跨功能对象交接（Send to …）：Burp 式「发送到」的通用范式。
+/* Cross-feature object handoff (Send to …): a Burp-style "Send to" general pattern.
  *
- * 对象契约：
- * - item = { type, payload }；type 在 TARGETS 注册表登记，payload 只放
- *   定位所需的最小字段且必须可 JSON 序列化（如 {pid, name}、{path}）。
- * - 目标功能按 type 决定消费方式，不认识的 type 静默忽略（claim 已清槽）。
+ * Object contract:
+ * - item = { type, payload }; type is registered in the TARGETS registry, payload holds
+ *   only the minimal fields needed for locating the object and must be JSON-serializable
+ *   (e.g. {pid, name}, {path}).
+ * - The target feature decides how to consume based on type; unknown types are silently
+ *   ignored (claim has already cleared the slot).
  *
- * 持久化：
- * - send() 按目标功能分槽写入 localStorage（互不覆盖，可连续发给多个目标）；
- *   目标功能挂载时 claim() 领取并清除——SPA 导航与整页刷新后均可达。
- * - 带 TTL（进程类对象易失效，过期不投递，避免陈旧 pid 误导）。
- * - send 默认跳转到目标功能；若当前已在该功能则只落盘不跳转（等下次挂载消费）。
+ * Persistence:
+ * - send() writes to localStorage in a slot per target feature (no overwriting between
+ *   slots, can be sent to multiple targets in a row); the target feature claims and
+ *   clears it at mount() — works across SPA navigation and full page reloads.
+ * - TTL-capped (process-like objects go stale easily; expired ones are not delivered,
+ *   avoiding misleading stale pids).
+ * - send jumps to the target feature by default; if already there, it only persists
+ *   without jumping (consumed at the next mount).
  *
- * 发送入口（声明式，全局装一次）：
- * - data-send（JSON）：快捷发送按钮，左键弹平铺目标列表；
- * - data-handoff（JSON）：携带对象的容器（如进程行/目标选择器），右键弹
- *   上下文菜单（当前动作仅「发送到 ▸」+ 目标子菜单，未来动作在此追加）；
- *   两个属性共用同一对象契约，可同时标注。
- * - 惯例：行级点击处理器跳过 [data-send]（与 [data-inspect] 同惯例）。
+ * Send entry points (declarative, installed once globally):
+ * - data-send (JSON): quick-send button, left click pops a flat target list;
+ * - data-handoff (JSON): container carrying the object (e.g. process rows / target
+ *   pickers), right click pops a context menu (currently only "Send to ▸" + a target
+ *   submenu; future actions append here); both attributes share the same object
+ *   contract and can be combined.
+ * - Convention: row-level click handlers skip [data-send] (same convention as [data-inspect]).
  *
- * 接入新功能：
- * - 发送方：元素加 data-send='{"type":"process","payload":{...}}' 即完成；
- * - 接收方：挂载时 claim("<feature>")，按 type 消费；
- * - 新目标：TARGETS 登记一行 { feature, labelKey }（labelKey 复用导航 i18n 键）。
+ * Wiring up a new feature:
+ * - Sender: add data-send='{"type":"process","payload":{...}}' to an element — done;
+ * - Receiver: call claim("<feature>") at mount and consume by type;
+ * - New target: register one line { feature, labelKey } in TARGETS (labelKey reuses
+ *   the navigation i18n keys).
  */
 import { t as translate } from "./i18n.js";
 
 const KEY = "moslab.handoff";
 const TTL_MS = 5 * 60 * 1000;
 
-// type → 可发送的目标功能（labelKey 复用 nav.js 的 i18n 键，名称与侧栏一致）
+// type → target features the object can be sent to (labelKey reuses nav.js i18n keys, names match the sidebar)
 export const TARGETS = {
   process: [
     { feature: "addressspace", labelKey: "nav.b.addr" },
     { feature: "scheduling", labelKey: "nav.pt.sched" },
   ],
-  // 进程映像/文件路径 → PE 分析器等未来功能在此追加：
+  // Process image / file path → future features like a PE analyzer append here:
   // image: [{ feature: "peviewer", labelKey: "nav.b.pe" }],
 };
 
@@ -50,7 +57,8 @@ export function send(item, feature, { jump = true } = {}) {
   const bag = read();
   bag[feature] = { type: item.type, payload: item.payload ?? {}, ts: Date.now() };
   write(bag);
-  // 侧边栏新消息点即时刷新（发送不跳转时这是唯一可见反馈；跳转时目标挂载 claim 后由 syncNav 清点）
+  // Refresh the sidebar new-message dot immediately (when sending without jumping this is the
+  // only visible feedback; when jumping, the target's mount claim clears it via syncNav)
   window.dispatchEvent(new Event("handoff-update"));
   if (jump) {
     const cur = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -64,13 +72,13 @@ export function claim(feature) {
   if (item) {
     delete bag[feature];
     write(bag);
-    window.dispatchEvent(new Event("handoff-update"));   // 消费后清侧边栏新消息点
+    window.dispatchEvent(new Event("handoff-update"));   // clear the sidebar new-message dot after consumption
   }
   if (!item || Date.now() - (item.ts ?? 0) > TTL_MS) return null;
   return item;
 }
 
-/** 当前有待消费对象的功能路由集合（过期槽不点亮）。 */
+/** Set of feature routes with objects pending consumption (expired slots don't light up). */
 export function pendingTargets() {
   const now = Date.now();
   return new Set(Object.entries(read())
@@ -82,11 +90,13 @@ export function targetsFor(type) {
   return TARGETS[type] ?? [];
 }
 
-/* ---- 发送菜单（body 直挂 fixed，不受 overflow 裁剪；全局安装一次） ----
- * 两个入口，共用同一菜单基建：
- * - 左键：data-send 元素（快捷发送按钮）→ 平铺「发送到」目标列表
- * - 右键：data-handoff 元素（携带对象的容器，如进程行/目标选择器）
- *   → 上下文菜单，当前动作只有「发送到 ▸」+ 目标子菜单；未来动作在此追加
+/* ---- Send menu (attached to body with fixed positioning, not clipped by overflow;
+       installed once globally) ----
+ * Two entry points sharing the same menu infrastructure:
+ * - Left click: data-send elements (quick-send buttons) → flat "Send to" target list
+ * - Right click: data-handoff elements (containers carrying objects, e.g. process rows /
+ *   target pickers) → context menu, currently only "Send to ▸" + target submenu;
+ *   future actions append here
  */
 let menuEl = null;
 let menuAnchor = null;
@@ -126,7 +136,7 @@ function place(x, y) {
   requestAnimationFrame(() => menuEl?.classList.add("on"));
 }
 
-/* 左键快捷入口：data-send 按钮 → 「跳转到 / 发送到」两组目标，定位于按钮下方 */
+/* Left-click quick entry: data-send button → "Jump to / Send to" target groups, placed below the button */
 function openSendMenu(btn) {
   let item;
   try { item = JSON.parse(btn.dataset.send); } catch { return; }
@@ -146,7 +156,7 @@ function openSendMenu(btn) {
   place(r.left + r.width / 2 - 75, r.bottom + 6);
 }
 
-/* 右键上下文入口：data-handoff 容器 → 动作菜单（「跳转到 ▸」/「发送到 ▸」）+ 各自的目标子菜单 */
+/* Right-click context entry: data-handoff container → action menu ("Jump to ▸" / "Send to ▸") + per-action target submenus */
 function openCtxMenu(el, item, x, y) {
   menuAnchor = el;
   menuEl = document.createElement("div");
@@ -166,7 +176,7 @@ function openCtxMenu(el, item, x, y) {
     const show = () => {
       menuEl.querySelectorAll(".handoff-submenu").forEach((x) => { x.hidden = true; });
       sub.hidden = false;
-      // 子菜单默认右伸；超出视口右缘则左翻
+      // Submenu opens to the right by default; flips left when it would cross the viewport's right edge
       const sr = sub.getBoundingClientRect();
       sub.classList.toggle("flip", sr.right > window.innerWidth - 8);
     };

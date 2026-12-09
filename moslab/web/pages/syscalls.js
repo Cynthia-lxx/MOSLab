@@ -1,7 +1,9 @@
-/* 系统调用 — 三视图：调用台（白名单 Nt* 与 Win32 实调）/ ntdll 导出普查 / 三层对照表。
+/* Syscalls — three views: invoke console (whitelisted Nt* and Win32 actually called) /
+   ntdll export census / three-layer mapping table.
  *
- * 调用台参考 NTLab 试验台的形态：左侧目录（按类别分组），右侧参数表单 + 结果渲染；
- * 只读白名单在本进程执行，NTSTATUS 逐位渲染。
+ * The invoke console follows the NTLab test bench layout: catalog on the left (grouped
+ * by category), parameter form + result rendering on the right;
+ * read-only whitelisted calls execute in this process, NTSTATUS rendered bit by bit.
  */
 
 import { apiGet, apiPost } from "../api.js";
@@ -10,7 +12,7 @@ import { createTabSwitcher, assembleIn } from "../motion.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
-  void el.offsetWidth;   // 重置动画
+  void el.offsetWidth;   // reset the animation
   el.classList.add("sc-appear");
 }
 
@@ -26,7 +28,7 @@ const CATEGORY_LABELS = () => ({
 });
 const CAT_ICON = { nt: "Nt*", zw: "Zw*", win32k: "NtUser/Gdi", rtl: "Rtl*", ldr: "Ldr*", other: null };
 
-/* UNIX → Win32 → Native API 对照 */
+/* UNIX → Win32 → Native API mapping */
 const MAPPING = [
   ["fork()", "—", "NtCreateUserProcess"],
   ["waitpid()", "WaitForSingleObject / GetExitCodeProcess", "NtWaitForSingleObject"],
@@ -92,7 +94,7 @@ async function renderInvoke(root, fresh = false) {
   });
 
   renderDetail(root.querySelector("#sc-detail"));
-  if (fresh) assembleIn(root, ":scope > * > *");   // 仅页面挂载：列表列 + 详情列差速飞升
+  if (fresh) assembleIn(root, ":scope > * > *");   // page mount only: list column + detail column differential lift-in
 }
 
 function renderDetail(el) {
@@ -161,7 +163,7 @@ function renderDetail(el) {
     }
   });
 
-  appear(el);   // 选中调用后详情面板快速淡入（tab 内交互不做跳入）
+  appear(el);   // quick fade-in of the detail panel after selecting a call (in-tab interactions don't assemble-in)
 }
 
 async function renderExports(root) {
@@ -254,9 +256,9 @@ export async function mount(el) {
   const body = el.querySelector("#sc-body");
   const tabs = el.querySelector("#sc-tabs");
   const TAB_ORDER = ["invoke", "exports", "mapping"];
-  // 页内 tab：通用切换器（胶带翻页）；拼装仅页面挂载首播。
-  // invoke 数据异步到达，由 renderInvoke 在 fresh 时自行延迟拼装，
-  // 故挂载时对本 tab 跳过切换器级拼装（避免双重动画）。
+  // In-page tabs: the general switcher (tape page-flip); assembling plays only on page mount.
+  // invoke data arrives asynchronously; renderInvoke defers its own assembly on fresh,
+  // so mount skips switcher-level assembly for this tab (avoids double animation).
   const tabSwitcher = createTabSwitcher({
     host: body,
     order: TAB_ORDER,
@@ -279,5 +281,5 @@ export async function mount(el) {
   };
   tabs.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => show(b.dataset.tab)));
-  await show(activeTab);   // 页面挂载（侧边栏导航）：切换器首播拼装
+  await show(activeTab);   // page mount (sidebar navigation): the switcher's first assemble playback
 }

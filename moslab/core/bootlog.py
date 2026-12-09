@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""启动阶段打点（bootlog）：从本模块被导入的那一刻起计时，mark() 在各
-初始化点记录阶段耗时，snapshot() 供 /api/boot 与启动进度界面消费。
+"""Boot phase timing (bootlog): timing starts the moment this module is
+imported; mark() records per-phase durations at each initialization point,
+and snapshot() is consumed by /api/boot and the boot progress UI.
 
-设计：
-- 打点零成本（append + 两次 time 调用），可散布在模块导入与 create_app 各步；
-- 阶段名稳定（前端/启动窗口按 name 渲染条目）；
-- finish() 在应用 startup 事件里调用，snapshot() 的 done 表示后端已就绪。
+Design:
+- Marking is zero-cost (append + two time calls), so it can be sprinkled
+  across module imports and create_app steps;
+- Phase names are stable (frontend/boot window renders entries by name);
+- finish() is called in the app startup event; snapshot()'s done means the
+  backend is ready.
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ _done = False
 
 
 def mark(name: str) -> None:
-    """记录一个阶段完成点：dur = 距上一打点，total = 距进程起点。"""
+    """Record a phase completion point: dur = since previous mark, total = since process start."""
     now = time.monotonic()
     prev = _phases[-1]["_mono"] if _phases else _monotonic0
     _phases.append({
@@ -31,7 +34,7 @@ def mark(name: str) -> None:
 
 def finish() -> None:
     global _done
-    mark("后端就绪")
+    mark("Backend ready")
     _done = True
 
 

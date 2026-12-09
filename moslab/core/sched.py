@@ -1,19 +1,26 @@
 # -*- coding: utf-8 -*-
-"""调度版块（MOS 2.4）core 层：本机调度底座 + 优先级实验台 + 全系统调度差分。
+"""Scheduling section (MOS 2.4) core layer: local scheduling foundation + priority workbench + system-wide scheduling differential.
 
-三层结构（与 syncobjects 版块同构）：
-- 本机调度底座（快层，自动加载）：核拓扑 + NtQuerySystemInformation(
-  SystemProcessorPerformanceInformation=8) 每核时间差分得占用率（毫秒级，
-  本机 Win11 24H2 对该类要求精确长度：每核 48 字节，总长 = 核数×48）。
-- 优先级实验台（读写，默认本服务进程，可经选择器指定任意目标进程）：
-  PriorityClass 六档、动态提升开关、AffinityMask 每核勾选、单线程相对优先级
-  —— 全部真调内核并读回。
-- 全系统调度差分（深扫，手动触发 + 缓存）：两次进程快照差分各线程
-  Kernel/User 时间，输出窗口内真正被调度运行的线程排行 —— 「谁在竞争 CPU」
-  的实况维度，与 processes 版块的静态枚举互补不重复。
+Three-tier structure (isomorphic to the syncobjects section):
+- Local scheduling foundation (fast tier, auto-loaded): core topology + per-core
+  time differential via NtQuerySystemInformation(
+  SystemProcessorPerformanceInformation=8) for utilization (milliseconds;
+  the local Win11 24H2 requires an exact length for this class: 48 bytes
+  per core, total = cores×48).
+- Priority workbench (read/write, defaults to this service process, any
+  target process selectable via the picker): PriorityClass six levels,
+  dynamic boost toggle, AffinityMask per-core checkboxes, per-thread
+  relative priority — all genuinely call the kernel and read back.
+- System-wide scheduling differential (deep scan, manual trigger + cache):
+  diffs each thread's Kernel/User time between two process snapshots,
+  outputting a ranking of threads actually scheduled within the window —
+  the live dimension of "who is competing for CPU", complementary to (not
+  duplicating) the static enumeration in the processes section.
 
-安全边界：写操作作用于显式指定的目标进程（OpenProcess + PROCESS_SET_INFORMATION，
-权限不足即报错不降级）；本服务进程自身保留「至少两个核」的亲和性守卫。
+Safety boundary: writes act on an explicitly specified target process
+(OpenProcess + PROCESS_SET_INFORMATION; insufficient access raises instead
+of degrading); this service process itself keeps an "at least two cores"
+affinity guard.
 """
 from __future__ import annotations
 
@@ -28,7 +35,7 @@ from moslab.core.errors import NotFoundError
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _nt = ctypes.WinDLL("ntdll")
 
-# ---- 原型声明（64 位句柄安全范式） ----
+# ---- prototype declarations (64-bit-safe handle pattern) ----
 _k32.GetSystemInfo.argtypes = (ctypes.c_void_p,)
 _k32.GetPriorityClass.argtypes = (wt.HANDLE,)
 _k32.GetPriorityClass.restype = wt.DWORD
@@ -62,7 +69,7 @@ THREAD_SET_INFORMATION = 0x0020
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_SET_INFORMATION = 0x0200
 
-# PriorityClass：key（前端/接口词） ↔ 原生值
+# PriorityClass: key (frontend/API vocabulary) ↔ native value
 PRIORITY_CLASSES = {
     "idle": 0x40,
     "below_normal": 0x4000,
@@ -73,7 +80,7 @@ PRIORITY_CLASSES = {
 }
 _VALUE_CLASS = {v: k for k, v in PRIORITY_CLASSES.items()}
 
-# 单线程相对优先级可设档（THREAD_BASE_PRIORITY 语义范围）
+# Settable levels for per-thread relative priority (THREAD_BASE_PRIORITY semantic range)
 THREAD_PRIORITY_MIN, THREAD_PRIORITY_MAX = -7, 7
 
 _sysinfo = None
@@ -99,14 +106,15 @@ def _system_info():
     return _sysinfo
 
 
-# ================= 本机调度底座（快层） =================
+# ================= Local scheduling foundation (fast tier) =================
 
 _core_baseline: list | None = None
 
 
 def _per_core_times() -> list[tuple[int, int, int]]:
-    """每核 (Idle, Kernel, User) 100ns 计数。本机对该类要求精确长度：
-    总长 = 核数×48（每核 6 个 QWORD：Idle/Kernel/User/Dpc/Interrupt/Reserved）。"""
+    """Per-core (Idle, Kernel, User) 100ns counters. The local system requires
+    an exact length for this class: total = cores×48 (6 QWORDs per core:
+    Idle/Kernel/User/Dpc/Interrupt/Reserved)."""
     nproc = _system_info()["nproc"]
     n = nproc * 48
     buf = ctypes.create_string_buffer(n)
@@ -125,7 +133,7 @@ def _per_core_times() -> list[tuple[int, int, int]]:
 
 
 def topology() -> dict:
-    """快层：核拓扑 + 每核占用率。首次调用无基线（busy=None），调用即建立基线。"""
+    """Fast tier: core topology + per-core utilization. The first call has no baseline (busy=None); calling it establishes the baseline."""
     global _core_baseline
     info = _system_info()
     times = _per_core_times()
@@ -144,10 +152,10 @@ def topology() -> dict:
     }
 
 
-# ================= 优先级实验台（本进程 + 可选目标进程） =================
+# ================= Priority workbench (this process + optional target process) =================
 
 def _proc_info(pid: int) -> tuple[str, list[dict]]:
-    """目标进程的映像名与线程表（tid/内核 KPRIORITY），复用 procs 快照。"""
+    """Target process's image name and thread table (tid / kernel KPRIORITY); reuses the procs snapshot."""
     from moslab.core import procs as procs_core
     for it in procs_core._snapshot_raw():
         if it["pid"] == pid:
@@ -165,9 +173,10 @@ def _open_proc(pid: int, write: bool) -> int:
 
 
 def proc_state(pid: int | None = None) -> dict:
-    """进程调度状态：class / boost / affinity / 各线程相对优先级。
+    """Process scheduling state: class / boost / affinity / per-thread relative priority.
 
-    pid 为 None 时作用于本服务进程（伪句柄，不经过 OpenProcess）。
+    When pid is None, acts on this service process (pseudo-handle, no
+    OpenProcess involved).
     """
     is_self = pid in (None, os.getpid())
     if is_self:
@@ -209,10 +218,10 @@ def proc_state(pid: int | None = None) -> dict:
 
 
 def proc_op(pid: int | None, target: str, op: str, value, key: int | None = None) -> dict:
-    """实验台操作（写目标进程，None=本服务进程），返回最新 proc_state。
+    """Workbench operation (writes the target process, None=this service process); returns the latest proc_state.
 
-    target=proc：op ∈ class(key) / boost(bool) / affinity(mask int)
-    target=thread：op=priority（value=相对档 -7..7，key=tid）
+    target=proc: op ∈ class(key) / boost(bool) / affinity(mask int)
+    target=thread: op=priority (value=relative level -7..7, key=tid)
     """
     is_self = pid in (None, os.getpid())
     if is_self:
@@ -227,7 +236,7 @@ def proc_op(pid: int | None, target: str, op: str, value, key: int | None = None
                 if not _k32.SetPriorityClass(handle, PRIORITY_CLASSES[value]):
                     raise NtStatusError(0, "SetPriorityClass", "优先级类设置失败")
             elif op == "boost":
-                # value = 期望的 boostDisabled 状态（与 proc_state 字段同名，无歧义）
+                # value = desired boostDisabled state (same name as the proc_state field, unambiguous)
                 if not _k32.SetProcessPriorityBoost(handle, bool(value)):
                     raise NtStatusError(0, "SetProcessPriorityBoost", "动态提升设置失败")
             elif op == "affinity":
@@ -266,25 +275,26 @@ def proc_op(pid: int | None, target: str, op: str, value, key: int | None = None
 
 
 def self_state() -> dict:
-    """本服务进程调度状态（proc_state 的兼容别名）。"""
+    """Scheduling state of this service process (compatibility alias of proc_state)."""
     return proc_state(None)
 
 
 def self_op(target: str, op: str, value, key: int | None = None) -> dict:
-    """实验台操作（写自身进程；proc_op 的兼容别名）。"""
+    """Workbench operation (writes this own process; compatibility alias of proc_op)."""
     return proc_op(None, target, op, value, key)
 
 
-# ================= 全系统调度差分（深扫） =================
+# ================= System-wide scheduling differential (deep scan) =================
 
-_SCAN_TTL = 2.0            # 防连点
+_SCAN_TTL = 2.0            # guards against rapid repeat clicks
 _scan_cache: dict = {"at": 0.0, "agg": None}
 
 
 def snapshot(window: float = 1.0, force: bool = False) -> dict:
-    """深扫（手动触发）：窗口内各线程 CPU 时间差分排行。
+    """Deep scan (manual trigger): per-thread CPU-time differential ranking within the window.
 
-    请求内两次快照间隔 window 秒（诚实标注窗口）；TTL 防连点。
+    The two snapshots inside a request are window seconds apart (the window
+    is reported honestly); the TTL guards against rapid clicks.
     """
     t0 = time.monotonic()
     if not force and _scan_cache["agg"] and t0 - _scan_cache["at"] < _SCAN_TTL:

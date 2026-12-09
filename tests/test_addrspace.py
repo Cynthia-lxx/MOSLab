@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Address Space core/api tests（全部只读路径；不依赖特定第三方进程）。"""
+"""Address Space core/api tests (read-only paths only; no specific third-party processes required)."""
 import os
 import sys
 import time
@@ -31,7 +31,7 @@ def test_list_processes_desc_flow():
     r1 = AS.list_processes()
     assert all("desc" in it for it in r1["items"])
     assert r1["desc_ready"] in (True, False)
-    # 后台补拉完成后 desc_ready 应为 True（首个进程集合覆盖完成）
+    # desc_ready should become True once the background fill completes (first full process set covered)
     deadline = time.time() + 20
     r = r1
     while time.time() < deadline and not r["desc_ready"]:
@@ -46,8 +46,8 @@ def test_summary_self():
     s = AS.summary(os.getpid())
     assert s["pid"] == os.getpid() and s["self"] is True
     assert 0 <= s["memory_load"] <= 100
-    assert s["regions_total"] > 100          # 任何 python 进程都有大量区域
-    assert s["modules"] > 3                  # python.exe + kernel32 等
+    assert s["regions_total"] > 100          # any python process has many regions
+    assert s["modules"] > 3                  # python.exe + kernel32 and others
     assert "commit" in s["by_state"] and "private" in s["by_type"]
     assert s["total_phys"].endswith(("GB", "MB"))
 
@@ -58,7 +58,7 @@ def test_regions_self_commits_only():
     assert all(row["state"] == "commit" for row in r["items"])
     img = [row for row in r["items"] if row["type"] == "image" and row["module"]]
     assert img, "image regions should carry module names"
-    # 可读性标注与保护属性一致
+    # readability flags match the protection attributes
     for row in img[:10]:
         assert row["readable"] is True
 
@@ -79,7 +79,7 @@ def test_regions_reserve_too():
 
 def test_hex_preview_own_memory():
     marker = b"MOSLAB_AS_MARKER_0123456789"
-    addr = id(marker)   # CPython: 对象地址（数据在对象头之后，读 64 字节覆盖）
+    addr = id(marker)   # CPython: object address (data follows the object header; 64 bytes covers it)
     d = AS.hex_preview(os.getpid(), addr, 64)
     assert d["len"] == 64 and "MOSLAB" in d["ascii"]
     assert d["addr"].startswith("0x")
@@ -87,12 +87,12 @@ def test_hex_preview_own_memory():
 
 def test_hex_preview_caps_length():
     addr = id(b"x" * 64)
-    d = AS.hex_preview(os.getpid(), addr, 10_000)   # 超上限：应被钳到 MAX_HEX
+    d = AS.hex_preview(os.getpid(), addr, 10_000)   # over the cap: should be clamped to MAX_HEX
     assert d["len"] <= AS.MAX_HEX
 
 
 def test_hex_preview_rejects_free_region():
-    # 0x1000 页附近基本是空/保留区，不可读 → 结构化错误
+    # pages near 0x10000 are mostly free/reserved and unreadable -> structured error
     with pytest.raises(MoslabError) as ei:
         AS.hex_preview(os.getpid(), 0x10000)
     assert ei.value.code == "as_not_readable"
@@ -104,7 +104,7 @@ def test_regions_bad_pid():
 
 
 def test_locate_module_region():
-    # 取一个模块区域的基址附近地址，定位应命中该区域与模块
+    # pick an address near a module region base; locate should hit that region and module
     r = AS.regions(os.getpid(), limit=2000)
     row = next((x for x in r["items"] if x["module"] and x["module_base"]), None)
     assert row, "self process should have module-backed regions"
@@ -117,7 +117,7 @@ def test_locate_module_region():
 
 
 def test_locate_unmapped_low_address():
-    # 0x10000 附近通常是 free/unmapped：应返回 found=False 而非报错
+    # around 0x10000 is usually free/unmapped: expect found=False rather than an error
     loc = AS.locate(os.getpid(), 0x10000)
     assert loc["found"] is False or loc["region"]["state"] != "commit"
 
@@ -129,7 +129,7 @@ def test_module_info_and_file_whitelist():
     info = AS.module_info(os.getpid(), base)
     assert info["name"] == row["module"] and info["path"].lower().endswith(".dll")
     assert info["file"] and info["file"]["size"] > 0
-    # 白名单：非模块基址必须被拒
+    # whitelist: a non-module base must be rejected
     from moslab.core.errors import MoslabError
     try:
         AS.module_info(os.getpid(), 0x10000)
@@ -140,7 +140,7 @@ def test_module_info_and_file_whitelist():
 
 def test_no_write_primitives_in_module():
     src = open(AS.__file__, "r", encoding="utf-8").read()
-    # 只查实际 API 调用形态（文档字符串里提到禁用名单是允许的）
+    # only check actual call sites (mentioning the banned list in docstrings is fine)
     for banned in ("WriteProcessMemory", "VirtualAllocEx", "VirtualProtectEx",
                    "CreateRemoteThread", "VirtualFreeEx"):
-        assert f".{banned}" not in src, f"只读模块不得调用 {banned}"
+        assert f".{banned}" not in src, f"read-only module must not call {banned}"

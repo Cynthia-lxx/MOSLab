@@ -1,15 +1,17 @@
-r"""MOSLab 内嵌浏览器客户端（pywebview + EdgeChromium/WebView2）。
+r"""MOSLab embedded browser client (pywebview + EdgeChromium/WebView2).
 
-B/S 套壳：本文件在 GUI 进程内起 uvicorn 服务线程，再以内嵌 WebView2 打开
-项目页面——对用户就是一个桌面客户端。高 DPI 由进程级 DPI aware + WebView2 缩放保证。
+B/S shell: this file starts a uvicorn server thread inside the GUI process, then opens
+the project pages in an embedded WebView2 — to the user it is just a desktop client.
+High DPI is guaranteed by process-level DPI awareness + WebView2 scaling.
 
-设置页热应用：
-  - 服务器端口变更   → 在本进程内重启服务线程（端口被占用则保持旧端口并回报错误）
-  - 程序终端开/关    → 以 python.exe / pythonw.exe 重新拉起自身后退出当前进程
-  - 终端彩色 → 落盘，进程级参数（下次启动生效）
+Hot apply on the settings page:
+  - server port change   -> restart the server thread within this process (on a taken
+                            port, keep the old port and report the error)
+  - console on/off       -> relaunch self with python.exe / pythonw.exe, then exit
+  - colored terminal     -> persisted to disk; process-level parameter (next launch)
 
-用法： .venv\Scripts\python.exe main.py --gui     （内嵌窗口客户端）
-       .venv\Scripts\python.exe main.py          （默认：纯服务器 + 自动开浏览器）
+Usage: .venv\Scripts\python.exe main.py --gui     (embedded window client)
+       .venv\Scripts\python.exe main.py          (default: pure server + auto-open browser)
 """
 
 from __future__ import annotations
@@ -24,15 +26,16 @@ import threading
 import time
 from pathlib import Path
 
-# 打包（PyInstaller EXE / fspack dist）：ROOT 取 exe/dist 所在目录（数据/重启都落在旁边）；
-# 开发模式：项目根
+# Packaged (PyInstaller EXE / fspack dist): ROOT is the exe/dist directory (data and
+# relaunch land next to it); dev mode: project root
 from moslab.core.apppaths import base_dir, is_frozen
 
 ROOT = base_dir()
 ICON = Path(__file__).resolve().parent / "resources" / "app.ico"
 
-# 重依赖（uvicorn / moslab.api）不在模块顶层导入：GUI 模式下它们在后台启动线程
-# 里才用（见 ServerRunner.start），顶层导入会把「命令 → 首个窗口」的延迟拉长数秒。
+# Heavy dependencies (uvicorn / moslab.api) are not imported at module top level: in GUI
+# mode they are only used inside the background startup thread (see ServerRunner.start);
+# a top-level import would add seconds to the "command -> first window" latency.
 
 from moslab.core import appsettings
 from moslab.core import bootlog
@@ -40,7 +43,7 @@ from moslab.core import bootlog
 _IS_FROZEN = is_frozen()
 
 
-# ---- 高 DPI：进程级 Per-Monitor DPI Aware（必须在创建任何窗口之前） ----
+# ---- High DPI: process-level Per-Monitor DPI Aware (must run before any window is created) ----
 def _enable_high_dpi() -> None:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)   # PER_MONITOR_DPI_AWARE
@@ -65,19 +68,19 @@ def _console_attached() -> bool:
 
 
 def _set_console(show: bool) -> None:
-    """冻结版（EXE）的终端开/关：AllocConsole / FreeConsole，无需重启进程。
+    """Console on/off for the frozen (EXE) build: AllocConsole / FreeConsole, no restart.
 
-    EXE 本体是 windowed 构建（默认无黑框）；「终端开」即现场分配一个控制台
-    （UTF-8 代码页 + VT 转义序列以支持彩色日志），「终端关」把标准流引到
-    os.devnull 后释放控制台。
+    The EXE itself is a windowed build (no console by default); "console on" allocates a
+    console on the spot (UTF-8 code page + VT escape sequences for colored logs), and
+    "console off" redirects the standard streams to os.devnull before freeing the console.
     """
     if not _IS_FROZEN:
-        return   # 开发模式走 _relaunch（python.exe / pythonw.exe）
+        return   # dev mode goes through _relaunch (python.exe / pythonw.exe)
     k32 = ctypes.windll.kernel32
     if show:
         if _console_attached() or not k32.AllocConsole():
             return
-        k32.SetConsoleOutputCP(65001)   # UTF-8 输出
+        k32.SetConsoleOutputCP(65001)   # UTF-8 output
         k32.SetConsoleCP(65001)
         try:
             h = k32.GetStdHandle(-11)
@@ -104,7 +107,7 @@ def _set_console(show: bool) -> None:
 
 
 def _port_is_moslab(port: int) -> bool:
-    """探测端口上是否已是 MOSLab 服务（避免重复起服务）。"""
+    """Check whether the port already serves MOSLab (avoid starting a duplicate server)."""
     try:
         import urllib.request
 
@@ -117,7 +120,7 @@ def _port_is_moslab(port: int) -> bool:
 
 
 def _port_has_app_api(port: int) -> bool:
-    """已有 MOSLab 是否为新版本（带设置 API）。"""
+    """Whether the existing MOSLab instance is a new version (has the settings API)."""
     try:
         import urllib.request
 
@@ -130,7 +133,7 @@ def _port_has_app_api(port: int) -> bool:
 
 
 class ServerRunner:
-    """可重启的 uvicorn 服务线程（同进程内换端口）。"""
+    """Restartable uvicorn server thread (port switch within the same process)."""
 
     def __init__(self, port: int, color_terminal: bool) -> None:
         self._port = port
@@ -167,7 +170,7 @@ class ServerRunner:
         self._thread = None
 
     def restart(self, port: int, color_terminal: bool) -> tuple[bool, str]:
-        """换端口重启；绑定失败时保持旧端口并回报（不静默换端口）。"""
+        """Restart on a new port; on bind failure keep the old port and report (no silent switch)."""
         self.stop()
         old_port, old_color = self._port, self._color
         self._port, self._color = port, color_terminal
@@ -177,7 +180,7 @@ class ServerRunner:
             self._port, self._color = old_port, old_color
             self.start()
             return False, f"端口 {port} 绑定失败（{exc}），服务保持旧端口 {old_port}"
-        # 等待真正监听（uvicorn 线程启动是异步的）
+        # wait until actually listening (the uvicorn thread starts asynchronously)
         deadline = time.time() + 8
         while time.time() < deadline:
             if _port_in_use(self._port):
@@ -191,15 +194,15 @@ class ServerRunner:
 
 
 class ClientApi:
-    """暴露给页面 JS 的 pywebview API（window.pywebview.api.*）。"""
+    """pywebview API exposed to the page JS (window.pywebview.api.*)."""
 
     def __init__(self, runner: ServerRunner) -> None:
         self._runner = runner
-        self._window = None   # main() 创建窗口后回填（换端口后需要导航到新源）
-        self._splash = None   # 启动进度小窗（自起服务模式才有）
+        self._window = None   # backfilled after main() creates the window (needed to navigate to the new source after a port switch)
+        self._splash = None   # splash progress window (only in self-started server mode)
 
     def splashDone(self) -> dict:  # noqa: N802
-        """启动完成：销毁 splash 小窗并显示主窗口（页面 JS / 看门狗均可触发）。"""
+        """Boot finished: destroy the splash window and show the main window (triggered by page JS or watchdog)."""
         if self._splash is not None:
             try:
                 self._splash.destroy()
@@ -222,7 +225,7 @@ class ClientApi:
         old = appsettings.load()
         messages: list[str] = []
 
-        # 1) 终端开/关：冻结版现场 Alloc/Free 控制台；开发模式以 pythonw / python 重启进程
+        # 1) console on/off: frozen build allocates/frees the console in place; dev mode restarts the process with pythonw / python
         console_changed = bool(payload.get("no_console")) != bool(old.get("no_console"))
         if console_changed:
             want_console = not bool(payload["no_console"])
@@ -233,7 +236,7 @@ class ClientApi:
                 threading.Timer(0.8, _relaunch, args=(bool(payload["no_console"]),)).start()
                 messages.append("终端模式已切换，程序即将自动重启")
 
-        # 2) 端口变更 → 进程内重启服务线程；彩色立即生效到新服务线程
+        # 2) port change -> restart the server thread in-process; color applies to the new server thread immediately
         want_port = int(payload.get("port", old["port"]))
         want_color = bool(payload.get("color_terminal", old["color_terminal"]))
         port_changed = want_port != self._runner.port
@@ -243,9 +246,10 @@ class ClientApi:
             if not ok:
                 return {"ok": False, "message": "；".join(messages)}
             if port_changed and self._window is not None:
-                # 服务已迁到新端口，而 WebView 仍指向旧端口源（所有请求都是相对路径），
-                # 不导航过去页面将彻底失去后端。load_url 之后页面整体重载，
-                # applySettings 的返回值到不了 JS，属于预期。
+                # The server has moved to the new port while the WebView still points at the
+                # old-port origin (all requests are relative paths); without navigating there
+                # the page loses its backend entirely. After load_url the page reloads fully,
+                # so the applySettings return value never reaches JS — expected.
                 try:
                     self._window.load_url(f"http://127.0.0.1:{self._runner.port}/")
                 except Exception as exc:
@@ -253,14 +257,14 @@ class ClientApi:
                             "message": f"服务已迁到端口 {self._runner.port}，但窗口导航失败（{exc}）；"
                                        f"请手动访问 http://127.0.0.1:{self._runner.port}/"}
         elif _IS_FROZEN and console_changed:
-            # 终端开/关改变了 use_colors 的前提，静默重启服务线程刷新
+            # console on/off changed the use_colors precondition; silently restart the server thread to refresh
             self._runner.restart(self._runner.port, want_color)
 
         return {"ok": True, "message": "；".join(messages) or "已应用", "port": self._runner.port}
 
 
 def _relaunch(no_console: bool) -> None:
-    """以 python.exe / pythonw.exe 重新拉起客户端后退出当前进程。"""
+    """Relaunch the client with python.exe / pythonw.exe, then exit the current process."""
     if _IS_FROZEN:
         target = [sys.executable]
     else:
@@ -273,7 +277,7 @@ def _relaunch(no_console: bool) -> None:
 
 
 def _hide_titlebar_icon(window) -> None:
-    """窗口显示后在 UI 线程隐藏标题栏图标（任务栏图标保留 Form.Icon）。"""
+    """Hide the title bar icon on the UI thread after the window is shown (taskbar icon keeps Form.Icon)."""
     window.events.shown.wait(10)
     form = window.native
     if form is None:
@@ -297,30 +301,32 @@ def _hide_titlebar_icon(window) -> None:
 
 
 def _splash_watchdog(api: ClientApi, timeout_s: float = 25.0) -> None:
-    """兜底：splash 驱动线程卡死时也必须亮出主窗口，不允许永远黑屏。"""
+    """Fallback: even if the splash driver thread hangs, the main window must appear — never stay black forever."""
     t0 = time.time()
     while time.time() - t0 < timeout_s:
-        if api._splash is None:   # 已被 splashDone 收尾
+        if api._splash is None:   # already finalized by splashDone
             return
         time.sleep(0.5)
     api.splashDone()
 
 
 def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
-    """后台启动服务，并逐拍把 bootlog 快照推送到 splash；就绪后切主窗口。
+    """Start the server in the background, pushing bootlog snapshots to the splash step by
+    step; switch to the main window once ready.
 
-    全程无网络请求（CORS 限制见 _SPLASH_HTML 注释）：快照来自进程内
-    bootlog.snapshot()，经 evaluate_js 注入 splash 页渲染。
+    No network requests at all (CORS limitation, see the _SPLASH_HTML comment): snapshots
+    come from in-process bootlog.snapshot() and are injected into the splash page via
+    evaluate_js.
     """
     splash = api._splash
     if splash is not None:
-        splash.events.loaded.wait(15)   # GUI 循环跑起、splash 页加载完才可 evaluate_js
+        splash.events.loaded.wait(15)   # evaluate_js only works after the GUI loop runs and the splash page has loaded
     try:
         runner.start()
         deadline = time.time() + 10
         while time.time() < deadline and not _port_in_use(runner.port):
             time.sleep(0.1)
-        bootlog.mark("服务线程就绪")
+        bootlog.mark("Server thread ready")
         os.environ["MOSLAB_PORT"] = str(runner.port)
         last_json = None
         while api._splash is not None:
@@ -331,13 +337,13 @@ def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
                 try:
                     splash.evaluate_js("window.__bootUpdate(" + data + ")")
                 except Exception:
-                    pass   # webview 循环未就绪/窗口销毁：下轮再试（看门狗兜底）
+                    pass   # webview loop not ready / window destroyed: retry next round (watchdog as fallback)
             if snap["done"]:
-                time.sleep(0.4)   # 让 100% 与「启动完成」停一拍再切主窗
+                time.sleep(0.4)   # let 100% and the ready state linger for a beat before switching to the main window
                 break
             time.sleep(0.15)
         try:
-            api._window.load_url(url)   # 服务就绪后才导航主窗（此前加载必然失败）
+            api._window.load_url(url)   # navigate the main window only after the server is ready (loading earlier would fail)
         except Exception:
             pass
     except Exception as exc:
@@ -350,10 +356,12 @@ def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
     api.splashDone()
 
 
-# 自包含启动 splash（GUI 自起服务模式）：整页内联、零网络请求——pywebview html= 页
-# 是 null origin，fetch /api/boot 会被 CORS 拦截（请求到得了服务器、JS 读不到响应，
-# 实测表现为界面永远停在等待态）。进度由后台启动线程轮询进程内 bootlog.snapshot()
-# 后 evaluate_js 推送：__bootUpdate(snap) 渲染阶段与进度，__bootFail(msg) 报错。
+# Self-contained boot splash (GUI self-started server mode): fully inline page, zero
+# network requests — a pywebview html= page is a null origin, so fetch /api/boot is
+# blocked by CORS (the request reaches the server but JS cannot read the response; in
+# practice the UI stays stuck waiting forever). Progress is pushed via evaluate_js by
+# the background startup thread polling in-process bootlog.snapshot():
+# __bootUpdate(snap) renders phases and progress, __bootFail(msg) reports errors.
 _SPLASH_HTML = r"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
@@ -386,17 +394,6 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   const zh = (navigator.language || "").toLowerCase().startsWith("zh");
   const T = zh ? { wait: "正在启动服务…", done: "启动完成", fail: "启动出错，{m}" }
                : { wait: "Starting server…", done: "Ready", fail: "Startup failed, {m}" };
-  const EN = {
-    "入口与依赖模块导入": "Entry & dependency imports",
-    "核心配置加载": "Core config load",
-    "API 路由模块导入": "API route module imports",
-    "应用骨架创建": "App skeleton created",
-    "核心路由挂载": "Core routes mounted",
-    "静态资源挂载": "Static assets mounted",
-    "客户端依赖导入": "Client dependency imports",
-    "服务线程就绪": "Server thread ready",
-    "后端就绪": "Backend ready",
-  };
   const t0 = performance.now();
   const fill = document.getElementById("fill");
   const st = document.getElementById("st");
@@ -408,7 +405,7 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
     const phases = snap.phases || [];
     items.replaceChildren(...phases.slice(-7).map((p) => {
       const row = document.createElement("div"); row.className = "row";
-      const n = document.createElement("span"); n.textContent = zh ? p.name : (EN[p.name] ?? p.name);
+      const n = document.createElement("span"); n.textContent = p.name;
       const m = document.createElement("span"); m.className = "ms";
       m.textContent = p.ms != null ? Math.round(p.ms) + "ms" : "";
       row.append(n, m); return row;
@@ -423,16 +420,16 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
 
 
 def main(port: int | None = None) -> None:
-    """客户端入口；port 用于 CLI --port 覆盖（仅本次运行，不写回设置文件）。"""
+    """Client entry point; port is for the CLI --port override (this run only, not written back to the settings file)."""
     import webview
 
-    bootlog.mark("客户端依赖导入")
+    bootlog.mark("Client dependency imports")
     _enable_high_dpi()
-    os.environ["MOSLAB_CLIENT"] = "1"   # 设置页据此显示运行形态「内嵌客户端」
+    os.environ["MOSLAB_CLIENT"] = "1"   # the settings page uses this to show the run mode "embedded client"
     settings = appsettings.load()
     port = int(port) if port is not None else int(settings["port"])
 
-    # EXE（windowed 构建）按设置决定是否现场分配控制台
+    # EXE (windowed build) allocates a console on the spot per settings
     if _IS_FROZEN:
         _set_console(not bool(settings["no_console"]))
 
@@ -442,7 +439,8 @@ def main(port: int | None = None) -> None:
     if _port_in_use(port):
         if _port_is_moslab(port):
             if not _port_has_app_api(port):
-                # 已有实例是旧版本：附着过去只会看到旧页面与 404，明确提示先重启
+                # The existing instance is an old version: attaching would only show old
+                # pages and 404s; explicitly prompt to restart it first
                 webview.create_window(
                     "MOSLab — 旧版本正在运行",
                     html=f"<body style='background:#141414;color:#ddd;font-family:sans-serif;"
@@ -453,7 +451,7 @@ def main(port: int | None = None) -> None:
                 )
                 webview.start(gui="edgechromium", icon=icon)
                 return
-            attached = True   # 已有新版本 MOSLab 在跑：直接附着，不重复起服务
+            attached = True   # a new-version MOSLab is already running: attach directly, do not start a duplicate server
         else:
             webview.create_window(
                 "MOSLab — 端口被占用",
@@ -464,12 +462,9 @@ def main(port: int | None = None) -> None:
             )
             webview.start(gui="edgechromium", icon=icon)
             return
-    else:
-        runner.start()
-        deadline = time.time() + 10
-        while time.time() < deadline and not _port_in_use(runner.port):
-            time.sleep(0.1)
-        bootlog.mark("服务线程就绪")
+    # Server startup (when not attached) happens in the background thread
+    # _boot_drive_splash; keep this path free of heavy work so the first
+    # window appears as soon as possible.
 
     url = f"http://127.0.0.1:{runner.port}/"
     api = ClientApi(runner)
@@ -482,16 +477,19 @@ def main(port: int | None = None) -> None:
             background_color="#141414",
         )
     else:
-        # 窗口先建、GUI 循环先跑：命令到首个窗口只隔轻量导入；
-        # 服务启动在后台线程（重依赖也挪进该线程），bootlog 快照由
-        # _boot_drive_splash 逐拍 evaluate_js 推给 splash，完成后切主窗。
+        # Create the window and start the GUI loop first: only lightweight imports sit
+        # between the command and the first window. Server startup runs in a background
+        # thread (heavy dependencies moved there too); bootlog snapshots are pushed to
+        # the splash via evaluate_js by _boot_drive_splash, which switches to the main
+        # window when done.
         api._splash = webview.create_window(
             "MOSLab", html=_SPLASH_HTML,
             js_api=api,
             width=430, height=320, resizable=False, frameless=True, on_top=True,
             background_color="#141414",
         )
-        # 主窗暂以暗色空页隐藏预建；服务就绪后由驱动线程导航到真实地址
+        # main window pre-created hidden with a dark blank page; the driver thread
+        # navigates to the real URL once the server is ready
         window = webview.create_window(
             "MOSLab", "data:text/html,<body style='background:#141414'></body>",
             js_api=api,
@@ -502,9 +500,9 @@ def main(port: int | None = None) -> None:
         threading.Thread(target=_boot_drive_splash, args=(api, runner, url), daemon=True).start()
         threading.Thread(target=_splash_watchdog, args=(api,), daemon=True).start()
 
-    api._window = window   # 换端口热迁移时窗口需要导航到新源
+    api._window = window   # the window needs to navigate to the new source on hot port migration
     webview.start(_hide_titlebar_icon, window, gui="edgechromium", icon=icon)
-    # 窗口关闭：附着模式不动别人的服务；自起模式随 daemon 线程退出
+    # window closed: in attach mode leave the other server untouched; in self-start mode exit with the daemon threads
     if not attached and runner._server is not None:
         runner.stop()
 

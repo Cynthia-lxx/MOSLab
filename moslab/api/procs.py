@@ -1,5 +1,5 @@
 ﻿# -*- coding: utf-8 -*-
-"""进程与线程版块的 REST 层（薄转发，范式同 api/addrspace.py：错误直接 raise）。"""
+"""REST layer for the processes & threads section (thin forwarding, same pattern as api/addrspace.py: errors are raised directly)."""
 from fastapi import APIRouter, Query
 
 from moslab.core.procs import image_info, snapshot, threads
@@ -9,17 +9,17 @@ router = APIRouter()
 
 @router.get("/list")
 def get_snapshot():
-    """快层：全量进程快照（树由前端按 ppid 自建）。"""
+    """Fast layer: full process snapshot (frontend builds the tree from ppid)."""
     return snapshot()
 
 
 @router.get("/threads")
 def get_threads(pid: int = Query(...)):
-    """深层：指定进程的线程详情 + 起始地址模块归属。"""
+    """Deep layer: thread details for a process + start-address module attribution."""
     return threads(pid)
 
 
 @router.get("/image")
 def get_image(pid: int = Query(...)):
-    """按需：映像文件检视（路径 + 文件元数据，用户单点才调用）。"""
+    """On demand: image file inspection (path + file metadata; called on single click)."""
     return image_info(pid)

@@ -1,18 +1,19 @@
-"""Shell WebSocket 端点：一个连接 = 一个 ConPTY 会话。
+"""Shell WebSocket endpoint: one connection = one ConPTY session.
 
-协议：
-  客户端 → 服务端：JSON——{"type":"input","data":"..."} / {"type":"resize","cols":N,"rows":N}
-  服务端 → 客户端：JSON——{"type":"output","data":"..."} / {"type":"exit","code":N}
+Protocol:
+  client → server: JSON — {"type":"input","data":"..."} / {"type":"resize","cols":N,"rows":N}
+  server → client: JSON — {"type":"output","data":"..."} / {"type":"exit","code":N}
 
-REST：
-  GET  /api/shell/shells       快层探测（已知位置 + 缓存，毫秒级）
-  POST /api/shell/scan         深层扫描（PATH 全扫，秒级，仅手动触发，结果持久化）
-  POST /api/shell/custom       添加自定义 shell（{name,path,args}，存 data/shell_custom.json）
-  GET  /api/shell/custom       列出自定义 shell
-  DELETE /api/shell/custom?id= 删除自定义 shell
+REST:
+  GET  /api/shell/shells       fast probe (known locations + cache, milliseconds)
+  POST /api/shell/scan         deep scan (full PATH sweep, seconds, manual trigger only, results persisted)
+  POST /api/shell/custom       add a custom shell ({name,path,args}, stored in data/shell_custom.json)
+  GET  /api/shell/custom       list custom shells
+  DELETE /api/shell/custom?id= delete a custom shell
 
-会话的 shell 由连接查询参数 ?shell=<id> 指定（id 来自上述探测/扫描/自定义，
-未知 id 回退 PowerShell）。
+The shell for a session is chosen via the ?shell=<id> query parameter (id
+comes from the probe/scan/custom lists above; unknown ids fall back to
+PowerShell).
 """
 
 from __future__ import annotations

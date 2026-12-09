@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Address Space 只读检查器的 REST 层（薄转发，范式同 api/shell.py：错误直接 raise）。"""
+"""REST layer for the read-only Address Space inspector (thin forwarding, same pattern as api/shell.py: errors are raised directly)."""
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 
@@ -51,6 +51,6 @@ def get_module(pid: int = Query(...), base: str = Query(...)):
 
 @router.get("/module-file")
 def get_module_file(pid: int = Query(...), base: str = Query(...)):
-    # 白名单：仅限目标进程已加载的模块文件本身
+    # Whitelist: only module files already loaded by the target process
     info = module_info(pid, _parse_hex(base, "基址"))
     return FileResponse(info["path"], filename=info["name"])

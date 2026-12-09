@@ -1,10 +1,13 @@
-"""PE 资源编辑器：提取、替换（.rsrc 整节重建）、打包。
+"""PE resource editor: extract, replace (full .rsrc section rebuild), pack.
 
-资源替换采用 Resource Hacker 同款思路——按 pefile 读出的三层目录树
-（type / name / lang）重建整个 .rsrc 节内容：
-- 新内容 ≤ 旧节 raw size：原地覆写（零填充）；
-- 超出：仅当 .rsrc 是最后一节时允许把文件向后扩展（更新 SizeOfImage）；
-- 输出统一写到新文件，原地保存 = 覆盖原文件（自动留 .bak 备份）。
+Resource replacement uses the Resource Hacker approach — rebuild the whole
+.rsrc section content from the three-level directory tree read by pefile
+(type / name / lang):
+- New content ≤ old section raw size: overwrite in place (zero-padded);
+- Larger: allowed to grow the file only when .rsrc is the last section
+  (updating SizeOfImage);
+- Output is always written to a new file; in-place save = overwrite the
+  original (an automatic .bak backup is kept).
 """
 
 from __future__ import annotations
@@ -31,10 +34,11 @@ RESOURCE_TYPE_NAMES_INV = {v: k for k, v in RESOURCE_TYPE_NAMES.items()}
 # ---------------------------------------------------------------- helpers
 
 def _walk(pe: pefile.PE) -> list[dict]:
-    """展平资源树为 [{type,name,lang,codepage,data}]（data 为 bytes）。
+    """Flatten the resource tree into [{type,name,lang,codepage,data}] (data is bytes).
 
-    type/name 保留 id-vs-字符串 区分：label 为清单显示名；is_name 标记是否
-    为目录字符串名（数字 id 的 label 是十进制字符串）。
+    type/name keep the id-vs-string distinction: label is the manifest
+    display name; is_name marks whether it is a directory string name (a
+    numeric id's label is a decimal string).
     """
     _ensure_dirs(pe, "resources")
     root = getattr(pe, "DIRECTORY_ENTRY_RESOURCE", None)
@@ -57,7 +61,7 @@ def _walk(pe: pefile.PE) -> list[dict]:
 
 
 def extract(path: str, rtype: str, name: str, lang: int) -> bytes:
-    """按 (type, name, lang) 提取单个资源数据。"""
+    """Extract a single resource's data by (type, name, lang)."""
     pe = _load(path)
     for it in _walk(pe):
         if it["type"] == rtype and it["name"] == name and it["lang"] == int(lang):
@@ -67,7 +71,7 @@ def extract(path: str, rtype: str, name: str, lang: int) -> bytes:
 
 
 def pack_zip(path: str) -> tuple[bytes, int, list[dict]]:
-    """全部资源打包为 zip（type/name_lang.bin），返回 (zip字节, 数量, 清单)。"""
+    """Pack all resources into a zip (type/name_lang.bin); returns (zip bytes, count, manifest)."""
     pe = _load(path)
     items = _walk(pe)
     buf = io.BytesIO()
@@ -89,7 +93,7 @@ def pack_zip(path: str) -> tuple[bytes, int, list[dict]]:
 # ---------------------------------------------------------------- rebuild
 
 def _checksum(data: bytes) -> int:
-    """PE 头 CheckSum 算法：16 位字零和 + 进位折叠 + 长度。"""
+    """PE header CheckSum algorithm: 16-bit word zero-sum + carry folding + length."""
     if len(data) % 2:
         data += b"\x00"
     total = 0
@@ -101,7 +105,7 @@ def _checksum(data: bytes) -> int:
 
 
 def _checksum_offset(pe: pefile.PE) -> int:
-    """CheckSum 字段的文件偏移：DOS 头 + 签名 + FileHeader + 64。"""
+    """File offset of the CheckSum field: DOS header + signature + FileHeader + 64."""
     return pe.DOS_HEADER.e_lfanew + 4 + 20 + 64
 
 
@@ -114,12 +118,13 @@ def _rva_to_offset(pe: pefile.PE, rva: int) -> int | None:
 
 
 def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
-    """从展平清单重建 .rsrc 节镜像。
+    """Rebuild the .rsrc section image from the flattened manifest.
 
-    布局：根目录 → 各类型目录 → 各名字目录 → 数据描述符数组 →
-    目录名 UTF-16 串 → 8 对齐的数据块。
+    Layout: root directory → per-type directories → per-name directories →
+    data descriptor array → directory name UTF-16 strings → 8-aligned data
+    blocks.
     """
-    # 三层树（保持读出顺序）；每层记录 (label, is_name, id)
+    # three-level tree (read order preserved); each level records (label, is_name, id)
     types: list[tuple[str, bool, int | None]] = []
     names_of: dict[str, list[tuple[str, bool, int | None]]] = {}
     langs_of: dict[tuple[str, str], list[int]] = {}
@@ -127,13 +132,13 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
     for it in items:
         t, n, l = it["type"], it["name"], it["lang"]
         if not any(x[0] == t for x in types):
-            if t.isdigit():                      # 数字 id（清单里即十进制串）
+            if t.isdigit():                      # numeric id (decimal string in the manifest)
                 is_name, tid = False, int(t)
-            elif t.startswith("type_"):          # 未知数字 id 的兜底标签
+            elif t.startswith("type_"):          # fallback label for unknown numeric ids
                 is_name, tid = False, int(t[5:])
-            elif t in RESOURCE_TYPE_NAMES_INV:   # 标准类型的友好标签（数值类型！）
+            elif t in RESOURCE_TYPE_NAMES_INV:   # friendly label for standard types (numeric types!)
                 is_name, tid = False, RESOURCE_TYPE_NAMES_INV[t]
-            else:                                # 真正的目录字符串名
+            else:                                # a genuine directory string name
                 is_name, tid = True, None
             types.append((t, is_name, tid))
         names_of.setdefault(t, [])
@@ -144,7 +149,7 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
             bucket.append(l)
         leaf[(t, n, l)] = it
 
-    # 规范排序：命名条目在前（按小写升序），数字 id 条目在后（升序）
+    # canonical ordering: named entries first (ascending by lowercase), numeric-id entries after (ascending)
     def _dir_sort(x: tuple[str, bool, int | None]) -> tuple:
         label, is_name, tid = x
         if is_name:
@@ -159,7 +164,7 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
     n_types = len(types)
     n_leaves = len(items)
 
-    # 目录名串区（仅 is_name 的条目）
+    # directory name string area (only is_name entries)
     named = [x for x in types if x[1]] + [x for v in names_of.values() for x in v if x[1]]
     str_off: dict[str, int] = {}
     str_area_size = sum(2 + 2 * len(s) for s in {x[0] for x in named})
@@ -195,7 +200,7 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
             off_field |= 0x80000000
         return struct.pack("<II", name_field, off_field)
 
-    # 数据描述符数组（槽位顺序与目录遍历顺序一致）
+    # data descriptor array (slot order matches directory traversal order)
     slots: dict[tuple[str, str, int], tuple[int, int]] = {}
     idx = 0
     data_off = cur
@@ -210,7 +215,7 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
                 data_off = (data_off + len(it["data"]) + 7) & ~7
                 idx += 1
 
-    # 根目录：named / id 计数必须分开写
+    # root directory: named / id counts must be written separately
     n_named_t = sum(1 for x in ordered_types if x[1])
     n_id_t = n_types - n_named_t
     struct.pack_into("<IIHHHH", blob, 0, 0, 0, 0, 0, n_named_t, n_id_t)
@@ -240,8 +245,9 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
                 desc_off, _ = slots[(t, n, l)]
                 blob[o:o + 8] = entry(l & 0x7FFFFFFF, desc_off, False)
                 o += 8
-    # 数据块写入前必须把 blob 预扩到最终大小——bytearray 切片赋值对
-    # 越界起点会钳制到当前末尾（append），绝不会按 it_off 落位。
+    # the blob must be pre-grown to its final size before writing data blocks —
+    # bytearray slice assignment clamps an out-of-range start to the current
+    # end (append) and never lands at it_off.
     if len(blob) < data_off:
         blob.extend(b"\x00" * (data_off - len(blob)))
     for (t, n, l), (_, it_off) in slots.items():
@@ -256,15 +262,17 @@ def _build_section_blob(items: list[dict], section_rva: int) -> bytes:
 
 def replace_resources(path: str, replacements: list[dict],
                       out_path: str | None = None, in_place: bool = False) -> dict:
-    """替换若干资源并重建 .rsrc 节。replacements: [{type,name,lang,data(bytes),codepage?}]"""
+    """Replace several resources and rebuild the .rsrc section. replacements: [{type,name,lang,data(bytes),codepage?}]"""
     src = Path(path)
     if not src.is_absolute():
         src = Path.cwd() / src
     src = src.resolve()
     if not src.is_file():
         raise NotFoundError(f"file not found: {src}")
-    # 不能用 parser._load：它对文件路径用 mmap 且缓存不释放，映射存续期间
-    # 无法以写模式打开同一文件（Windows 上 errno 22）。这里读入字节自建 PE。
+    # parser._load must not be used: it mmaps file paths and its cache never
+    # releases, so while the mapping lives the same file cannot be reopened
+    # in write mode (errno 22 on Windows). Here the bytes are read and a PE
+    # is built from them.
     file_bytes = src.read_bytes()
     pe = pefile.PE(data=file_bytes)
     _ensure_dirs(pe, "resources")
@@ -314,8 +322,10 @@ def replace_resources(path: str, replacements: list[dict],
         raw[start:start + len(rsrc)] = rsrc
         raw[start + len(rsrc):start + old_raw] = b"\x00" * (old_raw - len(rsrc))
     else:
-        # .rsrc 变大：整体重建文件——新节镜像替换旧区，其后内容平移。
-        # （不能只追加尾部：重建 blob 的目录/描述符布局与原文件不同）
+        # .rsrc grew: rebuild the file wholesale — the new section image
+        # replaces the old region and the content after it shifts.
+        # (Cannot just append: the rebuilt blob's directory/descriptor
+        # layout differs from the original file)
         start = section.PointerToRawData
         old_end = start + old_raw
         delta = new_raw - old_raw
@@ -327,12 +337,12 @@ def replace_resources(path: str, replacements: list[dict],
                 "growing .rsrc would overlap the next section's virtual range")
         blob_padded = rsrc + b"\x00" * (new_raw - len(rsrc))
         raw = bytearray(raw[:start]) + bytearray(blob_padded) + bytearray(raw[old_end:])
-        # 位于旧 .rsrc 之后的节：PointerToRawData += delta
+        # sections located after the old .rsrc: PointerToRawData += delta
         for i, s in enumerate(pe.sections):
             if s.PointerToRawData >= old_end and s.PointerToRawData > 0:
                 struct.pack_into("<I", raw, sec_hdr_base + i * 40 + 20,
                                  s.PointerToRawData + delta)
-        # debug 目录条目的 PointerToRawData（RVA 不变，文件偏移平移）
+        # debug directory entries' PointerToRawData (RVA unchanged, file offset shifts)
         dbg = pe.OPTIONAL_HEADER.DATA_DIRECTORY[6]
         if dbg.VirtualAddress:
             dbg_off = _rva_to_offset(pe, dbg.VirtualAddress)
@@ -342,14 +352,14 @@ def replace_resources(path: str, replacements: list[dict],
                     ptr = struct.unpack_from("<I", raw, p + 24)[0]
                     if ptr >= old_end:
                         struct.pack_into("<I", raw, p + 24, ptr + delta)
-        # security 目录（index 4）的 VirtualAddress 是文件偏移而非 RVA
+        # the security directory (index 4) VirtualAddress is a file offset, not an RVA
         sec_dir = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4]
         if sec_dir.VirtualAddress and sec_dir.VirtualAddress >= old_end:
             struct.pack_into("<I", raw, dd_off + 8 * 4,
                              sec_dir.VirtualAddress + delta)
     new_raw_final = max(old_raw, new_raw)
 
-    # 节头 / SizeOfImage 的修改必须写回文件字节（pefile 对象上的赋值不会落盘）
+    # section header / SizeOfImage modifications must be written back into the file bytes (assignment on the pefile object is not persisted)
     sec_off = sec_hdr_base + sec_idx * 40
     struct.pack_into("<I", raw, sec_off + 8, len(rsrc))          # VirtualSize
     struct.pack_into("<I", raw, sec_off + 16, new_raw_final)     # SizeOfRawData

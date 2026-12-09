@@ -3,8 +3,9 @@
  *
  * Usage:
  *   table.columns = [{ key, label, type: 'text'|'hex'|'num'|'mono'|'link', width? }]
- *     type 'link' 需提供 linkOf(row) => { kind, value, label? }；单元格渲染为可点击链接，
- *     点击派发 'ui-cell-activate' { detail: { row, key, kind, value } }（不触发行激活）。
+ *     type 'link' requires linkOf(row) => { kind, value, label? }; the cell renders as a
+ *     clickable link, clicks dispatch 'ui-cell-activate' { detail: { row, key, kind, value } }
+ *     (row activation not triggered).
  *   table.rows = [{...}, ...]
  *   table.addEventListener('ui-row-activate', e => e.detail.row)
  */
@@ -58,7 +59,7 @@ export class UiTableElement extends HTMLElement {
     this._rows = [];
     this._sortKey = null;
     this._sortDir = 1;
-    /** async () => rowsToAppend[] | null（null = 无更多数据，停止触发） */
+    /** async () => rowsToAppend[] | null (null = no more data, stop triggering) */
     this.onLoadMore = null;
     this._loadingMore = false;
     this._exhausted = false;
@@ -68,7 +69,7 @@ export class UiTableElement extends HTMLElement {
     this._wrap.className = "wrap";
     this._wrap.addEventListener("scroll", () => this._maybeLoadMore());
     this.shadowRoot.append(style, this._wrap);
-    this._onI18nChange = () => this._render();          // 语言切换时刷新空态文案
+    this._onI18nChange = () => this._render();          // refresh the empty-state copy on language switch
     document.addEventListener("ui-i18n-change", this._onI18nChange);
   }
 
@@ -82,7 +83,7 @@ export class UiTableElement extends HTMLElement {
   set rows(rows) { this._rows = rows ?? []; this._render(); }
   get rows() { return this._rows; }
 
-  /** 增量追加（保持当前排序视图）。 */
+  /** Incremental append (keeps the current sorted view). */
   appendRows(rows) {
     this._rows.push(...(rows ?? []));
     this._render();
@@ -104,7 +105,7 @@ export class UiTableElement extends HTMLElement {
       if (more.length) this.appendRows(more);
     } finally {
       this._loadingMore = false;
-      this._maybeLoadMore(); // 补页后可能仍未填满视口
+      this._maybeLoadMore(); // the viewport may still not be filled after appending
     }
   }
 

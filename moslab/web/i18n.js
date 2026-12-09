@@ -1,10 +1,10 @@
-/* i18n — 轻量双语（zh 默认 / en）。
+/* i18n — lightweight bilingual support (zh default / en).
  *
- * 约定与 vendor 组件一致：
- * - globalThis.UIReference.i18n = 当前词典（组件按 data-i18n-key 自解析）
- * - document 派发 "ui-i18n-change"（组件监听并重解析标签）
- * - 应用侧用 t(key) 取词、applyDom() 刷新 [data-i18n-key] 文本
- * - 语言持久化 localStorage("moslab-lang")，切换即时生效、刷新保持
+ * Conventions match the vendor components:
+ * - globalThis.UIReference.i18n = current dictionary (components self-resolve via data-i18n-key)
+ * - document dispatches "ui-i18n-change" (components listen and re-resolve labels)
+ * - the app side uses t(key) to look up words and applyDom() to refresh [data-i18n-key] text
+ * - language persisted in localStorage("moslab-lang"); switching takes effect immediately and survives reloads
  */
 
 const DICTS = {
@@ -178,6 +178,8 @@ const DICTS = {
     "先取左侧再取右侧，五人同时持有一支时会互相等待": "Grab left then right, five holders of one fork each wait on each other",
     "先取编号较小的一支，等待只朝一个方向发生": "Grab the lower-numbered fork first, waiting flows in one direction only",
     "两支同时可用才取用，取用期间不可被打断": "Grab only when both are free, grabs cannot be interrupted",
+    "全部展开": "Expand all",
+    "全部收起": "Collapse all",
     "检测到循环等待": "Circular wait detected",
     "死锁 1 次": "1 deadlock",
     "哲学家 {n}": "Philosopher {n}",
@@ -249,7 +251,7 @@ const DICTS = {
     "sh.scanning": "Scanning…",
     "sh.scanFail": "Scan failed",
 
-    /* ---- syscalls 页（中文原文作 key，此处只维护 en 映射）---- */
+    /* ---- syscalls page (Chinese source strings are the keys; only the en mappings are maintained here) ---- */
     "在服务器进程内调用 Nt* Native API 与 Win32 API；导出普查实时解析本机 ntdll.dll。": "Invoke Nt* Native API and Win32 API inside the server process; the export census parses the local ntdll.dll live.",
     "从左侧选择一个调用。": "Pick a call from the left.",
     "信息类": "Info class",
@@ -714,7 +716,7 @@ export function getLang() {
   return lang;
 }
 
-/** 切换语言：更新 UIReference 全局词典 → 刷 [data-i18n-key] → 派发组件级刷新事件。 */
+/** Switch language: update the UIReference global dictionary → refresh [data-i18n-key] → dispatch the component-level refresh event. */
 export function setLang(next) {
   if (!DICTS[next] || next === lang) return lang;
   lang = next;
@@ -725,13 +727,13 @@ export function setLang(next) {
   return lang;
 }
 
-/** 刷新 i18n 标记的 DOM：
- * - [data-i18n-key] → textContent（有 Shadow Root 的组件自解析，跳过）
- * - [data-i18n-ph]  → placeholder（输入框）
- * - [data-i18n-title] → title 属性 */
+/** Refresh i18n-marked DOM:
+ * - [data-i18n-key] → textContent (components with a Shadow Root self-resolve, skipped here)
+ * - [data-i18n-ph]  → placeholder (input fields)
+ * - [data-i18n-title] → title attribute */
 export function applyDom(root = document) {
   root.querySelectorAll("[data-i18n-key]").forEach((el) => {
-    if (el.shadowRoot) return;   // ui-button/ui-tabs 等组件按 ui-i18n-change 自刷新
+    if (el.shadowRoot) return;   // components like ui-button/ui-tabs refresh themselves on ui-i18n-change
     el.textContent = t(el.dataset.i18nKey);
   });
   root.querySelectorAll("[data-i18n-ph]").forEach((el) => {

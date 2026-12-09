@@ -1,14 +1,19 @@
-"""Shell 会话与 shell 探测（pywinpty 伪终端封装）。
+"""Shell sessions and shell detection (pywinpty pseudo-terminal wrapper).
 
-两级探测，按算力消耗分层：
-  快层 detect_shells()：只做已知安装位置的文件存在性检查（毫秒级），随 /shells 自动调用；
-  深层 scan_shells()：遍历 PATH 目录 + 常见包管理器目录找各类 shell（秒级），
-  只由 POST /api/shell/scan 手动触发，结果持久化到 data/shell_scan.json。
-自定义 shell 存 data/shell_custom.json，与探测结果合并进注册表。
+Two-tier detection, layered by compute cost:
+  fast tier detect_shells(): only existence checks at known install
+  locations (milliseconds), called automatically with /shells;
+  deep tier scan_shells(): walks PATH directories + common package-manager
+  directories looking for various shells (seconds), triggered manually only
+  via POST /api/shell/scan, results persisted to data/shell_scan.json.
+Custom shells are stored in data/shell_custom.json and merged with detected
+results into the registry.
 
-背景：曾按 Microsoft Terminal 仓库 MiniTerm 样例（Refs/terminal-main，MIT）用
-ctypes 手搓 ConPTY——在本机出现「子进程输出绕过 PTY 写进父进程 stdio」的现象，
-遂改用 pywinpty（VS Code/Jupyter 的同款后端），行为完整。
+Background: an earlier attempt hand-rolled ConPTY in ctypes following the
+Microsoft Terminal repo's MiniTerm sample (Refs/terminal-main, MIT) — on
+this machine "child-process output bypassed the PTY and wrote straight into
+the parent's stdio", so we switched to pywinpty (the same backend as
+VS Code/Jupyter), which behaves fully.
 """
 
 from __future__ import annotations
@@ -24,14 +29,14 @@ from winpty import PtyProcess
 from moslab.core.apppaths import base_dir
 from moslab.core.errors import MoslabError
 
-# ---------------------------------------------------------------- 候选注册表
+# ---------------------------------------------------------------- candidate registry
 
 _ENV_PF = os.environ.get("ProgramFiles", r"C:\Program Files")
 _ENV_PF86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
 _ENV_ROOT = os.environ.get("SystemRoot", r"C:\Windows")
 _ENV_HOME = os.environ.get("USERPROFILE", "")
 
-# id → 候选：paths 按优先级列出常见安装位置；args 启动参数；probe 可选的额外可用性检查
+# id → candidate: paths lists common install locations by priority; args startup arguments; probe an optional extra availability check
 _KNOWN_CANDIDATES: dict[str, dict] = {
     "powershell": {"name": "PowerShell",
                    "paths": [rf"{_ENV_ROOT}\System32\WindowsPowerShell\v1.0\powershell.exe"],
@@ -60,7 +65,7 @@ _KNOWN_CANDIDATES: dict[str, dict] = {
                 "args": ["ash"]},
 }
 
-# 深层扫描在 PATH 目录里找的 exe 名 → 注册表条目（找不到 id 的用 exe 名当 id）
+# exe names the deep scan looks for in PATH directories → registry entries (ids without a match use the exe name as the id)
 _SCAN_EXES: dict[str, dict] = {
     "nu.exe": {"name": "Nushell", "args": []},
     "fish.exe": {"name": "fish", "args": []},
@@ -99,7 +104,7 @@ def _load_scan_cache() -> dict[str, dict]:
 
 
 def _rebuild_registry() -> None:
-    """合并 注册表 = 已知位置快检 + 扫描缓存 + 用户自定义。"""
+    """Merge registry = known-location quick check + scan cache + user customizations."""
     with _registry_lock:
         _registry.clear()
         for sid, cand in _KNOWN_CANDIDATES.items():
@@ -109,9 +114,11 @@ def _rebuild_registry() -> None:
                                       "args": cand["args"], "source": "known"}
                     break
         wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
-        # WSL 只看缓存：快层绝不同步拉起 wsl.exe（未装发行版的机器上它可能
-        # 尝试启动 WSL 服务而阻塞数秒）。无缓存时由 detect_shells 触发后台
-        # 现查，结果对下一次调用可见。
+        # WSL relies on the cache only: the fast tier never synchronously
+        # launches wsl.exe (on machines without a distro it may try to start
+        # the WSL service and block for seconds). With no cache,
+        # detect_shells triggers a background live probe whose result is
+        # visible to the next call.
         cached = _wsl_cache
         if wsl_exe.is_file() and cached is not None \
                 and time.monotonic() - cached[0] < 300 and cached[1]:
@@ -122,26 +129,26 @@ def _rebuild_registry() -> None:
                 _registry[sid] = {**item, "source": item.get("source", "custom" if sid in _load_custom() else "scanned")}
 
 
-# ---------------------------------------------------------------- 快层探测
+# ---------------------------------------------------------------- fast-tier detection
 
 def detect_shells() -> list[dict]:
-    """快层：已知安装位置 + 缓存的扫描/自定义结果（毫秒级，随 /shells 自动调用）。"""
+    """Fast tier: known install locations + cached scan/custom results (milliseconds, called automatically with /shells)."""
     _rebuild_registry()
-    _wsl_bg_refresh_if_stale()   # 非阻塞：后台线程现查 WSL，结果下次调用可见
+    _wsl_bg_refresh_if_stale()   # non-blocking: background thread probes WSL live; the result is visible to the next call
     with _registry_lock:
         items = [{"id": sid, **meta} for sid, meta in sorted(_registry.items())]
     return items
 
 
 def shell_argv(sid: str) -> list[str] | None:
-    """由 shell id 取启动参数列表；未知 id 返回 None。"""
+    """Startup argument list for a shell id; returns None for unknown ids."""
     _rebuild_registry()
     with _registry_lock:
         meta = _registry.get(sid)
     return [meta["path"], *meta["args"]] if meta else None
 
 
-# ---------------------------------------------------------------- 深层扫描
+# ---------------------------------------------------------------- deep scan
 
 _wsl_cache: tuple[float, bool] | None = None   # (monotonic_ts, usable)
 _wsl_bg_lock = threading.Lock()
@@ -149,7 +156,7 @@ _wsl_bg_running = False
 
 
 def _wsl_bg_refresh_if_stale() -> None:
-    """缓存缺失/过期时后台线程现查 WSL——快层调用方永不等待 wsl.exe。"""
+    """Background thread probes WSL live when the cache is missing/stale — fast-tier callers never wait on wsl.exe."""
     global _wsl_bg_running
     wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
     if not wsl_exe.is_file():
@@ -165,7 +172,7 @@ def _wsl_bg_refresh_if_stale() -> None:
         global _wsl_bg_running
         try:
             _wsl_usable(force=True)
-            _rebuild_registry()   # 缓存已更新，wsl 条目对后续调用可见
+            _rebuild_registry()   # cache refreshed; the wsl entry is visible to subsequent calls
         finally:
             _wsl_bg_running = False
 
@@ -173,10 +180,11 @@ def _wsl_bg_refresh_if_stale() -> None:
 
 
 def _wsl_usable(force: bool = False) -> bool:
-    """wsl.exe 存在且已装发行版（结果缓存 5 分钟，快层走缓存；深扫传 force=True 现查）。
+    """wsl.exe exists and a distro is installed (result cached 5 minutes; fast tier uses the cache; deep scan passes force=True for a live check).
 
-    wsl.exe 输出为 UTF-16LE。wsl.exe 在未装发行版的机器上可能尝试启动
-    WSL 服务而阻塞数秒——快层绝不能每次都同步拉起它。
+    wsl.exe output is UTF-16LE. On machines without a distro wsl.exe may try
+    to start the WSL service and block for seconds — the fast tier must
+    never launch it synchronously on every call.
     """
     global _wsl_cache
     import subprocess
@@ -202,9 +210,10 @@ def _wsl_usable(force: bool = False) -> bool:
 
 
 def scan_shells() -> dict:
-    """深层扫描：遍历 PATH 目录找各类 shell（秒级，仅手动触发）。
+    """Deep scan: walks PATH directories looking for various shells (seconds, manual trigger only).
 
-    结果与已知位置合并去重后持久化到 data/shell_scan.json。
+    Results are merged and deduplicated with known locations, then persisted
+    to data/shell_scan.json.
     """
     import subprocess
 
@@ -226,26 +235,26 @@ def scan_shells() -> dict:
                 continue
             sid = Path(exe).stem
             if sid == "bash" and ("git" in p.lower() or "msys" in p.lower() or "cygwin" in p.lower()):
-                continue   # Git Bash / MSYS2 / Cygwin 走已知候选
+                continue   # Git Bash / MSYS2 / Cygwin are handled via known candidates
             if sid == "pwsh":
                 sid = "pwsh"
             if sid in _KNOWN_CANDIDATES:
-                continue   # 已知候选走快层
+                continue   # known candidates are handled by the fast tier
             if sid not in found:
                 found[sid] = {"id": sid, "name": cand["name"], "path": p,
                               "args": cand["args"], "source": "scanned"}
 
-    # WSL 深扫：真实拉起 wsl.exe --list 确认发行版
+    # WSL deep scan: actually launch wsl.exe --list to confirm a distro
     wsl_exe = Path(_ENV_ROOT) / "System32" / "wsl.exe"
     if wsl_exe.is_file() and "wsl" not in found:
         try:
-            if _wsl_usable(force=True):   # 现查一次即可（force 已含真实拉起）
+            if _wsl_usable(force=True):   # one live check is enough (force includes the real launch)
                 found["wsl"] = {"id": "wsl", "name": "WSL", "path": str(wsl_exe),
                                 "args": [], "source": "scanned"}
         except Exception:
             pass
 
-    # 合并缓存（本次新发现优先，保留旧条目）
+    # merge the cache (new discoveries this run take priority, old entries kept)
     cached = _load_scan_cache()
     merged = {**cached, **found}
     _SCAN_CACHE.parent.mkdir(parents=True, exist_ok=True)
@@ -258,12 +267,12 @@ def scan_shells() -> dict:
     return {"scanned_new": len(found), "total": len(items), "items": items}
 
 
-# ---------------------------------------------------------------- 会话
+# ---------------------------------------------------------------- sessions
 
 DEFAULT_SHELL_ARGV = ["powershell.exe", "-NoLogo"]
 
-# 调试日志：环境变量 MOSLAB_SHELL_DEBUG=1 时逐步记录会话生命周期到 data/shell_debug.log
-# （最高级别逐步追踪：spawn 参数 / pid / 读循环逐次 / write / resize / 退出，全部带时间戳）
+# Debug log: with MOSLAB_SHELL_DEBUG=1, records the session lifecycle step by step into data/shell_debug.log
+# (finest-grained step tracing: spawn arguments / pid / each read-loop pass / write / resize / exit, all timestamped)
 _DEBUG = os.environ.get("MOSLAB_SHELL_DEBUG", "") == "1"
 _DEBUG_LOG = base_dir() / "data" / "shell_debug.log"
 
@@ -280,12 +289,15 @@ def _dbg(msg: str) -> None:
 
 
 class ShellSession:
-    """一个交互式 shell 会话（伪终端，经 pywinpty）。
+    """One interactive shell session (pseudo-terminal via pywinpty).
 
-    读循环运行在后台线程。pywinpty 以 PYWINPTY_BLOCK=0（非阻塞模式）实例化：
-    原生阻塞读（默认）在 conpty 后端输出管道异常时会永久挂死且无任何观测点，
-    非阻塞模式空数据返回 ''，真 EOF 走 EOFError——可观测、可恢复。
-    MOSLAB_SHELL_BACKEND=1 可切换老 winpty 后端（0=conpty，默认）做 A/B。
+    The read loop runs on a background thread. pywinpty is instantiated with
+    PYWINPTY_BLOCK=0 (non-blocking mode): the native blocking read (default)
+    can hang forever with no observability when the conpty backend's output
+    pipe misbehaves; in non-blocking mode empty data returns '' and a real
+    EOF raises EOFError — observable and recoverable.
+    MOSLAB_SHELL_BACKEND=1 switches to the legacy winpty backend
+    (0=conpty, default) for A/B testing.
     """
 
     def __init__(self, argv: list[str] = None, cols: int = 100, rows: int = 30,
@@ -327,11 +339,11 @@ class ShellSession:
                 _dbg(f"pid={self.pid} read error {exc!r} after {time.monotonic()-self._t0:.3f}s")
                 break
             if "0011Ignore" in data:
-                # 非阻塞模式下 pywinpty 内部线程的空读标记与真实数据合并时剥离
+                # strip pywinpty's internal thread's empty-read marker when it gets merged with real data in non-blocking mode
                 data = data.replace("0011Ignore", "")
             if not data:
                 idle_spins += 1
-                if idle_spins % 250 == 0:   # 每 ~5s 一次心跳，避免刷屏
+                if idle_spins % 250 == 0:   # heartbeat every ~5s to avoid spamming the log
                     _dbg(f"pid={self.pid} idle {time.monotonic()-self._t0:.1f}s "
                          f"alive={self._pty.isalive()}")
                 time.sleep(0.02)

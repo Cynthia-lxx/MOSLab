@@ -1,13 +1,16 @@
-"""应用级设置（客户端/服务器共用的持久化配置）。
+"""Application-level settings (persistent config shared by client and server).
 
-存放于 data/settings.json（随仓库忽略）。
-字段：
-  port            服务器端口（默认 8766；CLI --port 优先于该值。
-                  刻意不用 8765——NTLab/OI 的默认端口，避免同机互抢）
-  color_terminal  终端彩色输出（uvicorn 日志与横幅颜色）
-  no_console      程序终端开关：true=默认无黑框（EXE 窗口版 / pythonw.exe），
-                  false=带终端（python.exe；冻结版则现场 AllocConsole）
-  open_browser    服务器模式启动时是否自动开浏览器（GUI 模式忽略）
+Stored at data/settings.json (git-ignored).
+Fields:
+  port            server port (default 8766; CLI --port takes precedence over
+                  this value. Deliberately not 8765 — the NTLab/OI default
+                  port — to avoid fighting over it on the same machine)
+  color_terminal  colored terminal output (uvicorn log and banner colors)
+  no_console      program terminal switch: true=no black box by default
+                  (EXE window build / pythonw.exe), false=with terminal
+                  (python.exe; the frozen build calls AllocConsole on the fly)
+  open_browser    whether to open a browser automatically when starting in
+                  server mode (ignored in GUI mode)
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
-# 打包（PyInstaller EXE / fspack dist）：数据文件放 exe 旁边（portable）；开发模式放项目根
+# Packaging (PyInstaller EXE / fspack dist): data files sit next to the exe (portable); dev mode uses the project root
 from moslab.core.apppaths import base_dir as _base_dir
 
 _BASE = _base_dir()
@@ -42,7 +45,7 @@ _LOCK = Lock()
 
 
 class SettingsError(ValueError):
-    """字段校验失败。"""
+    """Field validation failed."""
 
 
 def _validate(data: dict) -> dict:
@@ -61,7 +64,7 @@ def _validate(data: dict) -> dict:
 
 
 def load() -> dict:
-    """读取设置；文件缺失/损坏时回退默认值（坏文件重命名为 .bak 保留现场）。"""
+    """Read settings; fall back to defaults if the file is missing/corrupt (the bad file is renamed to .bak to preserve the scene)."""
     with _LOCK:
         return _load_unlocked()
 
@@ -70,7 +73,7 @@ def _load_unlocked() -> dict:
     if not _PATH.is_file():
         return dict(_DEFAULTS)
     try:
-        raw = json.loads(_PATH.read_text("utf-8-sig"))   # utf-8-sig 容忍 BOM
+        raw = json.loads(_PATH.read_text("utf-8-sig"))   # utf-8-sig tolerates a BOM
         return _validate(raw if isinstance(raw, dict) else {})
     except (json.JSONDecodeError, SettingsError, OSError):
         try:
@@ -81,7 +84,7 @@ def _load_unlocked() -> dict:
 
 
 def save(data: dict) -> dict:
-    """校验并原子写入（未提供的键保留现值）；返回保存后的完整设置。"""
+    """Validate and write atomically (keys not provided keep their current value); returns the full settings after saving."""
     with _LOCK:
         merged = {**_load_unlocked(), **dict(data)}
         clean = _validate(merged)
@@ -90,7 +93,7 @@ def save(data: dict) -> dict:
         try:
             with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
                 json.dump(clean, f, ensure_ascii=False, indent=2)
-            os.replace(tmp_name, _PATH)   # Windows 上 os.replace 原子覆盖
+            os.replace(tmp_name, _PATH)   # os.replace is an atomic overwrite on Windows
         except BaseException:
             try:
                 os.remove(tmp_name)
@@ -101,7 +104,7 @@ def save(data: dict) -> dict:
 
 
 def current_port(cli_port: int | None = None) -> int:
-    """生效端口：CLI 参数 > 设置文件 > 默认。"""
+    """Effective port: CLI argument > settings file > default."""
     if cli_port is not None:
         return int(cli_port)
     return int(load()["port"])

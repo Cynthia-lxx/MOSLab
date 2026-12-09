@@ -1,6 +1,6 @@
-"""MOSLab core 层统一错误模型。
+"""MOSLab core-layer unified error model.
 
-core 层唯一异常类型；api 层负责转 HTTP 响应。
+The only exception type in the core layer; the api layer converts it to HTTP responses.
 """
 
 from __future__ import annotations

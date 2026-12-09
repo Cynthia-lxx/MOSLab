@@ -1,4 +1,4 @@
-"""PE 导出库发现、信任分级与动态调用隔离的回归测试。"""
+"""Regression tests for PE export library discovery, trust classification, and dynamic call isolation."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def test_classify_trust_levels():
 
 
 def test_blocked_api_rejected_before_worker(monkeypatch):
-    """硬拦截名单在子进程启动前生效。"""
+    """The hard-block list takes effect before the worker subprocess starts."""
     item = {"name": "CreateProcessW", "ordinal": 1, "rva": 0, "trust": "blocked"}
     monkeypatch.setitem(winapi_library._STATE["modules"], "kernel32", {
         "name": "kernel32", "path": r"C:\Windows\System32\kernel32.dll",
@@ -30,7 +30,7 @@ def test_blocked_api_rejected_before_worker(monkeypatch):
 
 
 def test_dynamic_call_runs_in_worker(monkeypatch):
-    """通用签名调用在独立进程完成，返回有符号 64 位值。"""
+    """Generic-signature calls run in a separate process and return signed 64-bit values."""
     item = {"name": "GetCurrentProcess", "ordinal": 2, "rva": 0, "trust": "generic"}
     monkeypatch.setitem(winapi_library._STATE["modules"], "kernel32", {
         "name": "kernel32", "path": r"C:\Windows\System32\kernel32.dll",
@@ -46,6 +46,6 @@ def test_dynamic_call_runs_in_worker(monkeypatch):
 
 
 def test_whitelist_still_takes_precedence():
-    """白名单内的同名 API 走原有类型化调用，不受动态分级影响。"""
+    """Same-name APIs on the whitelist go through the original typed calls, unaffected by dynamic classification."""
     step = winapi.run_call("GetTickCount64", {}, [])
     assert step["module"] == "kernel32" and step["side"] == "safe"

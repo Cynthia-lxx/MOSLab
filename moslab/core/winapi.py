@@ -84,7 +84,7 @@ class Param:
     desc: str = ""
     default: Any = None
     optional: bool = False
-    hidden: bool = False   # 运行器自动供给（如缓冲区长度），不出现在 UI 输入里
+    hidden: bool = False   # auto-supplied by the runner (e.g. buffer length); not shown in UI inputs
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ _CATALOG: tuple[ApiSpec, ...] = (
             note="拿到句柄后可用 CloseHandle($N.ret) 关闭"),
     ApiSpec("CloseHandle", "kernel32", "关闭句柄", side="observable",
             params=(Param("handle", "hex", "句柄，可用 $N.ret 引用"),), ret="bool"),
-    # ---- kernel32: 系统行为
+    # ---- kernel32: system behavior
     ApiSpec("Beep", "kernel32", "蜂鸣", side="observable",
             params=(Param("freq", "int", "Hz", 800), Param("dur", "int", "ms，≤3000", 300)),
             ret="bool"),
@@ -226,7 +226,7 @@ def _is_missing(v: Any) -> bool:
 
 
 def _resolve_ref(v: Any, refs: list[dict]) -> Any:
-    """"$N" / "$N.ret" / "$N.out.x" → 前面步骤的原始值（refs 是运行期视图）。"""
+    """\"$N" / "$N.ret" / "$N.out.x" → the raw value from an earlier step (refs is the runtime view)."""
     if not (isinstance(v, str) and v.startswith("$")):
         return v
     parts = v[1:].split(".")
@@ -242,7 +242,7 @@ def _resolve_ref(v: Any, refs: list[dict]) -> Any:
             node = node[key]
         else:
             raise MoslabError("bad_ref", f"reference {v!r}: no such key {key!r}")
-    # 终点解包：__raw__ 包装 → 原始值；ctypes 简单类型 → .value
+    # final unwrap: __raw__ wrapper → raw value; ctypes simple types → .value
     if isinstance(node, dict) and "__raw__" in node:
         node = node["__raw__"]
     elif hasattr(node, "value") and not isinstance(node, (int, str, bytes, bool)):
@@ -268,10 +268,10 @@ def _convert(p: Param, v: Any, refs: list[dict]) -> Any:
     if p.type == "outint":
         return wintypes.DWORD(int(v) if v is not None and not _is_missing(v) else 0)
     if p.type == "ptr":
-        return None  # 恒为 NULL 的指针参数
+        return None  # pointer parameter that is always NULL
     if _is_missing(v):
         if p.optional:
-            return None  # 可选参数 → NULL / 0
+            return None  # optional parameter → NULL / 0
         raise MoslabError("missing_param", f"parameter {p.name!r} is required")
     if p.type == "int":
         try:
@@ -318,7 +318,7 @@ def _restype_of(spec: ApiSpec):
 
 
 def _ntstatus_info(status: int) -> dict:
-    """NTSTATUS → {code, dos, message}（借 ntdll/kernel32 自己解码）。"""
+    """NTSTATUS → {code, dos, message} (decoded by ntdll/kernel32 themselves)."""
     info: dict[str, Any] = {"code": f"0x{status & 0xFFFFFFFF:08X}"}
     try:
         dos = _lib("ntdll").RtlNtStatusToDosError(ctypes.c_uint32(status))
@@ -346,7 +346,7 @@ def _render_ret(spec: ApiSpec, ret: Any) -> Any:
 
 
 def _ref_out_view(val: Any) -> Any:
-    """出参 → 可引用树（结构体字段 / 缓冲区文本 / DWORD 原始值）。"""
+    """Out-params → referencable tree (struct fields / buffer text / DWORD raw value)."""
     if isinstance(val, ctypes.Structure):
         return _struct_to_dict(val)
     if isinstance(val, ctypes.Array) and val._type_ is ctypes.c_wchar:
@@ -361,16 +361,17 @@ def _ref_out_view(val: Any) -> Any:
 
 def _run_dynamic_call(api: str, args: dict[str, Any], refs: list[dict],
                       module: str | None, path: str | None = None) -> dict:
-    """自动发现的导出：通用指针签名，子进程隔离执行；硬拦截名单后端强制执行。
+    """Auto-discovered exports: generic pointer signature, executed isolated in a child process; the hard-block deny-list is enforced in the backend.
 
-    `path` 为显式 DLL 文件路径（来自 PE 分析器跳转），优先于库内解析。
+    `path` is an explicit DLL file path (jumping from the PE analyzer) and
+    takes precedence over resolution from the library.
     """
     hit = winapi_library.find_export(api, module or None)
     if hit is not None:
         dll_path = hit["path"]
         trust = hit.get("trust")
     elif path:
-        dll_path = path            # 任意 PE 文件的导出也可调用（worker 按路径加载）
+        dll_path = path            # exports of an arbitrary PE file are also callable (worker loads by path)
         trust = winapi_library.classify(api)
     else:
         raise MoslabError("not_callable", f"{api!r} was not found in the PE export library")
@@ -388,15 +389,17 @@ def _run_dynamic_call(api: str, args: dict[str, Any], refs: list[dict],
     t0 = time.perf_counter()
     try:
         if getattr(sys, "frozen", False):
-            # PyInstaller EXE：以自身 exe + worker 标志拉起（main.py 拦截该标志）
+            # PyInstaller EXE: launch with our own exe + the worker flag (main.py intercepts that flag)
             cmd = [sys.executable, "--moslab-worker"]
         else:
             dist = fspack_dist_root()
             py = dist / "runtime" / "python.exe" if dist else None
             if py is not None and py.is_file():
-                # fspack：loader exe 是 GUI 子系统（stdin 已被 wrapper 换成 devnull，
-                # JSON 协议无法经 stdin 传入），worker 必须经 runtime 解释器
-                # 走入口脚本拉起（console 子系统，stdin 正常）
+                # fspack: the loader exe is a GUI subsystem (stdin already
+                # replaced by devnull in the wrapper, so the JSON protocol
+                # cannot come in via stdin); the worker must be launched via
+                # the runtime interpreter through the entry script (console
+                # subsystem, normal stdin)
                 cmd = [str(py), str(dist / "_entry_moslab.py"), "--moslab-worker"]
             else:
                 cmd = [sys.executable, str(Path(__file__).with_name("winapi_worker.py"))]
@@ -420,7 +423,7 @@ def _run_dynamic_call(api: str, args: dict[str, Any], refs: list[dict],
     if not result.get("ok"):
         raise MoslabError("call_failed", str(result.get("error") or "worker reported failure"))
     ret = int(result["ret"])
-    if ret >= (1 << 63):          # 转成有符号 64 位，避免 JS JSON 数字精度丢失
+    if ret >= (1 << 63):          # convert to signed 64-bit to avoid JS JSON number precision loss
         ret -= 1 << 64
     duration = round((time.perf_counter() - t0) * 1000, 2)
     rendered = {"value": ret, "hex": f"0x{ret & ((1 << 64) - 1):X}", "valid": ret != 0}
@@ -445,7 +448,7 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
     sent: dict[str, Any] = {}
     out_names: list[str] = []
     vals: dict[str, Any] = {}
-    # 第一遍：转换可见参数
+    # first pass: convert visible parameters
     for p in spec.params:
         if p.hidden:
             continue
@@ -454,7 +457,7 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
             out_names.append(p.name)
         vals[p.name] = _convert(p, v, refs)
         sent[p.name] = v
-    # 第二遍：hidden 参数（缓冲区长度等）由运行器供给
+    # second pass: hidden parameters (buffer lengths etc.) are supplied by the runner
     for p in spec.params:
         if p.hidden:
             buf_len = next((len(vals[q.name]) for q in spec.params
@@ -463,7 +466,7 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
     cargs: list[Any] = []
     for p in spec.params:
         val = vals[p.name]
-        # 结构体/DWORD 出参必须 byref 传递（直传会按值拷贝，API 收到无效指针/数据）
+        # struct/DWORD out-params must be passed byref (passing directly copies by value; the API receives an invalid pointer/data)
         if p.type.startswith("out:") or p.type == "outint":
             val = ctypes.byref(val)
         cargs.append(val)
@@ -472,7 +475,7 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
     try:
         ret = fn(*cargs)
     except OSError as exc:
-        refs.append({"ret": {"__raw__": 0}, "out": {}})  # 保持步号对齐
+        refs.append({"ret": {"__raw__": 0}, "out": {}})  # keep step numbering aligned
         return {"api": api, "module": spec.module, "args": sent,
                 "error": f"OSError: {exc}", "duration_ms": round((time.perf_counter() - t0) * 1000, 2)}
     step: dict[str, Any] = {
@@ -492,11 +495,11 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
         elif isinstance(val, ctypes.Array):
             raw = bytes(val)[:256]
             out[name] = {"hex": raw.hex(" "), "size": len(raw)}
-        else:  # outint → DWORD 实例
+        else:  # outint → a DWORD instance
             out[name] = {"value": int(val.value)}
     if out:
         step["out"] = out
-    # 运行期引用视图：ret = 渲染值 + __raw__（$N.ret 解包原始值，$N.ret.value 取渲染字段）
+    # runtime reference view: ret = rendered value + __raw__ ($N.ret unwraps the raw value; $N.ret.value reads the rendered field)
     rendered = _render_ret(spec, ret)
     entry_ret = rendered if isinstance(rendered, dict) else {"text": str(rendered)}
     entry_ret["__raw__"] = int(ret) if ret is not None else 0
@@ -508,7 +511,7 @@ def run_call(api: str, args: dict[str, Any], refs: list[dict],
 
 
 def run_queue(calls: list[dict]) -> dict:
-    """按顺序执行调用队列；单步失败记录 error 并继续。"""
+    """Execute the call queue in order; a failing step records its error and continues."""
     if not isinstance(calls, list) or not calls:
         raise MoslabError("empty_queue", "queue must be a non-empty list of {api, args}")
     if len(calls) > 64:
@@ -523,7 +526,7 @@ def run_queue(calls: list[dict]) -> dict:
                                     call.get("module"), call.get("path")))
         except MoslabError as exc:
             results.append({"api": call.get("api"), "error": exc.message, "code": exc.code})
-            refs.append({})  # 保持步号对齐
+            refs.append({})  # keep step numbering aligned
     session = {
         "id": uuid.uuid4().hex[:12],
         "ts": time.time(),
@@ -541,7 +544,7 @@ def sessions() -> list[dict]:
     return list(reversed(_SESSIONS))
 
 
-# ---------------------------------------------------------------- program runner（编排：顺序/选择/循环/跳转）
+# ---------------------------------------------------------------- program runner (orchestration: sequence/selection/loop/jump)
 
 class _BreakSignal(Exception):
     pass
@@ -551,7 +554,7 @@ class _ContinueSignal(Exception):
     pass
 
 
-# 表达式求值：ast 白名单，杜绝函数调用/属性访问/导入等任意代码
+# Expression evaluation: ast whitelist, ruling out arbitrary code such as function calls/attribute access/imports
 _EXPR_ALLOWED = (
     ast.Expression, ast.BoolOp, ast.And, ast.Or,
     ast.UnaryOp, ast.Not, ast.USub, ast.UAdd,
@@ -583,7 +586,7 @@ def _eval_expr(code: str, names: dict, what: str) -> Any:
 
 
 def _bind_expr_refs(expr: str, refs: list[dict]) -> tuple[str, dict]:
-    """把 $N.path 引用预先求值并绑定到合法标识符，返回 (改写后的表达式, 变量表)。"""
+    """Pre-evaluate $N.path references and bind them to legal identifiers; returns (rewritten expression, variable table)."""
     names: dict[str, Any] = {}
 
     def repl(m: re.Match) -> str:
@@ -593,7 +596,7 @@ def _bind_expr_refs(expr: str, refs: list[dict]) -> tuple[str, dict]:
         return var
 
     e = _REF_EXPR_RE.sub(repl, expr)
-    # C 风格逻辑运算符 → Python 关键字（不支持 C 的 ! 取反，请用 not）
+    # C-style logical operators → Python keywords (C's ! negation is unsupported; use not)
     e = re.sub(r"&&", " and ", e)
     e = re.sub(r"\|\|", " or ", e)
     return e, names
@@ -618,7 +621,7 @@ def _exec_call_node(node: dict, refs: list[dict], trace: list, where: str) -> No
     except MoslabError as exc:
         refs.append({"ret": {"__raw__": 0}, "out": {}})
         trace.append({"api": api, "error": exc.message, "code": exc.code, "where": where})
-    # refs 对齐到该 call 块的静态槽位（循环多轮时覆盖旧结果）
+    # align refs to the call block's static slot (overwrites the old result across loop iterations)
     entry = refs.pop() if refs else {"ret": {"__raw__": 0}, "out": {}}
     while len(refs) < slot:
         refs.append({"ret": {"__raw__": 0}, "out": {}})
@@ -678,10 +681,12 @@ def _run_if(node: dict, refs: list[dict], trace: list, budget: list[int], where:
 
 
 def run_program(program: list[dict]) -> dict:
-    """执行编排程序：kind = call / repeat(times, body) / if(cond, then, else) / break / continue。
+    """Execute an orchestration program: kind = call / repeat(times, body) / if(cond, then, else) / break / continue.
 
-    $N 引用第 N 个调用块（按程序静态顺序编号；循环多轮时引用该块最近一次的结果）。
-    总执行步数受 _MAX_PROGRAM_STEPS 预算约束，防止死循环拖垮服务器。
+    $N references the Nth call block (numbered in the program's static order;
+    across loop iterations it refers to that block's most recent result).
+    Total execution steps are bounded by the _MAX_PROGRAM_STEPS budget to
+    prevent a runaway loop from dragging down the server.
     """
     if not isinstance(program, list) or not program:
         raise MoslabError("empty_queue", "program must be a non-empty list of blocks")
@@ -732,9 +737,10 @@ def run_program(program: list[dict]) -> dict:
 # ---------------------------------------------------------------- asm (assemble only, never execute)
 
 def assemble(text: str) -> dict:
-    """x86-64 汇编 → 字节（keystone），再经 capstone 反汇编回读校验。
+    """x86-64 assembly → bytes (keystone), then verified by disassembling back with capstone.
 
-    只做组装与展示，绝不执行——在服务器进程里执行外来机器码等同于自杀。
+    Assemble and display only, never execute — executing foreign machine
+    code inside the server process would be self-destruction.
     """
     if not text or not text.strip():
         raise MoslabError("empty_asm", "assembly text is empty")

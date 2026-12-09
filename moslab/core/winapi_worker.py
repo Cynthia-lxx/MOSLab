@@ -1,11 +1,13 @@
-"""独立子进程：以通用指针签名调用本机 DLL 导出。
+"""Standalone child process: invokes native DLL exports with a generic pointer signature.
 
-仅由 core/winapi.py 的 run_call() 通过 subprocess 启动； stdin 一行 JSON，
-stdout 一行 JSON。崩溃/访问冲突只影响本进程，不波及 moslab 服务器。
+Started only by run_call() in core/winapi.py via subprocess; one line of JSON
+on stdin, one line of JSON on stdout. Crashes/access violations only affect
+this process and never take down the moslab server.
 
-通用 ABI 约定（Windows x64）：
-- 最多 4 个参数，一律指针宽度（c_void_p）；整数按地址传入，字符串 UTF-16 缓冲区。
-- restype = c_void_p（返回指针/整数值）；不做任何解引用。
+Generic ABI convention (Windows x64):
+- At most 4 arguments, always pointer-width (c_void_p); integers passed by
+  value as addresses, strings as UTF-16 buffers.
+- restype = c_void_p (returns a pointer/integer value); no dereferencing.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ def main() -> None:
             raise ValueError("generic call accepts at most 4 arguments")
 
         dll = ctypes.WinDLL(path, use_last_error=True)
-        fn = getattr(dll, name)          # 导出名；序号导出不在通用调用范围内
+        fn = getattr(dll, name)          # export name; ordinal exports are out of scope for generic calls
         fn.restype = ctypes.c_void_p
         fn.argtypes = [ctypes.c_void_p] * len(args)
 
@@ -52,7 +54,7 @@ def main() -> None:
         ret = fn(*cargs)
         print(json.dumps({"ok": True, "ret": int(ret or 0),
                           "last_error": ctypes.get_last_error()}))
-    except Exception as exc:  # noqa: BLE001 — worker 边界，任何异常都回传父进程
+    except Exception as exc:  # noqa: BLE001 — worker boundary, every exception is reported back to the parent
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
 
 

@@ -1,18 +1,23 @@
-/* 程序员计算器 / 日期时间工具（叠加面板，行为参考 Windows 计算器程序员模式）：
+/* Programmer calculator / date-time tool (overlay panel, behavior modeled on
+   Windows Calculator's programmer mode):
  *
- * - 表达式求值：BigInt 精度，支持 + - * / %（整数除法向零截断）、括号嵌套、
- *   位运算 & | ^ ~ << >>、进制字面量 0x / 0o / 0b 与十进制；
- * - 位宽 BYTE/WORD/DWORD/QWORD（8/16/32/64）：结果按位宽 wrap，DEC 按位宽符号解释；
- * - 四进制同步显示（HEX/DEC/OCT/BIN，二进制按 4 位分组）；
- * - 日期 tab：Unix 秒/毫秒 ↔ 日期时间（本地/UTC/ISO）双向转换 + 日期/时间加减。
+ * - Expression evaluation: BigInt precision, supports + - * / % (integer division
+ *   truncates toward zero), nested parentheses, bitwise & | ^ ~ << >>, and
+ *   radix literals 0x / 0o / 0b plus decimal;
+ * - Word sizes BYTE/WORD/DWORD/QWORD (8/16/32/64): results wrap to the word size,
+ *   DEC is sign-interpreted per word size;
+ * - Four-radix simultaneous display (HEX/DEC/OCT/BIN, binary grouped in 4 bits);
+ * - Date tab: Unix seconds/milliseconds ↔ date-time (local/UTC/ISO) two-way
+ *   conversion + date/time add and subtract.
  *
- * 打开方式：openCalc(initialValue?)（初值可为十进制/0x 十六进制字符串）。
- * 形式沿用 NTLab resedit-imgedit overlay：每次调用新建、closing 退场、Esc/遮罩关闭。
+ * Open via openCalc(initialValue?) (initial value can be decimal or a 0x hex string).
+ * Form follows the NTLab resedit-imgedit overlay: new instance per call, closing
+ * exit animation, closed by Esc/backdrop.
  */
 import { t as translate } from "./i18n.js";
 import { createTabSwitcher } from "./motion.js";
 
-/* ---- BigInt 表达式求值（整数） ---- */
+/* ---- BigInt expression evaluation (integers) ---- */
 
 function tokenize(src) {
   const s = String(src).replace(/[ ‘’\u00a0]/g, "").replace(/，/g, ",");
@@ -26,7 +31,7 @@ function tokenize(src) {
       toks.push({ t: "num", v: m[1].replace(/_/g, "") });
       i += m[1].length;
     } else if (/[A-Fa-f]/.test(c) && !/[gl-zG-LN-Z]/.test(s.slice(i, i + 8))) {
-      // 裸 hex 字母（A-F）在纯 hex 场景下的宽容输入：仅当无其它语义时
+      // Lenient input for bare hex letters (A-F) in a pure-hex context: only when nothing else could match
       return null;
     } else if ("+-*/%()".includes(c)) {
       toks.push({ t: c });
@@ -38,7 +43,7 @@ function tokenize(src) {
       toks.push({ t: c });
       i++;
     } else if (c === "n" && (i + 1 >= s.length || /[\s)]/.test(s[i + 1]))) {
-      // n = 无符号当前值占位（保留扩展性）
+      // n = placeholder for the current unsigned value (kept for extensibility)
       toks.push({ t: "num", v: "0" });
       i++;
     } else {
@@ -131,7 +136,7 @@ function evaluate(src) {
       case "/": {
         const d = ev(node.r);
         if (d === 0n) throw new Error(translate("除以零"));
-        return ev(node.l) / d;   // BigInt / 向零截断
+        return ev(node.l) / d;   // BigInt / truncates toward zero
       }
       case "%": {
         const d = ev(node.r);
@@ -149,7 +154,7 @@ function evaluate(src) {
       case ">>": {
         const s = Number(ev(node.r));
         if (s < 0 || s > 4096) throw new Error(translate("移位数无效"));
-        return ev(node.l) >> BigInt(s);   // 算术右移
+        return ev(node.l) >> BigInt(s);   // arithmetic right shift
       }
       default: return null;
     }
@@ -162,11 +167,11 @@ function evaluate(src) {
   }
 }
 
-/* ---- 位宽处理 ---- */
+/* ---- Word-size handling ---- */
 
 function applyWidth(v, bits) {
   const mask = (1n << BigInt(bits)) - 1n;
-  return ((v % (1n << BigInt(bits))) + (1n << BigInt(bits))) & mask;   // 负数也 wrap
+  return ((v % (1n << BigInt(bits))) + (1n << BigInt(bits))) & mask;   // wraps negatives too
 }
 
 function signedOf(u, bits) {
@@ -174,9 +179,9 @@ function signedOf(u, bits) {
   return u & sign ? u - (1n << BigInt(bits)) : u;
 }
 
-/* ---- 日期工具 ---- */
+/* ---- Date utilities ---- */
 
-const FT_EPOCH_OFFSET = 116444736000;   // FILETIME(100ns since 1601) → unix ms 差（秒*1000）
+const FT_EPOCH_OFFSET = 116444736000;   // FILETIME(100ns since 1601) → unix ms delta (seconds*1000)
 
 function fmtDateTime(d, utc = false) {
   const dtf = new Intl.DateTimeFormat(undefined, {
@@ -190,7 +195,7 @@ function fmtDateTime(d, utc = false) {
 function parseDateInput(s) {
   const t = String(s).trim();
   if (!t) return null;
-  // 纯数字：unix 秒（10 位左右）或毫秒（13 位左右）
+  // Pure digits: unix seconds (~10 digits) or milliseconds (~13 digits)
   if (/^-?\d+$/.test(t)) {
     const n = Number(t);
     if (n >= 1e12) return new Date(n);
@@ -236,7 +241,7 @@ function renderProg(body, state, update) {
   }
   body.appendChild(disp);
 
-  // 位宽 chips
+  // Word-size chips
   const widths = el("div", "calc-widths");
   for (const b of [8, 16, 32, 64]) {
     const label = { 8: "BYTE", 16: "WORD", 32: "DWORD", 64: "QWORD" }[b];
@@ -247,7 +252,7 @@ function renderProg(body, state, update) {
   }
   body.appendChild(widths);
 
-  // 表达式输入 + 历史区
+  // Expression input + history area
   const hist = el("div", "calc-hist mono");
   for (const item of st.history.slice(0, 5)) {
     const h = el("div", "calc-hist-row", `${item.expr} = ${item.res}`);
@@ -269,7 +274,7 @@ function renderProg(body, state, update) {
   input.value = st.expr;
   body.appendChild(input);
 
-  // hex 键帽辅助
+  // Hex keycap helpers
   const keys = el("div", "calc-keys");
   for (const k of ["0x", "(", ")", "<<", ">>", "&", "|", "^", "~", " % "]) {
     const b = el("button", "as-btn calc-key", k.trim() || k);
@@ -314,7 +319,7 @@ function pushHistory(st, expr, v, bits) {
 }
 
 function tryLive(st, expr, refs) {
-  // 输入中实时刷新显示区与错误行（不重建 DOM、不动光标）
+  // Live-refresh the display rows and error line while typing (no DOM rebuild, no cursor disturbance)
   try {
     const v = evaluate(expr);
     if (v !== null) { st.value = v; st.error = ""; }
@@ -380,7 +385,7 @@ function renderDate(body, state) {
       row.appendChild(val);
       out.appendChild(row);
     }
-    // 加减计算器
+    // Add/subtract calculator
     adj.appendChild(el("span", "calc-adj-label", translate("加减")));
     const num = el("input", "filter-input calc-adj-num");
     num.type = "text";
@@ -434,7 +439,7 @@ export function openCalc(initialValue) {
     try {
       const v = evaluate(String(initialValue).replace(/[()]/g, ""));
       if (v !== null) { st.value = applyWidth(v, st.bits); st.expr = String(initialValue); }
-    } catch { /* 初值解析失败则空开 */ }
+    } catch { /* open empty if the initial value fails to parse */ }
   }
   st.u = applyWidth(st.value, st.bits);
   st.signed = signedOf(st.u, st.bits);
@@ -454,14 +459,15 @@ export function openCalc(initialValue) {
   }
   panel.appendChild(tabs);
   const body = el("div", "calc-body");
-  const content = el("div", "calc-content");   // 换场宿主：swapContent 以此为单元做平行胶带
+  const content = el("div", "calc-content");   // swap host: swapContent moves this unit as one parallel "tape"
   body.appendChild(content);
   panel.appendChild(body);
   st.body = content;
 
-  /** 通用范式接线：tab 切换走 createTabSwitcher（胶带翻页，无跳入）；
-   * 打开/位宽 chip 等内部重建走 rebuild 直接替换。所有路径统一经
-   * .calc-stack 包裹层渲染：宿主恒为单子元素，胶带才能整体搬走旧内容。 */
+  /** Standard wiring per the motion conventions: tab switches go through createTabSwitcher
+   * (tape page-flip, no assemble-in); internal rebuilds like open/word-size chips replace
+   * content directly via rebuild. All paths render through the .calc-stack wrapper:
+   * the host always has a single child so the tape can carry the old content away whole. */
   function syncTabBtns() {
     tabProg.classList.toggle("on", st.tab === "prog");
     tabDate.classList.toggle("on", st.tab === "date");

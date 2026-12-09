@@ -17,7 +17,7 @@
   --ease-out-pow10: cubic-bezier(0.1, 1, 0.2, 1);
   --ease-out-cubic: cubic-bezier(0.33, 1, 0.68, 1);   /* motion.json easings.outCubic */
   --ease-in-out-cubic: cubic-bezier(0.65, 0, 0.35, 1);   /* motion.json easings.inOutCubic */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);   /* motion.json easings.out（modSelectColumns 等入场用） */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);   /* motion.json easings.out (used by modSelectColumns etc. entrances) */
   /* stagger constants from motion.json sequences */
   --stagger-column: 30ms;
   --stagger-sidebar: 40ms;
@@ -26,9 +26,9 @@
 }
 
 /* ================================================================
- * 1. 页面路由切换：容器只做轻微淡入淡出；区域级方向/节奏由
- *    .page--<name> 各自编排（对齐 motion.json 的 screen 语义：
- *    出场统一、入场各屏自带风格）
+ * 1. Page route switching: the container only does a subtle fade; region-level direction/rhythm
+ *    is orchestrated per .page--<name> (aligned with motion.json's screen semantics:
+ *    unified exits, each screen with its own entrance style)
  * ================================================================ */
 
 @keyframes ntl-page-out {
@@ -54,14 +54,17 @@
   animation-timing-function: var(--ease-out-expo);
   animation-fill-mode: both;
 }
-/* mount 期间与动画起播空窗期的可见性锁定：
- * - #content:not(.ready) 从「首帧绘制」起就隐藏内容——不依赖 JS 执行
- *   时机（deferred module 之前 Chrome 可能先绘一帧裸内容，那也是闪）；
- *   app.js 在 enterPage 起播时补上 .ready（此刻 page-hidden 已锁 0）
- * - .page-waiting 只负责暂停动画（等 mount 完成）
- * - .page-hidden 负责 opacity:0（普通声明，动画期间被动画声明覆盖）
- * 由 enterPage 分阶段摘除：摘 waiting 起播 + 补 ready，animationstart
- * 后内容仍锁 0 直到动画真正接管，摘 hidden；animationend 摘 entering */
+/* Visibility lock during mount and the gap before animation start:
+ * - #content:not(.ready) hides content from the very first paint — not dependent on JS
+ *   execution timing (before the deferred module, Chrome may paint one frame of bare
+ *   content, which is also a flash);
+ *   app.js adds .ready when enterPage starts playback (page-hidden has already locked 0)
+ * - .page-waiting only pauses animations (waiting for mount to finish)
+ * - .page-hidden handles opacity:0 (ordinary declaration, overridden by the animation
+ *   declaration while animating)
+ * Removed in stages by enterPage: removing waiting starts playback + adds ready; after
+ * animationstart content stays locked at 0 until the animation actually takes over,
+ * then hidden is removed; animationend removes entering */
 #content:not(.ready) { visibility: hidden; }
 .page-waiting { animation-play-state: paused !important; }
 .page-hidden { opacity: 0; }
@@ -71,7 +74,7 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* 错峰工具类：容器加 .motion-stagger，子块按 --ui-index 依次浮入 */
+/* Stagger utility: add .motion-stagger to a container and child blocks float in sequentially by --ui-index */
 .motion-stagger > * {
   animation-name: ntl-fade-in-up;
   animation-duration: calc(var(--duration-normal, 300ms) * var(--motion-scale, 1));
@@ -83,7 +86,7 @@
   animation-delay: calc(60ms * var(--ui-index, 0) * var(--motion-scale, 1));
 }
 
-/* ---- 各页面专属编排 ------------------------------------------- */
+/* ---- Per-page orchestration ------------------------------------------- */
 
 @keyframes ntl-slide-in-top { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes ntl-slide-in-left { from { opacity: 0; transform: translateX(-26px); } to { opacity: 1; transform: translateX(0); } }
@@ -93,7 +96,7 @@
   to   { opacity: 1; transform: scale(1); }
 }
 
-/* PE 分析器：标题自上而下落定 → 参数面板浮起 → drop-zone 弹性撑开 → 芯片错峰 */
+/* PE analyzer: title settles top-down → params panel floats up → drop-zone springs open → chips stagger */
 .page--pe .page-head {
   animation-name: ntl-slide-in-top;
   animation-duration: calc(400ms * var(--motion-scale, 1));
@@ -123,7 +126,7 @@
   animation-delay: calc(240ms * var(--motion-scale, 1));
 }
 
-/* ObjDir：左树自左入、右详情自右入（osu modSelectColumns 的交替方向语言） */
+/* ObjDir: left tree enters from the left, right detail from the right (osu modSelectColumns' alternating direction language) */
 .page--objdir .objdir-left {
   animation-name: ntl-slide-in-left;
   animation-duration: calc(420ms * var(--motion-scale, 1));
@@ -139,7 +142,7 @@
 }
 
 /* ================================================================
- * 2. 侧栏：加载错峰 + 激活指示条平滑迁移 + 品牌微光呼吸
+ * 2. Sidebar: load stagger + smooth active-indicator migration + brand glow breathing
  * ================================================================ */
 
 @keyframes ntl-nav-in {
@@ -156,7 +159,7 @@
   position: relative;
 }
 
-/* 激活项左侧高亮条：active 切换时 240ms out 弹入 */
+/* Active item's left highlight bar: 240ms out spring-in on active switch */
 #nav a::before {
   content: '';
   position: absolute;
@@ -169,7 +172,8 @@
   transition: transform 240ms var(--ease-elastic, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 #nav a.active::before { transform: scaleY(1); }
-/* 收起方向不带回弹：elastic 过冲会让 scaleY 短暂变负，表现为离开项上闪过一个「小点」 */
+/* No rebound on collapse: elastic overshoot briefly makes scaleY negative, showing as a "dot"
+   flashing across the departing item */
 #nav a:not(.active)::before { transition-timing-function: ease-out; transition-duration: 160ms; }
 
 #nav a .ico { transition: transform 300ms var(--ease-out-expo); }
@@ -195,12 +199,13 @@
 }
 
 /* ================================================================
- * 3. 首页：hero 双层入场 + 卡片 hover 弹性图标 + 箭头滑入
+ * 3. Home: hero two-layer entrance + card hover elastic icon + arrow slide-in
  * ================================================================ */
 
 @keyframes ntl-hero-in {
-  /* 不用 filter:blur —— filter/opacity 动画会触发合成层提升/降级，
-     动画结束层销毁时文字重新光栅化（AA 切换），视觉上就是一次「闪」 */
+  /* No filter:blur — filter/opacity animations trigger composited-layer promotion/demotion,
+     and when the layer is destroyed at animation end the text re-rasterizes (AA switch),
+     which visually is a "flash" */
   from { opacity: 0; transform: translateY(24px) scale(0.985); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
@@ -229,7 +234,7 @@
 .tool-card:hover .go { transform: translateX(6px); }
 
 /* ================================================================
- * 4. 面板 / 详情切换：交叉滑动（内容换装时由 motion.js 触发）
+ * 4. Panel / detail switching: cross-slide (triggered by motion.js on content swaps)
  * ================================================================ */
 
 @keyframes ntl-swap-in {
@@ -253,10 +258,11 @@
   animation-fill-mode: both;
 }
 
-/* 方向性换场：同功能左右 tab 切换——平行胶带式翻页。
- * 旧内容 pin 成绝对定位、新内容入流，两组同曲线同步滑动
- * （旧 0→∓100%、新 ±100%→0，任意时刻左右边缘相接，像翻 PPT/书页）。
- * dir=+1（向右切）→ 整条向左捲动；dir=-1 相反。 */
+/* Directional swap: left/right tab switching within a feature — parallel tape-style page flip.
+ * The old content is pinned absolutely, the new content joins the flow, both slide in sync on
+ * the same curve (old 0→∓100%, new ±100%→0; their edges stay joined at every moment, like
+ * flipping slides/book pages).
+ * dir=+1 (switch rightward) → the whole strip scrolls left; dir=-1 the opposite. */
 @keyframes ntl-swap-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 @keyframes ntl-swap-out-right { from { transform: translateX(0); } to { transform: translateX(100%); } }
 @keyframes ntl-swap-in-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
@@ -265,8 +271,8 @@
 .swap-parallel { position: relative; overflow: hidden; }
 .swap-pin { position: absolute; inset: 0; pointer-events: none; }
 .swap-out-left, .swap-out-right, .swap-in-left, .swap-in-right {
-  /* 胶带翻页：较久时长 + 陡峭 ease-out（osu outExpo）——前段速度极高，
-     长尾减速收尾，观感比 outCubic 更丝滑 */
+  /* Tape page flip: longer duration + steep ease-out (osu outExpo) — extremely fast in the
+     first segment, long-tail deceleration to land; feels silkier than outCubic */
   animation-duration: calc(320ms * var(--motion-scale, 1));
   animation-timing-function: var(--ease-out-expo);
   animation-fill-mode: both;
@@ -276,12 +282,15 @@
 .swap-in-right { animation-name: ntl-swap-in-right; }
 .swap-in-left { animation-name: ntl-swap-in-left; }
 
-/* 差速拼装：每块独立、纯 transform 不挤占布局——「坠入虚空的反放」：
- * 起点在视口底之外（--asm-y 由 motion.js 按块顶到视口底的实测距离写入），
- * 反重力式减速升空（坠落的倒放），途中倾角旋转归中，58% 处带剩余动能
- * 略微过冲，再回沉 3px 物理落定。起跳倾角 --asm-rot 左右交替。
- * 节奏对齐 osu! modSelectColumns（distance 700 / enter 400 / easing out /
- * stagger 30 / alternateDirection，motion.json sequences.overlays）。 */
+/* Differential assemble: each block independent, pure transform so layout isn't squeezed —
+ * "reverse playback of falling into the void":
+ * the start point is beyond the viewport bottom (--asm-y written by motion.js from the
+ * measured distance of the block's top to the viewport bottom), an anti-gravity decelerating
+ * lift-off (fall played in reverse), tilted rotation converging mid-flight, a slight overshoot
+ * at 58% with leftover kinetic energy, then sinking back 3px for a physical landing. The
+ * takeoff tilt --asm-rot alternates left/right.
+ * Rhythm aligned with osu! modSelectColumns (distance 700 / enter 400 / easing out /
+ * stagger 30 / alternateDirection, motion.json sequences.overlays). */
 @keyframes ntl-asm-in {
   0% {
     opacity: 0;
@@ -308,15 +317,17 @@
   animation-fill-mode: both;
   animation-delay: calc(var(--ui-index, 0) * 30ms * var(--motion-scale, 1));
 }
-/* 拼装期间临时裁剪内部滚动容器（位移会瞬时撑大其滚动范围）；
- * 播完由 motion.js 摘除。另：asm-in 播完刻意不摘类——摘类销毁合成层
- * 会触发整块重光栅化（AA 切换），视觉上就是「播完闪一下」。 */
+/* Temporary clipping of internal scroll containers during assembly (displacement transiently
+ * inflates their scroll range); motion.js removes it after playback. Also: .asm-in is
+ * deliberately NOT removed after playback — removing the class destroys the composited layer
+ * and re-rasterizes the whole block (AA switch), visually a "flash after finishing". */
 .motion-clip { overflow: hidden !important; }
 
-/* 外框绘制：带完整边框的块，边框不随跳跃出现，而是在内容飞入的同时
- * 「描绘」成形——横线先从中心展开，竖线随即展开，约 240ms 完成（与落位
- * 同步）。fill both 定格为永久外框（.asm-in 不摘类，见上）。由 motion.js
- * 依据 getComputedStyle 检测四边 border 自动挂 .asm-frame。 */
+/* Border drawing: for blocks with full borders, the border doesn't appear with the jump —
+ * it is "drawn" in while the content flies in: horizontal lines expand from center first,
+ * vertical lines follow, completing in ~240ms (in sync with landing). fill both holds it as
+ * a permanent frame (.asm-in is never removed, see above). motion.js attaches .asm-frame
+ * automatically based on getComputedStyle's four-side border detection. */
 .asm-in.asm-frame { border-color: transparent; }
 .asm-frame::before, .asm-frame::after {
   content: ""; position: absolute; inset: -1px; pointer-events: none;
@@ -339,7 +350,7 @@
 @keyframes ntl-asm-frame-h { from { opacity: 1; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
 @keyframes ntl-asm-frame-v { from { opacity: 1; transform: scaleY(0); } to { opacity: 1; transform: scaleY(1); } }
 
-/* 加载行淡入 */
+/* Loading row fade-in */
 .loading-row {
   animation-name: ntl-fade-in-up;
   animation-duration: calc(var(--duration-fast, 120ms) * var(--motion-scale, 1));
@@ -347,7 +358,7 @@
   animation-fill-mode: both;
 }
 
-/* 错误框：滑入 + 一次轻晃 */
+/* Error box: slide-in + one light shake */
 @keyframes ntl-error-shake {
   0%   { transform: translateX(0); }
   20%  { transform: translateX(-6px); }
@@ -365,7 +376,7 @@
 }
 
 /* ================================================================
- * 5. 输入区：drop-zone hover 反馈 + chip 微浮
+ * 5. Input area: drop-zone hover feedback + chip micro-float
  * ================================================================ */
 
 @keyframes ntl-drop-breathe {
@@ -379,8 +390,8 @@
 .chip:active { transform: translateY(0) scale(0.96); }
 
 /* ================================================================
- * 6. 全局 reduced-motion 兜底（vendor tokens 已归零 --motion-scale，
- *    这里只关掉无限循环动画，避免残余闪烁）
+ * 6. Global reduced-motion fallback (vendor tokens already zero --motion-scale;
+ *    here we only disable infinite loop animations, avoiding residual flicker)
  * ================================================================ */
 @media (prefers-reduced-motion: reduce) {
   .brand-mark, .hero .glow, .page--pe .drop-zone { animation-play-state: paused !important; }

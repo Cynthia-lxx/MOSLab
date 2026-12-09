@@ -1,9 +1,11 @@
 """MOSLab API package — FastAPI app factory and routers (thin layer only).
 
-当前注册的 router：system（/info、/health 指纹与健康检查）+ app（设置读写、日志 SSE）。
-NT 实验相关 router（pe / ntobj / winapi）已随 core 一起作为「可调用资源」备用
-放置在本包内（pe.py / ntobj.py / winapi.py），但不在 create_app 中注册、
-前端导航也不体现——需要时在下方 include_router 即可启用。
+Currently registered routers: system (/info, /health fingerprint and health
+checks) + app (settings read/write, log SSE). NT-experiment routers (pe /
+ntobj / winapi) are kept in this package alongside core as ready-to-use
+"callable resources" (pe.py / ntobj.py / winapi.py) but are not registered in
+create_app and not shown in the frontend navigation — enable them via
+include_router below when needed.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from . import winapi as winapi_api
 
 from moslab.core import bootlog
 
-bootlog.mark("API 路由模块导入")
+bootlog.mark("API route module imports")
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -41,7 +43,7 @@ def create_app() -> FastAPI:
         description="Local lab toolkit served over loopback (browser and/or embedded GUI client)",
     )
 
-    bootlog.mark("应用骨架创建")
+    bootlog.mark("App skeleton created")
     app.include_router(system.router, prefix="/api/system", tags=["system"])
     app.include_router(syscalls_api.router, prefix="/api/syscalls", tags=["syscalls"])
     app.include_router(app_api.router, prefix="/api/app", tags=["app"])
@@ -51,11 +53,11 @@ def create_app() -> FastAPI:
     app.include_router(procs_api.router, prefix="/api/procs", tags=["procs"])
     app.include_router(sync_api.router, prefix="/api/sync", tags=["sync"])
     app.include_router(sched_api.router, prefix="/api/sched", tags=["sched"])
-    bootlog.mark("核心路由挂载")
+    bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")
     def boot_progress():
-        """启动阶段明细：启动进度界面与启动窗口按此渲染各阶段耗时。"""
+        """Boot phase details: the boot progress UI and boot window render per-phase timings from this."""
         return bootlog.snapshot()
 
     @app.exception_handler(MoslabError)
@@ -66,15 +68,17 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def cache_headers(request: Request, call_next):
         response = await call_next(request)
-        # 本地单用户工具：一律 no-store。无缓存头的旧条目会被 Chrome 启发式
-        # 缓存长期复用（不回源 revalidate），改版后浏览器吃旧 CSS/JS 出现
-        # 「明明改了却没生效」的假象（NTLab 实录教训）。
+        # Local single-user tool: always no-store. Old entries without cache
+        # headers get reused long-term by Chrome's heuristic cache (without
+        # revalidating against the origin), so after a change the browser
+        # serves stale CSS/JS and it "looks like the change didn't take
+        # effect" (a lesson learned in NTLab).
         response.headers["Cache-Control"] = "no-store"
         return response
 
     # SPA: index at root, everything else static
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
-    bootlog.mark("静态资源挂载")
+    bootlog.mark("Static assets mounted")
 
     @app.on_event("startup")
     def _boot_finish() -> None:

@@ -34,8 +34,8 @@ def test_repeat_loop_with_break_and_continue():
     ])
     assert s["failed"] == 0
     apis = [t[0] for t in _trace_api(s)]
-    assert apis.count("GetTickCount64") == 1  # 第一轮就 break
-    assert s["steps"][0]["where"] == "main/1×10[1]/1"  # 轨迹标注循环轮次
+    assert apis.count("GetTickCount64") == 1  # breaks on the first iteration
+    assert s["steps"][0]["where"] == "main/1×10[1]/1"  # trace annotates the loop iteration
 
 
 def test_if_else_branch():
@@ -56,11 +56,11 @@ def test_continue_skips_rest_of_body():
             {"kind": "call", "api": "GetTickCount64", "args": {}},
         ]},
     ])
-    assert [t[0] for t in _trace_api(s)] == []  # continue 每轮跳过调用
+    assert [t[0] for t in _trace_api(s)] == []  # continue skips the call every round
 
 
 def test_static_ref_slot_covered_by_loop():
-    """$1 引用循环体内 call 块最近一轮的结果。"""
+    """$1 references the result of the call block from the most recent loop iteration."""
     s = winapi.run_program([
         {"kind": "repeat", "times": 2, "body": [
             {"kind": "call", "api": "GetTickCount64", "args": {}},
@@ -73,7 +73,7 @@ def test_static_ref_slot_covered_by_loop():
 
 
 def test_ref_slot_padding_when_skipped():
-    """前面的 call 未执行（条件不满足）时，后面 call 的静态槽位仍能对齐。"""
+    """When an earlier call is skipped (condition false), later calls' static ref slots still line up."""
     s = winapi.run_program([
         {"kind": "if", "cond": "1 > 2", "then": [{"kind": "call", "api": "GetTickCount64", "args": {}}]},
         {"kind": "call", "api": "GetTickCount64", "args": {}},
@@ -97,9 +97,9 @@ def test_disallowed_expression_rejected():
         {"kind": "call", "api": "GetCurrentProcessId", "args": {}},
         {"kind": "if", "cond": "__import__('os').system('dir')", "then": []},
     ])
-    # 恶意表达式被拒绝，记为 bad_expr，不产生系统调用
+    # malicious expression rejected as bad_expr; no syscall is made
     assert s["steps"][-1]["code"] == "bad_expr"
-    assert len(s["steps"]) == 2  # call + 错误记录，没有第三个块的执行
+    assert len(s["steps"]) == 2  # call + error record; no third block executed
 
 
 def test_break_outside_loop():
@@ -113,7 +113,7 @@ def test_budget_exceeded_on_runaway():
             {"kind": "call", "api": "GetCurrentProcessId", "args": {}},
         ]},
     ])
-    # 预算耗尽后停止，trace 不会无限增长
+    # stops once the budget is exhausted; trace does not grow unbounded
     assert len(s["steps"]) <= winapi._MAX_PROGRAM_STEPS + 5
     errs = [st for st in s["steps"] if st.get("code") == "budget_exceeded"]
     assert errs, "runaway loop must be reported"

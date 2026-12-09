@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""调度版块 core 层测试（不依赖 TestClient/httpx，范式同 test_sync.py）。"""
+"""Scheduling module core-layer tests (no TestClient/httpx; same pattern as test_sync.py)."""
 import ctypes
 import time
 
@@ -10,7 +10,7 @@ from moslab.core.errors import NotFoundError
 
 
 def test_topology_selfcontained():
-    """快层拓扑自含：核数>0、掩码一致；两次调用后每核占用率在 [0,100]。"""
+    """Fast topology is self-contained: nproc>0, consistent mask; per-core busy in [0,100] after two calls."""
     t1 = sched.topology()
     assert t1["nproc"] > 0
     assert t1["systemMask"] == (1 << t1["nproc"]) - 1 or t1["systemMask"].bit_count() == t1["nproc"]
@@ -22,21 +22,21 @@ def test_topology_selfcontained():
 
 
 def test_self_state_selfcontained():
-    """实验台状态自含：class 是合法键、affinity 是系统掩码子集、线程表非空。"""
+    """Self state is self-contained: class is a valid key, affinity is a subset of the system mask, thread list non-empty."""
     s = sched.self_state()
     assert s["pid"] > 0
     assert s["priorityClass"] in sched.PRIORITY_CLASSES
     assert s["affinity"] & ~s["systemMask"] == 0
-    assert s["threads"], "服务进程至少 1 个线程"
+    assert s["threads"], "server process must have at least 1 thread"
     for t in s["threads"]:
         assert t["relPriority"] is None or -16 <= t["relPriority"] <= 15
 
 
 def test_proc_state_self_and_alias():
-    """proc_state 与 self_state 同源：self 标记、映像名非空、字段一致。"""
+    """proc_state matches self_state: self flag, non-empty image name, consistent fields."""
     s = sched.proc_state(None)
     assert s["self"] is True
-    assert s["name"], "本服务进程应有映像名"
+    assert s["name"], "this server process should have an image name"
     a = sched.proc_state(s["pid"])
     b = sched.self_state()
     assert a["pid"] == b["pid"]
@@ -46,14 +46,14 @@ def test_proc_state_self_and_alias():
 
 
 def test_proc_state_invalid_pid():
-    """不存在的 PID → NotFoundError（OpenProcess 失败）。"""
+    """Nonexistent PID -> NotFoundError (OpenProcess fails)."""
     import os as _os
     with pytest.raises(NotFoundError):
         sched.proc_state(0xDEADBEE)
 
 
 def test_self_op_class_roundtrip():
-    """优先级类实操：切 HIGH 再复原。"""
+    """Priority class live test: switch to HIGH and restore."""
     before = sched.self_state()
     st = sched.self_op("proc", "class", "high")
     assert st["priorityClass"] == "high"
@@ -62,7 +62,7 @@ def test_self_op_class_roundtrip():
 
 
 def test_self_op_boost_toggle():
-    """动态提升开关实操：翻转再复原（注意参数语义是「禁用」）。"""
+    """Boost toggle live test: flip and restore (note the parameter means "disabled")."""
     before = sched.self_state()["boostDisabled"]
     st = sched.self_op("proc", "boost", not before)
     assert st["boostDisabled"] == (not before)
@@ -71,14 +71,14 @@ def test_self_op_boost_toggle():
 
 
 def test_self_op_affinity_guard():
-    """亲和性守卫：全清零与超出系统核集均拒绝，合法切换读回一致。"""
+    """Affinity guard: all-zero and out-of-system-mask masks are rejected; a valid switch reads back consistent."""
     with pytest.raises(NotFoundError):
         sched.self_op("proc", "affinity", 0)
     with pytest.raises(NotFoundError):
         sched.self_op("proc", "affinity", sched.self_state()["systemMask"] + 1)
     before = sched.self_state()["affinity"]
-    reduced = before & (before - 1)   # 去掉一个核
-    if reduced & (reduced - 1):       # 剩余仍 ≥2 核才做实操
+    reduced = before & (before - 1)   # drop one core
+    if reduced & (reduced - 1):       # only run the live switch if >= 2 cores remain
         st = sched.self_op("proc", "affinity", reduced)
         assert st["affinity"] == reduced
         sched.self_op("proc", "affinity", before)
@@ -86,7 +86,7 @@ def test_self_op_affinity_guard():
 
 
 def test_self_op_thread_priority_roundtrip():
-    """线程相对优先级实操：主测试线程 +1 再复原。"""
+    """Thread relative priority live test: main test thread +1 and restore."""
     tid = ctypes.windll.kernel32.GetCurrentThreadId()
     st = sched.self_op("thread", "priority", 1, key=tid)
     me = next(t for t in st["threads"] if t["tid"] == tid)
@@ -96,7 +96,7 @@ def test_self_op_thread_priority_roundtrip():
 
 
 def test_self_op_invalid():
-    """非法目标/线程/档位 → NotFoundError。"""
+    """Invalid target/thread/level -> NotFoundError."""
     with pytest.raises(NotFoundError):
         sched.self_op("proc", "class", "bogus")
     with pytest.raises(NotFoundError):
@@ -106,7 +106,7 @@ def test_self_op_invalid():
 
 
 def test_snapshot_delta():
-    """深扫差分：窗口内总调度时间 > 0、自身采样线程应出现在排行或活跃集合内。"""
+    """Deep scan delta: total scheduled time in window > 0; the sampling thread itself should appear in rankings or active sets."""
     agg = sched.snapshot(window=0.5, force=True)
     assert agg["window"] >= 0.3
     assert agg["totalMs"] > 0

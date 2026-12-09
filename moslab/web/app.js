@@ -1,12 +1,14 @@
 /* MOSLab SPA bootstrap: register pages (lazy loaders), start router.
  *
- * 功能加载简并性约定：
- * - 页面一律以 () => import(...) 加载器注册——模块只在首次访问该功能时
- *   下载/解析/执行（router 缓存），启动零成本，功能间互不牵连；
- * - 页面若依赖自定义元件（vendor ui-* / 自建 ui-tree 等），由该页面模块
- *   在自身顶层 import（元件模块自带注册副作用），不在此处预注册；
- * - NT 实验相关页面（home/pe-viewer/objdir/resedit/playground）实现后
- *   按同约定注册即可。
+ * Feature-loading degeneracy convention:
+ * - Pages are always registered as () => import(...) loaders — the module is only
+ *   downloaded/parsed/executed when that feature is first visited (router caches it),
+ *   zero startup cost, features are fully independent;
+ * - If a page depends on custom elements (vendor ui-* / self-built ui-tree etc.),
+ *   the page module imports them at its own top level (element modules carry their
+ *   own registration side effects); no pre-registration here;
+ * - NT experiment pages (home/pe-viewer/objdir/resedit/playground) can be
+ *   registered under the same convention once implemented.
  */
 
 import { apiGet } from "./api.js";
@@ -18,15 +20,19 @@ import { installInspector } from "./inspector.js";
 import { installTooltip } from "./tooltip.js";
 import { installHandoff } from "./handoff.js";
 
-/* 检视卡片：全局安装一次（document 级委托，任何页面的 [data-inspect] 元素均可轻触弹出） */
+/* Inspector cards: installed once globally (document-level delegation, [data-inspect]
+   elements on any page pop a card on tap) */
 installInspector();
-/* 自绘 tooltip：全局安装一次（document 级委托，任何页面的 [data-tip] 元素均可悬停显示） */
+/* Self-drawn tooltip: installed once globally (document-level delegation, [data-tip]
+   elements on any page show it on hover) */
 installTooltip();
-/* 跨功能交接：全局安装一次（document 级委托，任何页面的 [data-send] 元素均可弹出「发送到」菜单） */
+/* Cross-feature handoff: installed once globally (document-level delegation, [data-send]
+   elements on any page pop the "Send to" menu) */
 installHandoff();
 
-/* ---- 启动进度：boot.splash 轮询 /api/boot，本地三阶段打点，首页挂载后收尾 ---- */
-boot.stage();        // ① 界面模块就绪（本模块 ES imports 已完成）
+/* ---- Boot progress: boot.splash polls /api/boot, three local stage marks,
+       finishing after the first page mounts ---- */
+boot.stage();        // (1) UI modules ready (this module's ES imports complete)
 boot.server();
 register("settings", () => import("./pages/settings.js"));
 register("appearance", () => import("./pages/appearance.js"));
@@ -39,7 +45,7 @@ register("syncobjects", () => import("./pages/syncobjects.js"));
 register("scheduling", () => import("./pages/scheduling.js"));
 register("classicipc", () => import("./pages/classicipc.js"));
 
-/* ---- 侧栏底部：主题色点 + 语言切换（主题定义复用 nav.js 的 THEMES） ---- */
+/* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */
 function initSidebarControls() {
   const dots = document.getElementById("theme-dots");
   const langBtn = document.getElementById("lang-btn");
@@ -75,22 +81,24 @@ function initSidebarControls() {
   document.addEventListener("ui-i18n-change", sync);
   sync();
 
-  // 语言切换后重挂有译文的页面
+  // Re-mount translated pages after a language switch
   const content = document.getElementById("content");
   document.addEventListener("ui-i18n-change", () => render(content));
 }
 
-// 两级导航：构建一次，入场索引随构建内联写入（见 nav.js 注释）。
-// 必须在 applyDom() 之前构建，否则导航的 [data-i18n-key] 空 span 不会被填充（无字 bug）。
+// Two-level navigation: built once, entry animation indices inlined during the build
+// (see nav.js comments).
+// Must be built before applyDom(), otherwise the nav's empty [data-i18n-key] spans
+// never get filled (missing-text bug).
 buildNav(document.getElementById("nav"));
 
 applyDom();
 initSidebarControls();
-boot.stage();        // ② 界面骨架就绪
+boot.stage();        // (2) UI skeleton ready
 
 const content = document.getElementById("content");
 start(content)
-  .then(() => boot.stage())    // ③ 首页挂载完成
+  .then(() => boot.stage())    // (3) first page mounted
   .then(() => boot.finish())
   .catch((err) => boot.fail(err));
 

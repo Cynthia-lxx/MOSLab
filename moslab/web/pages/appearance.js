@@ -1,7 +1,8 @@
-/* 外观 — 主题与语言的即时切换。
+/* Appearance — instant theme and language switching.
  *
- * 与侧栏底部的色点/语言按钮同一套逻辑：改 [data-theme] / localStorage
- * （moslab-theme）与 i18n setLang；本页提供更大的触达面（带名称的色块）。
+ * Same logic as the sidebar footer dots/language button: changes [data-theme] /
+ * localStorage (moslab-theme) and i18n setLang; this page provides a larger touch
+ * surface (color swatches with names).
  */
 
 import { THEMES } from "../nav.js";

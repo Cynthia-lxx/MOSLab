@@ -2,23 +2,24 @@ import { apiGet, apiPost, apiSend } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
 import { createTabSwitcher, assembleOnce, motionScale, assignIndices } from "../motion.js";
-// 本页依赖的自定义元件：页面模块顶层 import（自带注册副作用，懒加载约定）
+// Custom elements this page depends on: imported at the page module's top level
+// (they carry their own registration side effects, per the lazy-loading convention)
 import "../vendor/components/ui-tabs/ui-tabs.js";
 import "../vendor/components/ui-button/ui-button.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
-/** 汇编语法高亮：逐行 token 化为 HTML（注释/标签/伪指令/助记符/寄存器/立即数/引用）。 */
+/** Assembly syntax highlighting: tokenizes line by line into HTML (comments/labels/directives/mnemonics/registers/immediates/references). */
 function highlightAsm(src) {
   const MN = "mov|lea|call|xor|cmp|test|jmp|j[a-z]{1,3}|push|pop|sub|add|imul|neg|cqo|idiv|dec|ret|nop";
   const TOKEN = new RegExp(
-    '("(?:[^"\\\\]|\\\\.)*")'                       // 1 字符串
-    + "|\\b(BITS|default|section|global|align|db|dw|du|times)\\b"  // 2 伪指令
-    + "|\\b(" + MN + ")\\b"                          // 3 助记符
-    + "|\\b(0x[0-9A-Fa-f]+|\\d+)\\b"                 // 4 立即数
-    + "|\\b((?:slot|buf|str|mod|modp)_\\d+[\\w]*)\\b" // 5 引用标签
-    + "|\\b(r[a-z0-9]{1,3}|e[a-z]{2})\\b"            // 6 寄存器
-    + "|(\\.[\\w$]+:|[\\w$]+:)"                      // 7 标签定义
-    + "|(\\.[\\w$]+)"                                // 8 跳转目标
+    '("(?:[^"\\\\]|\\\\.)*")'                       // 1 string
+    + "|\\b(BITS|default|section|global|align|db|dw|du|times)\\b"  // 2 directives
+    + "|\\b(" + MN + ")\\b"                          // 3 mnemonics
+    + "|\\b(0x[0-9A-Fa-f]+|\\d+)\\b"                 // 4 immediates
+    + "|\\b((?:slot|buf|str|mod|modp)_\\d+[\\w]*)\\b" // 5 reference labels
+    + "|\\b(r[a-z0-9]{1,3}|e[a-z]{2})\\b"            // 6 registers
+    + "|(\\.[\\w$]+:|[\\w$]+:)"                      // 7 label definitions
+    + "|(\\.[\\w$]+)"                                // 8 jump targets
     , "gi");
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return src.split("\n").map((line) => {
@@ -44,28 +45,29 @@ function esc(s) {
   }[c]));
 }
 
-/** 不需要用户输入的参数种类（出参 / 自动长度 / 恒 NULL 指针）。 */
+/** Parameter kinds that need no user input (out params / auto length / always-NULL pointers). */
 const AUTO_PARAM = (p) => p.hidden
   || p.type.startsWith("out:")
   || ["buf", "bin", "outint", "ptr"].includes(p.type);
 
 const hexOf = (v) => `0x${Number(v).toString(16).toUpperCase()}`; // eslint-disable-line
-/* ================= 编排 ⇄ 汇编：同一程序的两种形态（自动同步） =================
- * programToAsm：积木树 → 真实 x86-64（Intel 语法，Windows x64 调用约定），永远成功；
- * asmToProgram：汇编文本 → 积木树，仅识别本工具生成的规范子集，
- *   超出子集 → {ok:false, err:{ln,line,msg}}，前端据此「脱钩」，改回可解析状态即自动复联。
+/* ================= Orchestration ⇄ assembly: two forms of the same program (auto-sync) =================
+ * programToAsm: block tree → real x86-64 (Intel syntax, Windows x64 calling convention), always succeeds;
+ * asmToProgram: assembly text → block tree, recognizes only the canonical subset this tool generates;
+ *   beyond the subset → {ok:false, err:{ln,line,msg}}, and the frontend "unhooks" accordingly —
+ *   returning to a parseable state re-links automatically.
  *
- * 映射约定：
+ * Mapping conventions:
  *   $N / $N.ret / $N.ret.value        → mov reg, [slot_N]
- *   $N.out.p（结构 / outint）          → [slot_N_out_p]
+ *   $N.out.p (struct / outint)        → [slot_N_out_p]
  *   $N.out.p.len_chars / .size        → [slot_N_out_p_len] / [slot_N_out_p_size]
- *   buf / bin 出参（作指针）           → lea reg, [buf_N_p]
- *   字符串字面量                       → lea reg, [str_K]（.data：du=UTF-16LE；含引号/控制字符退化为 dw 码元表）
- *   null / 空                          → xor reg, reg
- *   表达式                             → mov rax, … / push rax / mov r10, rax / pop rax / add|sub|imul|idiv r10
- *   repeat                             → push rbx + 计数 + .Lk_loop/test/je + .Lk_next/dec/jmp + .Lk_end/pop rbx
- *   if（&& ||、== != < <= > >=）       → cmp/test + jcc 至 .Lk_else / .Lk_chk_i / .Lk_end / .Lk_then
- *   break / continue                   → jmp .Lk_end / .Lk_next（k = 最近循环）
+ *   buf / bin out params (as pointers) → lea reg, [buf_N_p]
+ *   string literals                   → lea reg, [str_K] (.data: du=UTF-16LE; strings with quotes/control chars degrade to a dw code-unit table)
+ *   null / empty                      → xor reg, reg
+ *   expressions                       → mov rax, … / push rax / mov r10, rax / pop rax / add|sub|imul|idiv r10
+ *   repeat                            → push rbx + counter + .Lk_loop/test/je + .Lk_next/dec/jmp + .Lk_end/pop rbx
+ *   if (&& ||, == != < <= > >=)       → cmp/test + jcc to .Lk_else / .Lk_chk_i / .Lk_end / .Lk_then
+ *   break / continue                  → jmp .Lk_end / .Lk_next (k = nearest loop)
  */
 
 const ASM_ARG_REGS = ["rcx", "rdx", "r8", "r9"];
@@ -77,7 +79,7 @@ function asmInvertCmp(op) {
   return { "==": "!=", "!=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">" }[op];
 }
 
-/* ---- 表达式 tokenizer / 递归下降（$N 引用、整数、+ - * / %、比较、&& ||、括号） ---- */
+/* ---- Expression tokenizer / recursive descent ($N references, integers, + - * / %, comparisons, && ||, parentheses) ---- */
 function asmTokenize(src) {
   const toks = [];
   let i = 0;
@@ -173,7 +175,7 @@ function asmParseExpr(toks, refLabel) {
   return ast;
 }
 
-/** 条件表达式 → {disjs: [[atom,…],…]}（disj 间 ||，disj 内 &&；非比较表达式 → (e)!=0）。 */
+/** Condition expression → {disjs: [[atom,…],…]} (|| between disjs, && within a disj; non-comparison expressions → (e)!=0). */
 function asmParseCond(cond, refLabel) {
   const toks = asmTokenize(String(cond ?? ""));
   if (!toks || !toks.length) return null;
@@ -198,7 +200,7 @@ function asmParseCond(cond, refLabel) {
   return { disjs: [andAtoms(ast)] };
 }
 
-/* ---- 代码生成：积木树 → x86-64 文本（永远成功） ---- */
+/* ---- Code generation: block tree → x86-64 text (always succeeds) ---- */
 function programToAsm(prog, specOf) {
   const code = [];
   const dataLines = [];
@@ -208,7 +210,7 @@ function programToAsm(prog, specOf) {
   let lblN = 0;
   const emit = (s) => code.push(s);
 
-  // 预扫描：槽位编号（DFS 序，与后端 $N 编号一致）+ out 参数标签（支持前向引用）
+  // Pre-scan: slot numbering (DFS order, matching the backend's $N numbering) + out-param labels (forward references supported)
   const callByN = new Map();
   (function prescan(nodes) {
     for (const nd of nodes || []) {
@@ -231,7 +233,7 @@ function programToAsm(prog, specOf) {
     return key;
   }
 
-  // 引用 → 汇编标签（依据预扫描的参数类型）；无法表达 → null
+  // Reference → assembly label (based on the pre-scanned param types); unrepresentable → null
   function refLabel(ref) {
     const parts = String(ref).slice(1).split(".");
     const n = parseInt(parts[0], 10);
@@ -249,7 +251,7 @@ function programToAsm(prog, specOf) {
     return `slot_${n}_out_${asmIdent(pname)}`;
   }
 
-  // 表达式 AST → 指令（结果进 reg）；不支持的比较/逻辑节点返回 false
+  // Expression AST → instructions (result in reg); unsupported comparison/logic nodes return false
   function genExpr(e, reg) {
     if (!e) return false;
     if (e.t === "imm") { emit(`mov ${reg}, ${e.v}`); return true; }
@@ -271,7 +273,7 @@ function programToAsm(prog, specOf) {
     return true;
   }
 
-  // 参数值 → 指令（结果进 reg）
+  // Parameter value → instructions (result in reg)
   function emitValue(v, reg) {
     if (v == null || String(v).trim() === "") { emit(`xor ${reg}, ${reg}`); return; }
     const s = String(v).trim();
@@ -324,7 +326,7 @@ function programToAsm(prog, specOf) {
     emit(`call ${node.api}`);
     if (frameSize) emit(`add rsp, 0x${frameSize.toString(16)}`);
     emit(`mov [slot_${m.n}], rax`);
-    // 数据段：返回槽 + 出参槽/缓冲区
+    // Data section: return slot + out-param slots/buffers
     dataLines.push(`slot_${m.n}: dq 0   ; $${m.n}.ret.value`);
     for (const p of params) {
       if (p.type.startsWith("out:")) dataLines.push(`slot_${m.n}_out_${asmIdent(p.name)}: dq 0   ; $${m.n}.out.${p.name}`);
@@ -450,10 +452,10 @@ function programToAsm(prog, specOf) {
   return { text: [...header, ...code].join("\n") };
 }
 
-/* ---- 解析还原：x86-64 文本 → 积木树（仅规范子集） ---- */
+/* ---- Parse-back: x86-64 text → block tree (canonical subset only) ---- */
 function asmToProgram(text, specOf) {
   const rawLines = String(text).split("\n");
-  // 剥注释（跳过引号内的分号）
+  // Strip comments (skip semicolons inside quotes)
   const lines = rawLines.map((s, ix) => {
     let out = "";
     let q = null;
@@ -467,7 +469,7 @@ function asmToProgram(text, specOf) {
   });
   const err = (ln, line, msg) => ({ ok: false, err: { ln, line, msg } });
 
-  // 数据段：字符串标签
+  // Data section: string labels
   const strByLabel = new Map();
   let inData = false;
   const modBySlot = new Map();
@@ -521,7 +523,7 @@ function asmToProgram(text, specOf) {
     return "0";
   }
 
-  // 单条指令的符号解释（语句内局部状态）；返回 null 或错误消息
+  // Symbolic interpretation of a single instruction (local state within a statement); returns null or an error message
   const ASM_REG_OK = new Set(["rax", "rbx", "r10", "rcx", "rdx", "r8", "r9", "eax"]);
   function interp(t, st) {
     let m = t.match(/^mov\s+([a-z][a-z0-9]*),\s*(.+)$/);
@@ -596,14 +598,14 @@ function asmToProgram(text, specOf) {
     if (def == null) return false;
     const ds = String(def).trim();
     if (ds === txt) return true;
-    if (ds === "" && (txt === "0" || txt === "")) return true;   // 空默认 → xor reg,reg → "0"
+    if (ds === "" && (txt === "0" || txt === "")) return true;   // empty default → xor reg,reg → "0"
     return asmIsInt(ds) && asmIsInt(txt) && Number(ds) === Number(txt);
   };
   const isHardAnchor = (t) => /^call\s/.test(t) || t === "push rbx" || /^\.L\d+_(loop|next|end|else):$/.test(t)
     || /^jmp\s+\.L\d+_(loop|next|end)$/.test(t) || /^mov\s*\[slot_/.test(t) || t === "ret" || t === "pop rbx"
     || /^mov\s+qword\s*\[rsp/.test(t) || t === "dec rbx";
 
-  // 从 j 向前找下一个原子终点（cmp/test rax + jcc 结构标签）或体开始锚点
+  // Scan backward from j for the next atom endpoint (cmp/test rax + jcc structure labels) or the body-start anchor
   function huntAtom(j, knownK) {
     let evalStart = null;
     for (let q = j; q < lines.length; q++) {
@@ -643,7 +645,7 @@ function asmToProgram(text, specOf) {
     return { q: lines.length, type: "eof" };
   }
 
-  const repStack = [];   // 当前嵌套的循环标签 k（break/continue 校验用）
+  const repStack = [];   // currently nested loop label ks (for break/continue validation)
   const enclosingRepeat = (k) => repStack.includes(k);
   let callCount = 0;
 
@@ -729,7 +731,7 @@ function asmToProgram(text, specOf) {
       const direct = opMap[h.jmp];
       if (!direct) return err(lines[h.jccIdx].ln, lines[h.jccIdx].t, translate("无法识别的跳转助记符 {jmp}", { jmp: h.jmp }));
       atoms.push({
-        op: asmInvertCmp(direct),   // 代码生成统一「条件为假则跳」，原子真值 = 落空条件
+        op: asmInvertCmp(direct),   // code generation uniformly uses "jump when the condition is false"; atom truth = the fall-through condition
         l, r,
         target: `.L${h.k}_${h.kind}`,
       });
@@ -737,7 +739,7 @@ function asmToProgram(text, specOf) {
       j = h.next;
     }
     if (!atoms.length) return err(lines[i].ln, lines[i].t, translate("条件结构缺失（cmp/test + jcc）"));
-    // 跳过 || 形态的结构标记
+    // Skip the structural markers of || forms
     while (j < lines.length) {
       const t = lines[j].t;
       if (!t || /^jmp\s+\.L\d+_then$/.test(t) || /^\.L\d+_(then|chk_\d+):$/.test(t)) { j++; continue; }
@@ -801,7 +803,7 @@ function asmToProgram(text, specOf) {
     repStack.pop();
     if (b.err) return b;
     let idx = b.idx;
-    if (lines[idx] && lines[idx].t === `.L${k}_next:`) idx++;   // 消费停住的循环体收尾标签
+    if (lines[idx] && lines[idx].t === `.L${k}_next:`) idx++;   // consume the stalled loop body's closing label
     const expect = ["dec rbx", `jmp .L${k}_loop`, `.L${k}_end:`, "pop rbx"];
     for (const want of expect) {
       while (idx < lines.length && !lines[idx].t) idx++;
@@ -858,7 +860,7 @@ function asmToProgram(text, specOf) {
   return { ok: true, program: top.nodes };
 }
 
-/* ---------------- 页面 ---------------- */
+/* ---------------- Page ---------------- */
 
 export async function mount(el) {
   el.innerHTML = `
@@ -883,7 +885,7 @@ export async function mount(el) {
 
   const cat = await apiGet("/api/winapi/catalog");
   const apis = cat.apis;
-  // 导出库：增量累积（扫描中随到随收），模块导出按页缓存
+  // Export library: accumulates incrementally (collected as the scan progresses), module exports cached per page
   let libModules = [];
   let libStatus = "idle";
   let libProgress = { done: 0, total: 0 };
@@ -898,7 +900,7 @@ export async function mount(el) {
   const catalogEl = el.querySelector("#pg-catalog");
   const pgLeft = el.querySelector(".pg-left");
 
-  // 左栏 = 编排块的「家门口」：拖块到这里松手即移除
+  // Left column = the orchestration blocks' "front porch": drop a block here to remove it
   pgLeft.addEventListener("dragover", (e) => {
     if (![...e.dataTransfer.types].includes("text/pg-move")) return;
     e.preventDefault();
@@ -917,16 +919,16 @@ export async function mount(el) {
     refreshCompose();
   });
 
-  let selected = null;                       // 当前选中的 spec
-  let program = [];                          // 编排程序树（块：call/repeat/if/break/continue）
-  let session = null;                        // 最近一次执行结果
-  let sessions = [];                         // 历史会话（服务端内存）
-  let editingPath = null;                    // 正在编辑参数的 call 块路径（JSON 字符串）
+  let selected = null;                       // currently selected spec
+  let program = [];                          // orchestration program tree (blocks: call/repeat/if/break/continue)
+  let session = null;                        // most recent execution result
+  let sessions = [];                         // session history (server memory)
+  let editingPath = null;                    // path of the call block whose params are being edited (JSON string)
   let dragState = null;                      // {arr, idx, mark, markEl}
 
   const specByName = new Map(apis.map((a) => [a.name, a]));
 
-  /** 自动发现导出的通用签名：4 个指针宽度参数，子进程隔离执行。 */
+  /** Generic signature for auto-discovered exports: 4 pointer-width params, executed in an isolated subprocess. */
   function dynSpec(name, module) {
     return {
       name, module: module || "?", desc: translate("通用调用 {module}!{name}", { module: module || "?", name }),
@@ -944,9 +946,9 @@ export async function mount(el) {
   }
   const asmSpecOf = (name, module) => specFor({ api: name, module });
 
-  /* ---- 编排 ⇄ 汇编 同步管理（同一程序的两种形态） ---- */
+  /* ---- Orchestration ⇄ assembly sync management (two forms of the same program) ---- */
   let asmText = programToAsm([], asmSpecOf).text;
-  let asmDirty = false;                      // true = 汇编侧有无法还原的编辑（脱钩）
+  let asmDirty = false;                      // true = the assembly side has unparseable edits (unhooked)
   let asmErr = null;                         // {ln, line, msg}
   let asmTimer = null;
 
@@ -957,7 +959,7 @@ export async function mount(el) {
     }
   }
 
-  /** 积木侧发生改动：以积木为准重新生成汇编（并解除脱钩）。 */
+  /** The block side changed: regenerate assembly from the blocks (and unhook). */
   function programChanged() {
     asmText = programToAsm(program, asmSpecOf).text;
     asmDirty = false;
@@ -973,7 +975,7 @@ export async function mount(el) {
     updateAsmStatus();
   }
 
-  /** 汇编侧编辑：尝试还原为积木；成功则整体替换并复联，失败则脱钩。 */
+  /** Assembly-side edit: try to parse back to blocks; on success replace wholesale and re-link, on failure unhook. */
   function tryAsm() {
     const r = asmToProgram(asmText, asmSpecOf);
     if (r.ok) {
@@ -1008,7 +1010,7 @@ export async function mount(el) {
     }
   }
 
-  /** 调用块的默认参数：取白名单默认值（出参/自动参数除外）。 */
+  /** Default params for a call block: take whitelist defaults (out/auto params excluded). */
   function defaultArgs(spec) {
     const args = {};
     for (const p of spec.params) {
@@ -1019,7 +1021,7 @@ export async function mount(el) {
 
   function sigOf(name, args, module) {
     const spec = specFor({ api: name, module });
-    // 按白名单参数顺序展示；未在 schema 中的键（不应出现）排在其后
+    // Show in whitelist param order; keys not in the schema (shouldn't happen) sort last
     const keys = spec
       ? [...spec.params.filter((p) => !AUTO_PARAM(p)).map((p) => p.name),
          ...Object.keys(args).filter((k) => !spec.params.some((p) => p.name === k))]
@@ -1032,8 +1034,8 @@ export async function mount(el) {
     return `${p.name} (${p.type}) — ${p.desc ? translate(p.desc) : translate("无说明")}；${def}；${translate("可写 $N / $N.ret / $N.out.字段 引用第 N 个调用块")}`;
   }
 
-  /* ---- 编排树操作：path = [idx, "body", idx, "then", idx, ...] ---- */
-  function getArr(path) { // path 长度为偶数（不含末端索引）
+  /* ---- Orchestration tree operations: path = [idx, "body", idx, "then", idx, ...] ---- */
+  function getArr(path) { // path has even length (no trailing index)
     let arr = program;
     for (let k = 0; k < path.length; k += 2) arr = arr[path[k]][path[k + 1]];
     return arr;
@@ -1042,7 +1044,7 @@ export async function mount(el) {
     const parent = path.length === 1 ? program : getArr(path.slice(0, -1));
     return parent.splice(path[path.length - 1], 1)[0];
   }
-  /** 程序中第 N 个 call 块（静态编号，DFS 序）。 */
+  /** The Nth call block in the program (static numbering, DFS order). */
   function countSlots() {
     let n = 0;
     const walk = (nodes) => {
@@ -1067,7 +1069,7 @@ export async function mount(el) {
     return { kind };  // break / continue
   }
 
-  /* ---- 左侧积木库：控制流 / Windows API / DLLs{DLL{导出函数}} ---- */
+  /* ---- Left block library: control flow / Windows API / DLLs{DLL{exported functions}} ---- */
   const CF_BLOCKS = [
     ["repeat", "循环", "重复 N 次"],
     ["if", "条件", "如果 / 否则"],
@@ -1085,14 +1087,14 @@ export async function mount(el) {
       + (barPct != null
         ? `<span class="pg-scan-bar"><i style="width:${barPct}%"></i></span>` : "");
     h.addEventListener("click", () => {
-      // 原地开合（grid 0fr→1fr 过渡），不整树重绘
+      // Expand/collapse in place (grid 0fr→1fr transition), no full-tree repaint
       const g = h.closest(".pg-group");
       if (expanded.has(key)) { expanded.delete(key); g.dataset.open = "false"; h.dataset.open = "false"; }
       else { expanded.add(key); g.dataset.open = "true"; h.dataset.open = "true"; }
     });
     return h;
   }
-  /** 可折叠分组容器：header + grid 0fr/1fr body（展开收起带动画）。 */
+  /** Collapsible group container: header + grid 0fr/1fr body (animated expand/collapse). */
   function groupEl(key, label, meta, barPct, build) {
     const g = document.createElement("div");
     g.className = "pg-group";
@@ -1108,7 +1110,7 @@ export async function mount(el) {
     g.appendChild(body);
     return g;
   }
-  /** 分页拉取某 DLL 的导出（每页 100 条，缓存累积到 entry.rows）。 */
+  /** Paged fetch of one DLL's exports (100 per page, cached into entry.rows). */
   function loadModulePage(name, offset) {
     let entry = moduleCache.get(name);
     if (!entry) {
@@ -1127,7 +1129,7 @@ export async function mount(el) {
       .catch(() => { entry.done = true; return entry; })
       .finally(() => { entry.loading = false; });
   }
-  /** DLL 行：头 + 折叠体；首次展开时按需填充导出（分页）。 */
+  /** DLL row: header + collapsible body; exports fill on demand at first expansion (paged). */
   function moduleEl(m) {
     const key = `dll:${m.name}`;
     const wrap = document.createElement("div");
@@ -1151,7 +1153,7 @@ export async function mount(el) {
     if (expanded.has(key)) fillModule(wrap, m);
     return wrap;
   }
-  /** 就地填充某 DLL 的导出列表（含分页加载更多）。 */
+  /** Fill a DLL's export list in place (including paged load-more). */
   function fillModule(wrap, m) {
     const inner = wrap.querySelector(".pg-group-inner");
     const key = wrap.dataset.key;
@@ -1214,7 +1216,7 @@ export async function mount(el) {
   function renderCatalog(filter = "") {
     const q = filter.trim().toLowerCase();
 
-    // 1) 控制流积木
+    // 1) Control-flow blocks
     catalogEl.replaceChildren(
       groupEl("control", translate("控制流"), translate("{n} 块", { n: CF_BLOCKS.length }), null, (inner) => {
         for (const [kind, label, desc] of CF_BLOCKS) {
@@ -1236,7 +1238,7 @@ export async function mount(el) {
       }),
     );
 
-    // 2) 已声明签名的 Windows API
+    // 2) Windows APIs with declared signatures
     const curated = q ? apis.filter((a) =>
       a.name.toLowerCase().includes(q) || a.module.toLowerCase().includes(q)) : apis;
     catalogEl.appendChild(groupEl("curated", "Windows API", translate("{n} 个可执行", { n: curated.length }), null, (inner) => {
@@ -1261,7 +1263,7 @@ export async function mount(el) {
       }
     }));
 
-    // 3) 自动发现的 DLL 导出（扫描中增量显示；导出按页懒加载）
+    // 3) Auto-discovered DLL exports (shown incrementally during scan; exports lazy-loaded per page)
     const mods = libModules.filter((m) => !q || m.name.includes(q));
     const cap = q ? 40 : MODULE_CAP;
     const pct = libProgress.total ? Math.round((libProgress.done / libProgress.total) * 100) : 0;
@@ -1283,7 +1285,7 @@ export async function mount(el) {
     }));
   }
   searchEl.addEventListener("input", () => renderCatalog(searchEl.value));
-  /** 扫描中的 DLLs 分组头原地刷新（计数 + 进度条），不整树重绘。 */
+  /** In-place refresh of the DLLs group header during a scan (count + progress bar), no full-tree repaint. */
   function updateDllsHead() {
     const h = catalogEl.querySelector('.pg-group-h[data-key="dlls"]');
     if (!h) return;
@@ -1293,7 +1295,7 @@ export async function mount(el) {
     const bar = h.querySelector(".pg-scan-bar > i");
     if (bar) bar.style.width = `${pct}%`;
   }
-  /** 把新到的模块行追加到现有树尾（cap 内），超出只更新提示。 */
+  /** Append newly arrived module rows to the existing tree tail (within cap); beyond it, only update the notice. */
   function appendModuleRows(fresh) {
     const dllsInner = catalogEl.querySelector('.pg-group[data-key="dlls"] .pg-group-inner');
     if (!dllsInner) return;
@@ -1303,7 +1305,7 @@ export async function mount(el) {
       const frag = document.createDocumentFragment();
       fresh.slice(0, room).forEach((m, i) => {
         const w = moduleEl(m);
-        w.classList.add("pg-pop");   // 新行错峰浮入
+        w.classList.add("pg-pop");   // new rows float in with stagger
         w.style.animationDelay = `${Math.min(i, 12) * 24}ms`;
         frag.appendChild(w);
       });
@@ -1327,7 +1329,7 @@ export async function mount(el) {
       hint.textContent = translate("还有 {n} 个 DLL，输入名称搜索可定位。", { n: overflow });
     } else if (hint) hint.remove();
   }
-  /** 拉取库状态；since 增量，扫描中随到随显示。 */
+  /** Fetch library status; since-based increments, displayed as they arrive during a scan. */
   async function refreshLibrary(deltaOnly = false) {
     const prev = libStatus;
     try {
@@ -1345,7 +1347,7 @@ export async function mount(el) {
           renderCatalog(searchEl.value);
         }
       } else if (prev !== libStatus) {
-        renderCatalog(searchEl.value);   // 状态翻转（如扫描完成）时整树刷新一次
+        renderCatalog(searchEl.value);   // full-tree refresh once when state flips (e.g. scan completes)
       }
     } catch { /* keep last */ }
     return libStatus;
@@ -1360,7 +1362,7 @@ export async function mount(el) {
     }, 800);
   }
 
-  /* ---- 调用卡 ---- */
+  /* ---- Invoke card ---- */
   function argInputs(spec) {
     const rows = [];
     for (const p of spec.params.filter((p) => !AUTO_PARAM(p))) {
@@ -1392,7 +1394,7 @@ export async function mount(el) {
   function renderRet(part) {
     if (part == null) return "—";
     if (typeof part !== "object") return esc(String(part));
-    // 数值结果轻触可检视（进制/类型/bit/时间戳）
+    // Numeric results are tappable for inspection (radix/type/bits/timestamp)
     const numOk = (v) => v != null && String(v).trim() !== "" && Number.isFinite(Number(v));
     const wrapNum = (v) => (numOk(v)
       ? `<span data-inspect="n:${esc(String(v).trim())}">${esc(String(v))}</span>`
@@ -1446,7 +1448,7 @@ export async function mount(el) {
     });
     h.style.margin = "0 0 10px";
     wrap.append(h, ...session.steps.map((s, i) => renderStepCard(s, i)));
-    wrap.classList.add("motion-stagger");   // 步骤卡按 --ui-index 依次浮入
+    wrap.classList.add("motion-stagger");   // step cards float in sequentially by --ui-index
     assignIndices(wrap);
     return wrap;
   }
@@ -1523,7 +1525,7 @@ export async function mount(el) {
     return wrap;
   }
 
-  /* ---- 调用块的紧凑参数编辑器（点击块头展开） ---- */
+  /* ---- Compact parameter editor for call blocks (expands on header click) ---- */
   function buildEditor(node, slotNo) {
     const spec = specFor(node);
     const ed = document.createElement("div");
@@ -1558,7 +1560,7 @@ export async function mount(el) {
     return ed;
   }
 
-  /* ---- 编排（积木式程序树） ---- */
+  /* ---- Orchestration (block-style program tree) ---- */
   function clearDropMarks() {
     document.querySelectorAll(".pg-drop-before,.pg-drop-after,.pg-into")
       .forEach((n) => n.classList.remove("pg-drop-before", "pg-drop-after", "pg-into"));
@@ -1599,14 +1601,14 @@ export async function mount(el) {
     refreshCompose();
   }
 
-  /** 通用投放区：getTarget(e) → {arr, idx, mark, markEl}。 */
+  /** Generic drop zone: getTarget(e) → {arr, idx, mark, markEl}. */
   function attachDropZone(el, getTarget) {
     el.addEventListener("dragover", (e) => {
       if (!isProgDrag(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      // dropEffect 必须落在 effectAllowed 内，否则 Chrome 判定不可放置：
-      // pg-move 拖动是 move，其余（pg-api/pg-dyn/pg-block）都是 copy
+      // dropEffect must fall within effectAllowed, otherwise Chrome deems it undroppable:
+      // pg-move drags are move, everything else (pg-api/pg-dyn/pg-block) is copy
       e.dataTransfer.dropEffect =
         e.dataTransfer.types.includes("text/pg-move") ? "move" : "copy";
       const t = getTarget(e);
@@ -1623,7 +1625,7 @@ export async function mount(el) {
     });
   }
 
-  // 积木稳定身份：重渲染后同一节点对象仍可对应到旧 DOM 位置（FLIP 动画用）
+  // Stable block identity: after re-renders the same node object still maps back to its old DOM position (used by FLIP animation)
   const uidMap = new WeakMap();
   let uidSeq = 0;
   function uidOf(node) {
@@ -1643,7 +1645,7 @@ export async function mount(el) {
     blk.appendChild(hd);
     const isEditing = editingPath === JSON.stringify(path);
 
-    // 拖拽（块头为手柄）+ 投放判定：上/中/下三分
+    // Drag (block header is the handle) + drop targeting: top/middle/bottom thirds
     hd.draggable = !isEditing;
     hd.addEventListener("dragstart", (e) => {
       e.dataTransfer.setData("text/pg-move", JSON.stringify(path));
@@ -1758,7 +1760,7 @@ export async function mount(el) {
   function composeView() {
     countSlots();
     const wrap = document.createElement("div");
-    wrap.className = "pg-fill";   // 视图占满内容区：画布与结果各自内部滚动，视图本体不滚
+    wrap.className = "pg-fill";   // view fills the content area: canvas and results scroll internally, the view itself doesn't scroll
     const panel = document.createElement("div");
     panel.className = "panel pg-steps";
     const h = document.createElement("h3");
@@ -1776,7 +1778,7 @@ export async function mount(el) {
     }
     panel.appendChild(list);
 
-    // 根列表 = 投放区（追加到末尾）
+    // Root list = drop zone (appended at the end)
     attachDropZone(list, () => ({ arr: program, idx: program.length, mark: "pg-into", markEl: list }));
 
     wrap.appendChild(panel);
@@ -1802,10 +1804,10 @@ export async function mount(el) {
     return wrap;
   }
 
-  /* ---- ASM：同一编排的汇编形态（可编辑，自动双向同步） ---- */
+  /* ---- ASM: the assembly form of the same orchestration (editable, auto two-way sync) ---- */
   function asmView() {
     const wrap = document.createElement("div");
-    wrap.className = "pg-fill";   // 视图占满内容区：编辑器内部滚动，结果区固定可见
+    wrap.className = "pg-fill";   // view fills the content area: the editor scrolls internally, the results area stays visible
     const panel = document.createElement("div");
     panel.className = "panel";
     const headRow = document.createElement("div");
@@ -1831,7 +1833,7 @@ export async function mount(el) {
     ta.id = "pg-asm-ta";
     ta.spellcheck = false;
     ta.setAttribute("wrap", "off");
-    ta.style.cssText = "height:100%;resize:none";   // 高度由弹性布局接管，编辑器内部滚动
+    ta.style.cssText = "height:100%;resize:none";   // height handled by flex layout, editor scrolls internally
     const pre = document.createElement("pre");
     pre.id = "pg-asm-hl";
     const editor = document.createElement("div");
@@ -1859,14 +1861,14 @@ export async function mount(el) {
     return wrap;
   }
 
-  /* ---- tabs：横行多选一（通用切换器：胶带翻页；挂载首播拼装） ---- */
+  /* ---- tabs: one-of-many horizontal row (general switcher: tape page-flip; assemble plays on mount) ---- */
   let currentTab = "call";
   const tabSwitcher = createTabSwitcher({
     host: bodyEl,
     order: ["call", "queue", "asm"],
     initial: currentTab,
     assemble: true,
-    shouldAssemble: (tab) => tab !== "queue",   // 编排视图有 FLIP 位移语言，不跳入
+    shouldAssemble: (tab) => tab !== "queue",   // the orchestration view has FLIP motion language, no assemble-in
     render: (tab) => viewFor(tab),
   });
   function swap(node, animate = true) {
@@ -1880,7 +1882,7 @@ export async function mount(el) {
     return node;
   }
 
-  /** 编排内容变化：整画布不做入场，只对因插入/移除而移位的积木做 FLIP 位移。 */
+  /** Orchestration content changed: no entrance for the whole canvas, only FLIP displacement for blocks shifted by insertion/removal. */
   function refreshCompose() {
     const scale = motionScale();
     const oldRects = new Map();
@@ -1894,7 +1896,7 @@ export async function mount(el) {
     const easing = "cubic-bezier(0.16, 1, 0.3, 1)";
     bodyEl.querySelectorAll(".pg-blk").forEach((el) => {
       const prev = oldRects.get(el.dataset.uid);
-      if (!prev) return;                       // 新插入的块：不做入场
+      if (!prev) return;                       // newly inserted block: no entrance
       const now = el.getBoundingClientRect();
       const dx = prev.left - now.left;
       const dy = prev.top - now.top;
@@ -1909,19 +1911,19 @@ export async function mount(el) {
     if (v === "call") return renderCallCard();
     if (v === "queue") return composeView();
     const node = asmView();
-    queueMicrotask(updateAsmStatus);   // swapContent 挂载后再刷新徽标
+    queueMicrotask(updateAsmStatus);   // refresh the badge after swapContent has mounted
     return node;
   }
   function showTab(v) {
     currentTab = v;
     tabsEl.setAttribute("value", v);
-    composeBtns.style.display = v === "queue" ? "" : "none";   // 编排按钮仅编排页可见
-    asmCheckBtn.style.display = v === "asm" ? "" : "none";     // 组装校验仅汇编页可见
+    composeBtns.style.display = v === "queue" ? "" : "none";   // orchestration buttons visible only on the orchestration view
+    asmCheckBtn.style.display = v === "asm" ? "" : "none";     // assembly check visible only on the assembly view
     tabSwitcher.show(v);
   }
   tabsEl.addEventListener("ui-select", (e) => showTab(e.detail.value));
 
-  /* ---- 会话历史：osu ExpandingContainer 式展开/收起 ---- */
+  /* ---- Session history: osu ExpandingContainer-style expand/collapse ---- */
   const histToggle = document.createElement("button");
   histToggle.type = "button";
   histToggle.className = "ntl-action-btn ntl-toggle-btn";
@@ -1953,15 +1955,15 @@ export async function mount(el) {
       histInner.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? String(err))}</div>`;
     }
   });
-  /* 页头操作区：折叠按钮横排（面板仍全宽展开在其下） */
+  /* Page header action area: collapsible buttons in a row (the panel still expands full-width beneath them) */
   const headActions = document.createElement("div");
   headActions.className = "page-head-actions";
   el.querySelector(".page-head").append(headActions, histPanel);
 
-  /* 编排操作行：常驻页头右侧，仅「编排」tab 可见——免去滚动画布底部长距离摸按钮 */
+  /* Orchestration action row: pinned to the header's right side, visible only on the "orchestration" tab — avoids scrolling to the canvas bottom to reach the buttons */
   const composeBtns = document.createElement("div");
   composeBtns.className = "pg-compose-actions";
-  composeBtns.style.display = "none";   // 初始 tab 是调用卡
+  composeBtns.style.display = "none";   // initial tab is the invoke card
   const runBtn = document.createElement("ui-button");
   runBtn.setAttribute("data-i18n-key", "执行");
   runBtn.setAttribute("variant", "accent");
@@ -2003,14 +2005,14 @@ export async function mount(el) {
   composeBtns.append(runBtn, clrBtn, nameInput, saveBtn);
   headActions.appendChild(composeBtns);
 
-  /* 组装校验按钮 + 结果区：页头右侧（仅「汇编」tab 可见），结果区留在汇编面板内 */
+  /* Assembly check button + results area: header right side (visible only on the "assembly" tab); the results area stays inside the assembly panel */
   const asmOut = document.createElement("div");
   asmOut.style.marginTop = "8px";
   const asmCheckBtn = document.createElement("ui-button");
   asmCheckBtn.setAttribute("data-i18n-key", "组装校验");
-  asmCheckBtn.style.display = "none";   // 初始 tab 是调用卡
+  asmCheckBtn.style.display = "none";   // initial tab is the invoke card
   asmCheckBtn.addEventListener("click", async () => {
-    // 占位地址组装：跳过数据/标签/伪指令，call 与跳转目标替换为 0，内存标签替换为 [rip]
+    // Placeholder-address assembly: skip data/labels/directives, replace calls and jump targets with 0, memory labels with [rip]
     const body = asmText.split("\n").map((l) => l.replace(/;.*$/, "").trim())
       .filter((l) => l && !/^\.L/.test(l) && !/^(entry:|ret|BITS|default|section|align|global)/.test(l)
         && !/\b(dq|du|dw|times)\b/.test(l))
@@ -2028,7 +2030,7 @@ export async function mount(el) {
   });
   headActions.appendChild(asmCheckBtn);
 
-  /* ---- 我的编排：SQLite 持久化保存/载入/删除 ---- */
+  /* ---- My orchestrations: SQLite-persisted save/load/delete ---- */
   const myToggle = document.createElement("button");
   myToggle.type = "button";
   myToggle.className = "ntl-action-btn ntl-toggle-btn";
@@ -2079,7 +2081,7 @@ export async function mount(el) {
         delBtn.addEventListener("click", async () => {
           try {
             await apiSend("DELETE", `/api/winapi/programs/${p.id}`);
-            myToggle.click(); myToggle.click();   // 收起再展开刷新列表
+            myToggle.click(); myToggle.click();   // collapse then expand to refresh the list
           } catch (err) { /* keep list */ }
         });
         btns.append(loadBtn, delBtn);
@@ -2093,20 +2095,20 @@ export async function mount(el) {
   });
   headActions.append(histToggle);
   headActions.append(myToggle);
-  headActions.appendChild(composeBtns);   // 编排操作行最右（靠右对齐）
+  headActions.appendChild(composeBtns);   // orchestration action row far right (right-aligned)
   el.querySelector(".page-head").append(myPanel);
 
-  /* ---- 启动 ---- */
+  /* ---- Startup ---- */
   renderCatalog();
-  assembleOnce(el.querySelector(".playground"));   // 挂载（侧边栏导航）：两栏差速飞升
+  assembleOnce(el.querySelector(".playground"));   // mount (sidebar navigation): two columns differential lift-in
   showTab("call");
   refreshLibrary().then(() => {
     renderCatalog(searchEl.value);
     if (libStatus === "scanning") pollLibrary();
   });
 
-  // PE 分析器跳转：#/win32api?api=CreateFileW
-  // 或 #/win32api?api=X&module=dll[&path=C:\...]（任意导出，含非系统 DLL）
+  // PE analyzer jump: #/win32api?api=CreateFileW
+  // or #/win32api?api=X&module=dll[&path=C:\...] (any export, including non-system DLLs)
   const pre = query().get("api");
   if (pre) {
     const spec = apis.find((a) => a.name.toLowerCase() === pre.toLowerCase());

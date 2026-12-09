@@ -5,8 +5,8 @@
  */
 
 // ---------------------------------------------------------------- debug
-// VERBOSE 探针：localStorage["moslab-motion-debug"]="0" 可关闭。
-// 输出所有 ntl-* 动画生命周期事件、transition 事件与 motion.js 打点。
+// VERBOSE probes: set localStorage["moslab-motion-debug"]="0" to disable.
+// Logs all ntl-* animation lifecycle events, transition events, and motion.js marks.
 export const MOTION_DEBUG = localStorage.getItem("moslab-motion-debug") !== "0";
 const T0 = performance.now();
 const ts = () => `@${(performance.now() - T0).toFixed(0)}ms`;
@@ -35,7 +35,7 @@ if (MOTION_DEBUG) {
       log(`${type} "${e.propertyName}" ← ${tagOf(e.target)} ${ts()}`);
     }, true);
   }
-  // class 变更观察（只看 #content 子树，含旧值）
+  // class mutation observer (only the #content subtree, with old values)
   const content = document.getElementById("content");
   if (content) {
     new MutationObserver((muts) => {
@@ -44,8 +44,8 @@ if (MOTION_DEBUG) {
       }
     }).observe(content, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
   }
-  // 透明度_DIP_探针：逐帧采样 .page 与 #content 的 computed opacity，
-  // 若出现「升后降」（亮了又暗）或帧间骤降 >5%，即为闪帧实锤并输出数值
+  // Opacity-dip probe: sample the computed opacity of .page and #content every frame;
+  // a rise-then-fall (bright then dark) or an inter-frame drop over 5% confirms a flash frame
   let lastPageOp = -1;
   const sample = () => {
     const page = document.querySelector("#content .page");
@@ -62,7 +62,8 @@ if (MOTION_DEBUG) {
   };
   requestAnimationFrame(sample);
 
-  // 布局位移探针：「闪一下」最常见元凶是 layout shift（如滚动条出现挤压内容）
+  // Layout-shift probe: the most common culprit behind a "flash" is layout shift
+  // (e.g. a scrollbar appearing and squeezing content)
   if (typeof PerformanceObserver !== "undefined") {
     try {
       const po = new PerformanceObserver((list) => {
@@ -75,7 +76,7 @@ if (MOTION_DEBUG) {
       po.observe({ type: "layout-shift", buffered: false });
     } catch { /* unsupported */ }
   }
-  // 闪帧视觉采样：入场关键点截图（手动对比用）
+  // Flash-frame visual sampling: screenshots at key entrance points (for manual comparison)
   (window).__ntlMotionLog = { log, ts, tagOf };
 }
 
@@ -89,10 +90,12 @@ export function motionScale() {
 const dur = (ms) => ms * motionScale();
 
 /** Animate out oldEl, replace with newEl (node or factory), animate in.
- * dir: 0 = 纵向淡入淡出（默认，先出后入两段式）；±1 = 平行胶带式翻页：
- * 旧内容 pin 成绝对定位、新内容入流，两组同曲线同步横滑（任意时刻
- * 左右边缘相接，像翻 PPT/书页），总时长 ≈ 一段 300ms。
- * onReplaced(next): 新内容挂载完成后的回调（拼装入场等在此挂）。
+ * dir: 0 = vertical fade out/in (default, two-phase: out then in); ±1 = parallel
+ * tape-style page flip: the old content is pinned absolutely, the new content joins
+ * the flow, both slide horizontally in sync on the same curve (their edges stay
+ * joined at every moment, like flipping slides/book pages); total duration ≈ one
+ * 300ms segment.
+ * onReplaced(next): callback once the new content is mounted (hook assemble-in here).
  * animationend bubbles — only react to the element's OWN animation. */
 function onceOwnAnimation(el, name, cb) {
   const dbg = (msg) => { if (MOTION_DEBUG) (window).__ntlMotionLog?.log?.(`${msg} ${ts()}`); };
@@ -124,7 +127,7 @@ export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } 
   const seq = SWAP_SEQ[dir > 0 ? 1 : dir < 0 ? "-1" : 0];
   const make = () => (typeof makeNew === "function" ? makeNew() : makeNew);
   dbg(`start (dir=${dir}, scale=${scale})`);
-  if (host.__swapFinish) host.__swapFinish();   // 连点保护：上一个换场立刻收尾
+  if (host.__swapFinish) host.__swapFinish();   // rapid-click protection: finish the previous swap immediately
   if (scale === 0 || !host.firstElementChild) {
     const next = make();
     host.replaceChildren(next);
@@ -133,7 +136,7 @@ export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } 
   }
   const next = make();
   if (dir === 0) {
-    // 两段式：旧内容退场完毕再替换入场
+    // Two-phase: old content fully exits before the replacement enters
     const old = host.firstElementChild;
     let done = false;
     const outDone = () => {
@@ -153,7 +156,7 @@ export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } 
     // safety net if the animation never fires (e.g. hidden ancestor)
     setTimeout(outDone, dur(outMs ?? seq.outMs) + 80);
   } else {
-    // 平行胶带：旧 pin + 新入流，同曲线同步横滑
+    // Parallel tape: old pinned + new in flow, sliding horizontally in sync on the same curve
     const old = host.firstElementChild;
     let done = false;
     const cleanup = () => {
@@ -175,30 +178,34 @@ export function swapContent(host, makeNew, { outMs, inMs, dir = 0, onReplaced } 
   }
 }
 
-/** 差速拼装入场：「坠入虚空的反放」——每块从视口底之外（自身位置到
- * 屏幕外的实测距离）反重力减速升空，倾角旋转归中，落位带物理回弹。
- * 关键实现约束：
- * - 立即隐形（inline opacity:0）→ rAF 内测量归位距离后再起跳，杜绝
- *   「先画一帧原始位置再跳下去」的闪现；
- * - 大位移会瞬时撑大滚动祖先的滚动范围 → 动画期间给滚动祖先加
- *   .motion-clip，播完摘除；
- * - 播完刻意不摘 .asm-in（fill both 定格在 identity）：摘类销毁合成层
- *   会整块重光栅化，视觉上就是「播完闪一下」。拼装目标每次都是
- *   innerHTML 重建的新节点，残留 class 无害。 */
+/** Differential assemble-in entrance: "reverse playback of falling into the void" —
+ * each block lifts off from beyond the viewport bottom (measured distance from its
+ * own position to off-screen), decelerating against gravity, tilted rotation
+ * converging to center, landing with a physical rebound.
+ * Key implementation constraints:
+ * - Hide immediately (inline opacity:0) → measure the travel distance inside rAF
+ *   before takeoff, preventing the flash of "paint one frame at the original
+ *   position, then jump down";
+ * - Large travel transiently inflates scroll ancestors' scroll range → add
+ *   .motion-clip to scroll ancestors during the animation, remove after it ends;
+ * - Deliberately do NOT remove .asm-in after playback (fill both holds it at
+ *   identity): removing the class destroys the composited layer and re-rasterizes
+ *   the whole block — visually a "flash after finishing". The assemble target is
+ *   always a fresh innerHTML-rebuilt node, so leftover classes are harmless. */
 export function assembleIn(container, selector = ":scope > *") {
   if (!container || motionScale() === 0) return;
   const scale = motionScale();
-  const kids = [...container.querySelectorAll(selector)].slice(0, 16);   // 错峰封顶
+  const kids = [...container.querySelectorAll(selector)].slice(0, 16);   // stagger cap
   if (!kids.length) return;
-  kids.forEach((el) => { el.style.opacity = "0"; });   // 立即隐形，等 rAF 测量起跳
+  kids.forEach((el) => { el.style.opacity = "0"; });   // hide immediately, wait for rAF to measure before takeoff
   let tries = 0;
   const apply = () => {
     if (!container.isConnected) {
-      if (++tries <= 10) requestAnimationFrame(apply);   // makeNew 场景：等宿主挂载
-      else kids.forEach((el) => { el.style.opacity = ""; });   // 放弃起跳，恢复可见
+      if (++tries <= 10) requestAnimationFrame(apply);   // makeNew scenario: wait for the host to mount
+      else kids.forEach((el) => { el.style.opacity = ""; });   // give up takeoff, restore visibility
       return;
     }
-    // 大位移撑大滚动祖先滚动范围 → 动画期间临时裁剪
+    // Large travel inflates scroll ancestors' scroll range → clip temporarily during the animation
     const clips = [];
     let node = container.parentElement;
     while (node && node !== document.documentElement) {
@@ -211,20 +218,24 @@ export function assembleIn(container, selector = ":scope > *") {
     }
     kids.forEach((el, i) => {
       const rect = el.getBoundingClientRect();
-      // 起跳点 = 视口底之外（块顶到视口底的实测距离 + 旋转余量）
+      // Takeoff point = beyond the viewport bottom (measured distance from the block's
+      // top to the viewport bottom + rotation headroom)
       const travel = Math.max(window.innerHeight - rect.top, 160) + 80;
       el.style.setProperty("--ui-index", i);
       el.style.setProperty("--asm-y", `${Math.round(travel)}px`);
-      // 倾角左右交替、成对缓增（2.4°→3.6°→4.8°…封顶 ~6°）
+      // Tilt alternates left/right and grows in pairs (2.4°→3.6°→4.8°… capped ~6°)
       const side = i % 2 ? 1 : -1;
       const mag = 2.4 + Math.min(Math.floor(i / 2), 3) * 1.2;
       el.style.setProperty("--asm-rot", `${side * mag}deg`);
-      // 带完整边框的块：边框不跳跃，改为飞行途中描绘出现（表单控件除外，
-      // 其边框色有 focus 等语义状态不能被透明化）。
-      // 滚动容器（overflow 非 visible）必须排除：描边伪元素画在 padding box
-      // 外 1px 处，会被自身 overflow 连同 -1px 内衬整体裁掉（实测只剩四角
-      // 圆弧），而真边框又已被透明化 → 四边全无。此类块保留真边框，
-      // 随块飞入 + 0%→22% 淡入，不做描绘。
+      // Blocks with full borders: the border doesn't jump; instead it's drawn in
+      // during flight (form controls excluded — their border color carries focus
+      // and other semantic states and must not be made transparent).
+      // Scroll containers (overflow not visible) must be excluded: the drawing
+      // pseudo-element paints 1px outside the padding box, which the container's
+      // own overflow clips away together with the -1px inset (in practice only the
+      // four corner arcs survive), while the real border is already transparent →
+      // all four edges gone. Such blocks keep their real border, fly in with the
+      // block + fade in 0%→22%, no border drawing.
       const cs = getComputedStyle(el);
       const bw = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth]
         .map((w) => parseFloat(w) || 0);
@@ -233,7 +244,7 @@ export function assembleIn(container, selector = ":scope > *") {
           && bw.every((w) => w > 0) && !scrolls) {
         el.classList.add("asm-frame");
       }
-      el.style.opacity = "";          // 交给动画的 0%→22% 淡入
+      el.style.opacity = "";          // leave the fade-in to the animation's 0%→22%
       el.classList.add("asm-in");
     });
     if (clips.length) {
@@ -244,27 +255,33 @@ export function assembleIn(container, selector = ":scope > *") {
   requestAnimationFrame(apply);
 }
 
-// ---------------------------------------------------------------- 通用动画范式
-// 三层约定（新页面照此接线，勿再手写换场/入场逻辑）：
-// 1. 侧边栏功能切换（页面挂载）→ assembleOnce()：块从视口底外跳入 + 外框描绘，只播一次；
-// 2. 页内 tab 切换 → createTabSwitcher()：平行胶带翻页，自动按 order 定方向，不跳入；
-// 3. 页内内容更新（选中项/数据到达）→ 轻动画（appear/pop/行级错峰），不做跳入。
+// ---------------------------------------------------------------- General animation conventions
+// Three-layer convention (wire new pages this way; do not hand-write swap/entrance logic):
+// 1. Sidebar feature switch (page mount) → assembleOnce(): blocks leap in from beyond the
+//    viewport bottom + border drawing, played once;
+// 2. In-page tab switch → createTabSwitcher(): parallel tape page flip, direction derived
+//    automatically from order, no assemble-in;
+// 3. In-page content updates (selection/data arrival) → light animations
+//    (appear/pop/row-level stagger), no assemble-in.
 
 const assembledOnce = new WeakSet();
 
-/** 页面挂载拼装（范式 1）：同容器只播一次——换目标/手动刷新/自动刷新
- * 天然静默，调用方无需自维护门控标志。 */
+/** Page mount assemble (convention 1): plays once per container — switching targets,
+ * manual refresh, and auto refresh are naturally silent; callers need no gating flag. */
 export function assembleOnce(container, selector = ":scope > *") {
   if (!container || assembledOnce.has(container)) return;
   assembledOnce.add(container);
   assembleIn(container, selector);
 }
 
-/** 页内 tab 切换器（范式 2）：按 order 自动计算换场方向、平行胶带翻页。
- * 首次 show（= 页面挂载）可选播拼装入场，之后一律静默。
- * - render(tab, fresh)：返回换入节点；fresh 仅首次 show 且通过 shouldAssemble
- *   时为 true（数据异步到达的视图可在 fresh 时自行延迟拼装）；
- * - initial：挂载时已显示的 tab（不触发换场，只作为方向计算基准）。 */
+/** In-page tab switcher (convention 2): computes the swap direction from order
+ * automatically and flips pages with the parallel tape.
+ * The first show (= page mount) can optionally play the assemble entrance; after
+ * that everything is silent.
+ * - render(tab, fresh): returns the node to swap in; fresh is true only on the first
+ *   show and when shouldAssemble passes (views whose data arrives asynchronously can
+ *   defer assembling themselves on fresh);
+ * - initial: the tab already shown at mount (triggers no swap, only the direction baseline). */
 export function createTabSwitcher({ host, order = [], render, initial = null, assemble = false, assembleSelector = ":scope > *", shouldAssemble = null }) {
   let current = initial;
   let pending = assemble;
@@ -295,9 +312,10 @@ export function assignIndices(container, selector = ":scope > *") {
 export function enterPage(el) {
   const dbg = (msg) => { if (MOTION_DEBUG) (window).__ntlMotionLog?.log?.(`enterPage ${msg} ${ts()}`); };
   const scale = motionScale();
-  // router 已在 mount 前挂好 page-entering(page-waiting + page-hidden)；
-  // 这里摘除暂停起播；page-hidden 继续锁 opacity:0 直到动画真正起播，
-  // 消灭「摘除 paused → animationstart」空窗期的全亮闪帧。
+  // The router already attached page-entering (page-waiting + page-hidden) before mount;
+  // removing page-waiting here starts playback, while page-hidden keeps opacity locked
+  // at 0 until the animation actually starts, eliminating the full-brightness flash
+  // during the "paused removed → animationstart" gap.
   if (scale === 0) {
     el.classList.remove("page-entering", "page-waiting", "page-hidden");
     el.closest("#content")?.classList.add("ready");
@@ -305,14 +323,15 @@ export function enterPage(el) {
     return;
   }
   dbg(`start page-in on ${tagOf(el)} (scale=${scale}, waiting=${el.classList.contains("page-waiting")})`);
-  // 强制一次样式失效，确保 paused→running 从第 0 帧起播
+  // Force one style invalidation so paused→running starts from frame 0
   void el.offsetWidth;
   el.classList.remove("page-waiting");
-  // .ready 解除 CSS 层的 #content 预隐藏；此刻 page-hidden 仍锁 opacity 0，
-  // 动画起播前不会漏亮（含首帧早于模块执行的场景）
+  // .ready lifts the CSS-level pre-hiding of #content; page-hidden still locks opacity 0
+  // at this moment, so nothing leaks bright before the animation starts (including the
+  // case where the first frame lands before the module runs)
   el.closest("#content")?.classList.add("ready");
-  // CSS 符合性探针：page-hidden/visibility 规则若因旧缓存缺失，
-  // 此处 computed opacity 会是 1 —— 直接暴露「JS 新 / CSS 旧」错位
+  // CSS conformance probe: if the page-hidden/visibility rules are missing due to a stale
+  // cache, computed opacity here will be 1 — directly exposing a "new JS / old CSS" mismatch
   if (MOTION_DEBUG) {
     const cs = getComputedStyle(el);
     const content = el.closest("#content");
@@ -323,7 +342,7 @@ export function enterPage(el) {
     el.classList.remove("page-entering", "page-hidden");
     dbg("page-in done → page-entering/page-hidden removed");
   });
-  // safety net：动画迟迟不起播或没跑完时兜底显形
+  // safety net: reveal as a fallback if the animation is slow to start or never completes
   setTimeout(() => {
     if (el.classList.contains("page-entering") || el.classList.contains("page-hidden")) {
       el.classList.remove("page-entering", "page-hidden");

@@ -1,8 +1,9 @@
-"""应用级端点：设置读写 + 终端日志镜像 SSE（设置页用）。
+"""Application-level endpoints: settings read/write + terminal log mirror SSE (used by the settings page).
 
-POST 保存后由调用方决定如何生效：
-- 客户端（pywebview）经 js_api 热应用（换端口=重启服务线程，终端开关=以 pythonw/py 重启进程）
-- 纯浏览器模式：设置已落盘，重启 MOSLab 后生效
+After a POST save, the caller decides how to apply the change:
+- Client (pywebview) hot-applies it via js_api (port change = restart the
+  service thread, console toggle = restart the process with pythonw/py)
+- Pure browser mode: settings are persisted and take effect after MOSLab restarts
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def get_settings() -> dict:
 
 
 def _current_port() -> int | None:
-    """运行中服务的端口（启动方注入 MOSLAB_PORT；未注入则未知）。"""
+    """Port of the running service (injected via MOSLAB_PORT by the launcher; unknown if not set)."""
     import os
 
     v = os.environ.get("MOSLAB_PORT")
@@ -44,7 +45,7 @@ def _current_port() -> int | None:
 
 @router.get("/logs/stream")
 async def logs_stream(request: Request) -> StreamingResponse:
-    """终端日志镜像（SSE）：回放最近 200 行后实时推送，ANSI 彩色文本原样下发。"""
+    """Terminal log mirror (SSE): replays the last 200 lines then pushes live; ANSI-colored text is sent as-is."""
     from moslab.core.loghub import hub
 
     async def gen():
@@ -56,7 +57,8 @@ async def logs_stream(request: Request) -> StreamingResponse:
         while True:
             if await request.is_disconnected():
                 return
-            # hub.wait 是 threading.Event 阻塞调用，丢进线程池避免卡事件循环
+            # hub.wait is a blocking threading.Event call; push it to a thread
+            # pool to avoid stalling the event loop
             await asyncio.to_thread(hub.wait, seq, 0.4)
             for s, _ts, text in hub.after(seq):
                 seq = s
@@ -73,7 +75,7 @@ def post_settings(body: dict) -> dict:
 
 
 def _console_attached() -> bool:
-    """当前进程是否带控制台窗口（py vs pyw 的实际状态）。"""
+    """Whether the current process has a console window (actual py vs pyw state)."""
     try:
         import ctypes
 
@@ -83,7 +85,7 @@ def _console_attached() -> bool:
 
 
 def _in_client() -> bool:
-    """是否运行于内嵌浏览器客户端内（以环境变量判定）。"""
+    """Whether running inside the embedded browser client (determined via environment variable)."""
     import os
 
     return os.environ.get("MOSLAB_CLIENT") == "1"

@@ -1,9 +1,12 @@
-"""自动发现的 Windows PE 导出函数库（供 WinAPI 试验台左侧积木库使用）。
+"""Auto-discovered Windows PE export function library (feeds the WinAPI workbench's left-side block library).
 
-设计边界：
-- 目录数据来自本机 System32 / SysWOW64 下的 DLL/EXE 导出表，后台线程扫描并缓存于进程内存。
-- 信任分级只影响 UI 提示；真正的硬拦截在 core/winapi.py 的动态调用入口再次执行。
-- blocked 类别（写/删/进程/注册表写等）永远不会进入子进程调用。
+Design boundaries:
+- Catalog data comes from the export tables of DLLs/EXEs under the local
+  System32 / SysWOW64; a background thread scans and caches it in process memory.
+- Trust classification only affects UI hints; the real hard block is enforced
+  again at the dynamic-call entry in core/winapi.py.
+- blocked categories (write/delete/process/registry-write etc.) never reach
+  the child-process call.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from typing import Any
 
 from moslab.core.errors import MoslabError
 
-# 硬拦截：写/删除/重命名、注册表写、进程线程控制、内存写、模块加载、系统关机等。
+# Hard block: write/delete/rename, registry writes, process/thread control, memory writes, module loading, system shutdown, etc.
 _BLOCKED = re.compile(
     r"(?i)(?:^|_)(?:create|write|delete|remove|rename|replace|truncate|erase|clear|set|"
     r"terminate|exit|kill|suspend|resume|inject|hook|shutdown|logoff|power|"
@@ -31,7 +34,7 @@ _BLOCKED = re.compile(
     r"zw(?:write|set|create|delete|terminate))",
 )
 
-# 半启用：非只读命名（无法从名字确认安全），UI 用暗色提示用户谨慎。
+# Semi-enabled: non-read-only naming (safety cannot be confirmed from the name); the UI dims these to warn the user to be careful.
 _GENERIC_OK = re.compile(r"(?i)^(?:get|query|is|enumerate|find|lookup|rtlget|rtlntdll|format|compare|wc|lstr)")
 
 _STATE: dict[str, Any] = {
@@ -39,9 +42,9 @@ _STATE: dict[str, Any] = {
     "done": 0,
     "total": 0,
     "modules": {},          # name(lower) -> {name,path,exports,count}
-    "module_list": [],      # 轻量模块清单（扫描中增量追加）
+    "module_list": [],      # lightweight module list (appended incrementally during the scan)
     "by_name": {},          # name(lower) -> [(module, export), ...]
-    "total_exports": 0,     # 运行总量（增量维护，避免每次响应全量求和）
+    "total_exports": 0,     # running total (maintained incrementally to avoid summing everything per response)
     "built_at": 0.0,
     "error": None,
 }
@@ -50,7 +53,7 @@ _WORKER: threading.Thread | None = None
 
 
 def classify(name: str) -> str:
-    """返回 generic（只读样命名）/ restricted（不确定）/ blocked（硬拦截）。"""
+    """Returns generic (read-only-style naming) / restricted (uncertain) / blocked (hard block)."""
     if not name:
         return "restricted"
     if _BLOCKED.search(name):
@@ -63,7 +66,7 @@ def is_blocked(name: str) -> bool:
 
 
 def scan_roots() -> list[Path]:
-    # 只扫描与服务器进程同位数的 System32：SysWOW64 是 32 位 DLL，无法在 64 位进程加载。
+    # Only scan System32 matching the server process bitness: SysWOW64 holds 32-bit DLLs, which a 64-bit process cannot load.
     root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     return [root / "System32"]
 
@@ -81,12 +84,12 @@ def _scan() -> None:
         _STATE.update(status="scanning", done=0, total=len(files), error=None,
                       modules={}, module_list=[], by_name={}, total_exports=0)
 
-    # 增量提交：每解析出一个 DLL 立即进入 _STATE，前端随到随显示
+    # Incremental commit: each parsed DLL enters _STATE immediately; the frontend displays it as it arrives
     for i, path in enumerate(files):
         try:
             pe = pefile.PE(str(path), fast_load=True)
             try:
-                # fast_load 下 DATA_DIRECTORY 已可读：无导出目录的文件直接跳过，避免昂贵解析
+                # DATA_DIRECTORY is already readable under fast_load: skip files with no export directory outright, avoiding expensive parsing
                 dd = pe.OPTIONAL_HEADER.DATA_DIRECTORY
                 exp_idx = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]
                 if dd and len(dd) > exp_idx and dd[exp_idx].VirtualAddress:
@@ -97,7 +100,7 @@ def _scan() -> None:
                     if exp is not None:
                         for sym in exp.symbols:
                             if not sym.name:
-                                continue  # 纯序号导出没有可调用的名字
+                                continue  # pure ordinal exports have no callable name
                             name = sym.name.decode("utf-8", "replace")
                             items.append({
                                 "name": name,
@@ -125,7 +128,7 @@ def _scan() -> None:
             finally:
                 pe.close()
         except Exception:
-            pass  # 单个不可读 PE 不影响整库
+            pass  # a single unreadable PE does not affect the whole library
         with _LOCK:
             _STATE["done"] = i + 1
     with _LOCK:
@@ -137,15 +140,16 @@ def _scan() -> None:
         built_at = _STATE["built_at"]
     try:
         from moslab.core import userdb
-        userdb.save_library(modules_snapshot, built_at)   # 缓存整库，重启免扫描
+        userdb.save_library(modules_snapshot, built_at)   # cache the whole library so restarts skip the scan
     except Exception:
-        pass  # 缓存失败不影响库可用性
+        pass  # cache failure does not affect library availability
 
 
 def start_scan(force: bool = False) -> dict:
-    """idle 时优先从用户数据库载入缓存；无缓存或 force 才启动后台扫描。
+    """When idle, prefer loading the cache from the user database; only start a background scan if there is no cache or force is set.
 
-    注意：_LOCK 不可重入——锁内一律调用 _status_locked()，不得调用 status()。
+    Note: _LOCK is not reentrant — inside the lock always call
+    _status_locked(), never status().
     """
     global _WORKER
     with _LOCK:
@@ -162,7 +166,7 @@ def start_scan(force: bool = False) -> dict:
 
 
 def _load_cached_library() -> bool:
-    """从 user.db 载入导出库缓存到 _STATE；成功返回 True。"""
+    """Load the export library cache from user.db into _STATE; returns True on success."""
     try:
         from moslab.core import userdb
         modules = userdb.load_library()
@@ -193,13 +197,13 @@ def _load_cached_library() -> bool:
 
 
 def status(since: int = 0) -> dict:
-    """库状态。`since` 为客户端已收到的模块数，返回其后的增量清单（分页拉取）。"""
+    """Library status. `since` is the number of modules the client has already received; returns the incremental list after it (paged pull)."""
     with _LOCK:
         return _status_locked(since)
 
 
 def _status_locked(since: int = 0) -> dict:
-    """status() 的持锁版本（调用方必须已持有 _LOCK）。"""
+    """Lock-holding version of status() (the caller must already hold _LOCK)."""
     ml = _STATE["module_list"]
     return {
         "status": _STATE["status"],
@@ -213,7 +217,7 @@ def _status_locked(since: int = 0) -> dict:
 
 
 def module_exports(name: str, offset: int = 0, limit: int = 0) -> dict:
-    """模块导出分页：offset 起、limit 条（0 = 全部）。"""
+    """Module exports pagination: limit entries from offset (0 = all)."""
     with _LOCK:
         m = _STATE["modules"].get((name or "").lower())
         if m is None:
@@ -228,7 +232,7 @@ def module_exports(name: str, offset: int = 0, limit: int = 0) -> dict:
 
 
 def find_export(name: str, module: str | None = None) -> dict | None:
-    """动态调用解析：(module, name) 精确匹配优先，否则按名字查第一个。"""
+    """Dynamic-call resolution: exact (module, name) match first, otherwise the first match by name."""
     with _LOCK:
         if module:
             m = _STATE["modules"].get(module.lower())
@@ -245,7 +249,7 @@ def find_export(name: str, module: str | None = None) -> dict | None:
 
 
 def resolve_path(module: str) -> str:
-    """worker 加载用的 DLL 绝对路径；未扫描到时退回模块名由系统解析。"""
+    """Absolute DLL path for the worker to load; if not scanned, falls back to the module name for the system to resolve."""
     with _LOCK:
         m = _STATE["modules"].get((module or "").lower())
         return m["path"] if m else module

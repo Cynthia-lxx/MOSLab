@@ -1,14 +1,14 @@
-/* Address Space：只读的进程虚拟内存检查器。
+/* Address Space: a read-only process virtual memory inspector.
  *
- * 形态（沿用 shell/win32api 范式）：
- * - 页头：标题 + hint 圆徽标 + taskmgr 式可搜索进程选择器（页头右侧，含刷新/自动刷新）
- * - 汇总：系统宏观独立排布（与进程无关）；进程数据用小表（状态/类型聚合）
- * - 区域表：滚动到底自动懒加载下一页（IntersectionObserver 哨兵），
- *   DOM 行数封顶、及时丢弃最旧页防止从头拉到尾时的累积
- * - 右栏：hex 预览（点击可读区域行）
- * - 只读哲学：全部能力基于 VirtualQueryEx/ReadProcessMemory 只读原语
+ * Layout (follows the shell/win32api conventions):
+ * - Page header: title + hint roundel + taskmgr-style searchable process picker (header right, with refresh/auto-refresh)
+ * - Summary: system macro stats laid out separately (process-independent); process data in small tables (state/type aggregation)
+ * - Region table: lazy-loads the next page automatically when scrolled to the bottom (IntersectionObserver sentinel),
+ *   DOM row count capped, oldest pages dropped promptly to prevent accumulation when pulling from start to end
+ * - Right column: hex preview (click a readable region row)
+ * - Read-only philosophy: all capability is built on the VirtualQueryEx/ReadProcessMemory read-only primitives
  *
- * 深链：#/addressspace?pid=1234
+ * Deep link: #/addressspace?pid=1234
  */
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
@@ -20,9 +20,9 @@ import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 
 const HEX_LEN = 128;
-const PAGE = 400;          // 每页区域行数
-const MAX_DOM_ROWS = 800;  // 区域表 DOM 行数上限（超出丢弃最旧页）
-// 测试可下调上限以触发丢弃路径：window.__asMaxRows
+const PAGE = 400;          // region rows per page
+const MAX_DOM_ROWS = 800;  // region table DOM row cap (oldest page dropped beyond it)
+// Tests can lower the cap to trigger the drop path: window.__asMaxRows
 function maxRows() {
   return window.__asMaxRows ?? MAX_DOM_ROWS;
 }
@@ -34,7 +34,7 @@ function esc(s) {
 }
 
 export async function mount(el) {
-  // 交接领取：Processes 等发送方投递的 process 对象优先于 ?pid= 深链（更新鲜的意图）
+  // Handoff claim: process objects delivered by senders like Processes take priority over the ?pid= deep link (a fresher intent)
   const handed = claim("addressspace");
   const deepPid = (handed?.type === "process" && handed.payload?.pid)
     || Number(query().get("pid") || 0) || null;
@@ -48,7 +48,7 @@ export async function mount(el) {
     return apiGet("/api/addrspace/locate", { pid: targetPid, addr: addr.toString(16) });
   });
 
-  /* ---- 页头骨架（立即上屏，不 await 网络——渐进就绪） ---- */
+  /* ---- Page header skeleton (paints immediately, no network await — progressive readiness) ---- */
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("地址空间")}<span class="page-hint" title="${esc(translate("遍历目标进程的虚拟内存区域与模块映射，支持有界内容预览；不包含任何写入能力。点击可读区域行查看内容预览。"))}">?</span></h1>
@@ -62,7 +62,7 @@ export async function mount(el) {
       <section class="as-left">
         <div id="as-summary" class="as-summary"></div>
         <div id="as-regions" class="as-regions"></div>
-        <!-- 哨兵由 installSentinel 动态创建并挂进 .as-regions（innerHTML 重写后须挂回），模板不放静态副本 -->
+        <!-- The sentinel is created dynamically by installSentinel and attached into .as-regions (must be re-attached after innerHTML rewrites); no static copy in the template -->
       </section>
       <aside class="as-right">
         <div id="as-hex" class="as-hex"><p class="table-meta">${translate("点击左侧可读区域查看内容预览")}</p></div>
@@ -78,7 +78,7 @@ export async function mount(el) {
   const regionsEl = el.querySelector("#as-regions");
   const hexEl = el.querySelector("#as-hex");
 
-  /* ---- taskmgr 式进程选择器（共享组件；搜索/排序/友好名渐进加载） ---- */
+  /* ---- taskmgr-style process picker (shared component; search/sort/friendly names load progressively) ---- */
   const picker = createProcPicker({
     host: el.querySelector("#as-picker"),
     defaultPid: deepPid,
@@ -95,7 +95,7 @@ export async function mount(el) {
     },
   });
 
-  /* ---- 汇总：系统宏观独立排布；进程数据用小表 ---- */
+  /* ---- Summary: system macro stats laid out separately; process data in small tables ---- */
   function statRow(label, val) {
     return `<tr><td class="k">${esc(label)}</td><td class="v">${esc(val)}</td></tr>`;
   }
@@ -133,7 +133,7 @@ export async function mount(el) {
     summaryEl.innerHTML = sysHtml + procHtml;
   }
 
-  /* ---- 区域表：滚动哨兵懒加载 + 及时丢弃最旧页 ---- */
+  /* ---- Region table: scroll-sentinel lazy loading + prompt dropping of the oldest pages ---- */
   let nextOffset = 0;
   let totalRegions = 0;
   let domRows = 0;
@@ -176,7 +176,7 @@ export async function mount(el) {
           <tbody></tbody>
         </table>`;
       tbody = regionsEl.querySelector("tbody");
-      regionsEl.appendChild(sentEl);   // innerHTML 重写会抹掉哨兵，必须挂回
+      regionsEl.appendChild(sentEl);   // innerHTML rewrites wipe the sentinel; it must be re-attached
     }
     const frag = document.createElement("tbody");
     frag.innerHTML = r.items.map(regionRowHtml).join("");
@@ -185,7 +185,7 @@ export async function mount(el) {
       tbody.appendChild(tr);
       domRows++;
     }
-    // 及时丢弃：DOM 行数超上限时移除最旧的行（从头拉到尾不累积）
+    // Prompt dropping: when DOM rows exceed the cap, remove the oldest rows (no accumulation when pulling start to end)
     if (domRows > maxRows()) {
       const drop = domRows - maxRows();
       for (let i = 0; i < drop; i++) tbody.firstElementChild?.remove();
@@ -205,7 +205,7 @@ export async function mount(el) {
       window.__asPerf.regionsMs = Math.round(performance.now() - t0);
       totalRegions = r.total;
       if (nextOffset >= r.total && nextOffset > 0) {
-        renderStatus();   // 已到底
+        renderStatus();   // reached the end
         return;
       }
       nextOffset += r.items.length;
@@ -225,7 +225,7 @@ export async function mount(el) {
     loadRegionsPage();
   }
 
-  // 滚动哨兵：必须位于滚动容器（.as-regions）内部，进入视口即加载下一页
+  // Scroll sentinel: must live inside the scroll container (.as-regions); loading the next page on viewport entry
   let io = null;
   const sentEl = document.createElement("div");
   sentEl.className = "as-sentinel";
@@ -257,11 +257,11 @@ export async function mount(el) {
     const rows = [];
     for (let i = 0; i < bytes.length; i += 8) {
       const line = bytes.slice(i, i + 8);
-      // 每行 8 字节：适配右栏宽度；零字节暗显
+      // 8 bytes per line: fits the right column's width; zero bytes dimmed
       const hexPart = line
         .map((b) => `<span${b === 0 ? ' class="z"' : ""}>${b.toString(16).padStart(2, "0")}</span>`)
         .join(" ");
-      // ascii 列逐字符可检视（data-inspect 带真实字节值；不可打印显示占位点）
+      // ascii column inspectable per character (data-inspect carries the real byte value; non-printables show a placeholder dot)
       const asc = line.map((b) => {
         const ch = b >= 32 && b < 127 ? String.fromCharCode(b) : ".";
         return `<span data-inspect="c:${b}">${esc(ch)}</span>`;
@@ -274,9 +274,10 @@ export async function mount(el) {
       <div class="as-hexbody">${rows.join("")}</div>`;
   }
 
-  /* ---- 数据加载 ---- */
-  // 通用范式：assembleOnce 只在页面挂载后的首次加载播拼装（三个带框面板
-  // 整块飞入 + 外框描绘），之后换目标 / 手动刷新 / 自动刷新一律静默。
+  /* ---- Data loading ---- */
+  // General convention: assembleOnce plays the assemble animation only on the first load after
+  // page mount (the three framed panels fly in as blocks + border drawing); afterwards, target
+  // switches / manual refresh / auto refresh are all silent.
   function loadAll(reset = true) {
     if (!targetPid) return;
     wrapEl.style.display = "";
@@ -290,7 +291,7 @@ export async function mount(el) {
       summaryEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     });
     if (reset) {
-      resetRegions();   // 内部已调用 loadRegionsPage
+      resetRegions();   // internally calls loadRegionsPage
     } else {
       loadRegionsPage();
     }
@@ -310,14 +311,14 @@ export async function mount(el) {
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
     if (on) {
       autoTimer = setInterval(() => {
-        // 页面已被 router 换掉时自清理（无 unmount 钩子的兜底）
+        // Self-cleanup when the page has been swapped out by the router (fallback for the missing unmount hook)
         if (!el.isConnected) { clearInterval(autoTimer); autoTimer = null; return; }
-        loadAll(true);   // 挂载后 entrancePending 已消费，静默换数据
+        loadAll(true);   // after mount, entrancePending is consumed; data swaps silently
       }, 3000);
     }
   });
 
-  // 深链直接带 pid：不等进程列表，先按 pid 拉数据（渐进就绪）
+  // Deep link carries a pid directly: don't wait for the process list, fetch data by pid first (progressive readiness)
   if (deepPid) {
     targetPid = deepPid;
     loadAll();

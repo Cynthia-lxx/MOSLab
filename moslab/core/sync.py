@@ -1,20 +1,26 @@
 # -*- coding: utf-8 -*-
-"""同步对象版块（MOS 2.3）core 层：实验台 + 系统枚举 + 单句柄检视。
+"""Sync objects section (MOS 2.3) core layer: workbench + system enumeration + single-handle inspection.
 
-三层结构与 processes 版块同构：
-- 实验台（快层，自动加载）：服务进程内自建的命名同步对象（互斥体/信号量/
-  自动·手动重置事件），可实时操纵（acquire/release/set/reset/wait）并经
-  NtQuery* 读回内核状态——副作用仅限本进程，不触碰用户进程。
-- 系统枚举（深扫，手动触发 + 缓存）：SystemExtendedHandleInformation(64)
-  全系统句柄表扫描（实测 ~30ms/17 万句柄），类型索引经样本句柄复制 +
-  NtQueryObject(ObjectTypeInformation) 动态解析（类型索引跨系统/跨重启
-  随机化，绝不写死），过滤同步对象类型聚合到进程。
-- 单句柄检视（深层，点击才调用）：复制目标句柄到本进程后
-  NtQueryObject(ObjectNameInformation) 取对象名（带超时线程防挂死，
-  File/Key/ALPC 等类型的历史挂死教训）+ 类型特定 NtQuery* 状态。
+Three-tier structure, isomorphic to the processes section:
+- Workbench (fast tier, auto-loaded): named sync objects created inside the
+  service process (mutex/semaphore/auto·manual-reset events), manipulable
+  live (acquire/release/set/reset/wait) with kernel state read back via
+  NtQuery* — side effects are confined to this process, never touching user
+  processes.
+- System enumeration (deep scan, manual trigger + cache): full-system
+  handle-table scan via SystemExtendedHandleInformation(64) (measured
+  ~30ms / 170k handles); type indexes are resolved dynamically by
+  duplicating sample handles + NtQueryObject(ObjectTypeInformation) (type
+  indexes are randomized across systems/reboots, never hard-coded),
+  filtering sync-object types aggregated per process.
+- Single-handle inspection (deep tier, called on click): duplicate the
+  target handle into this process, then NtQueryObject(ObjectNameInformation)
+  for the object name (with a timeout thread to prevent hangs — learned
+  from past hangs on File/Key/ALPC types) + type-specific NtQuery* state.
 
-安全边界：远进程只以 PROCESS_DUP_HANDLE 打开（仅复制句柄），不 VM_READ、
-不写任何目标状态；实验台操作只作用于本进程自建对象。
+Safety boundary: remote processes are only opened with PROCESS_DUP_HANDLE
+(duplicating handles only), no VM_READ, no writes to any target state;
+workbench operations only act on objects created by this process.
 """
 from __future__ import annotations
 
@@ -29,7 +35,7 @@ from moslab.core.errors import NtStatusError, NotFoundError
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _nt = ctypes.WinDLL("ntdll")
 
-# ---- 原型声明（64 位句柄安全，procs.py 范式） ----
+# ---- prototype declarations (64-bit-safe handles, procs.py pattern) ----
 _k32.CreateMutexW.argtypes = (wt.LPCVOID, wt.BOOL, wt.LPCWSTR)
 _k32.CreateMutexW.restype = wt.HANDLE
 _k32.CreateSemaphoreW.argtypes = (wt.LPCVOID, ctypes.c_long, ctypes.c_long, wt.LPCWSTR)
@@ -91,12 +97,12 @@ _ACCESS_NAMES = [
 ]
 
 
-# ================= 实验台（快层） =================
+# ================= Workbench (fast tier) =================
 
 class _MUTANT_BASIC(ctypes.Structure):
-    # 实测布局（Win11 24H2，须精确 8 字节）：LONG CurrentCount @0
-    # （未持有=1，每 acquire 递减：0=本线程持有 1 层，负=递归深度），
-    # BOOLEAN OwnedByCaller @4，BOOLEAN Abandoned @5
+    # Measured layout (Win11 24H2, must be exactly 8 bytes): LONG CurrentCount @0
+    # (not held=1, decremented per acquire: 0=this thread holds 1 level,
+    # negative=recursion depth), BOOLEAN OwnedByCaller @4, BOOLEAN Abandoned @5
     _fields_ = [("CurrentCount", ctypes.c_long),
                 ("OwnedByCaller", wt.BYTE), ("Abandoned", wt.BYTE)]
 
@@ -106,14 +112,14 @@ class _SEMAPHORE_BASIC(ctypes.Structure):
 
 
 class _EVENT_BASIC(ctypes.Structure):
-    _fields_ = [("Type", ctypes.c_long), ("State", ctypes.c_long)]   # Type: 0=Notification(手动), 1=Synchronization(自动)
+    _fields_ = [("Type", ctypes.c_long), ("State", ctypes.c_long)]   # Type: 0=Notification(manual), 1=Synchronization(auto)
 
 
 class _TIMER_BASIC(ctypes.Structure):
     _fields_ = [("RemainingTime", ctypes.c_longlong), ("State", ctypes.c_long)]
 
 
-# key → (kind, factory)。命名对象：重复调用返回既有句柄（实验台状态跨请求持续）。
+# key → (kind, factory). Named objects: repeat calls return the existing handle (workbench state persists across requests).
 _LAB_DEFS = {
     "mutex": ("Mutant", lambda: _k32.CreateMutexW(None, False, "Local\\MOSLabLabMutex")),
     "semaphore": ("Semaphore", lambda: _k32.CreateSemaphoreW(None, 2, 5, "Local\\MOSLabLabSemaphore")),
@@ -143,7 +149,7 @@ def _lab_handle(key: str) -> int:
 
 
 def _query_state(kind: str, h: int) -> dict:
-    """类型特定内核状态（NtQuery*，Microsecond 级）。"""
+    """Type-specific kernel state (NtQuery*, microsecond-grade)."""
     if kind == "Mutant":
         s = _MUTANT_BASIC()
         st = _nt.NtQueryMutant(h, 0, ctypes.byref(s), ctypes.sizeof(s), None)
@@ -178,7 +184,7 @@ def _wait0(h: int) -> bool:
 
 
 def lab_state() -> dict:
-    """快层：实验台全部对象状态（毫秒级，可自动加载）。"""
+    """Fast tier: state of all workbench objects (milliseconds, may auto-load)."""
     items = []
     for key in _LAB_DEFS:
         kind = _LAB_DEFS[key][0]
@@ -190,7 +196,7 @@ def lab_state() -> dict:
     return {"pid": os.getpid(), "items": items}
 
 
-# 操作集：op → (合法 kind, 执行器)。返回是否生效（如 acquire 失败=False）。
+# Operation set: op → (valid kinds, executor). Returns whether it took effect (e.g. acquire failure=False).
 def _op_exec(key: str, op: str) -> bool:
     h = _lab_handle(key)
     kind = _LAB_DEFS[key][0]
@@ -214,7 +220,7 @@ def _op_exec(key: str, op: str) -> bool:
 
 
 def lab_op(key: str, op: str) -> dict:
-    """实验台操纵：执行 op 后返回最新状态。"""
+    """Workbench manipulation: runs op and returns the latest state."""
     if key not in _LAB_DEFS:
         raise NotFoundError(f"实验台对象 {key} 不存在")
     try:
@@ -224,7 +230,7 @@ def lab_op(key: str, op: str) -> dict:
     return lab_state()
 
 
-# ================= 系统枚举（深扫 + 缓存） =================
+# ================= System enumeration (deep scan + cache) =================
 
 class _HANDLE_ENTRY_EX(ctypes.Structure):
     _fields_ = [("object", ctypes.c_void_p), ("pid", ctypes.c_size_t),
@@ -238,7 +244,7 @@ class _UNICODE_STRING(ctypes.Structure):
 
 
 _SYNC_TYPE_NAMES = ("Mutant", "Semaphore", "Event", "Timer")
-_SCAN_TTL = 3.0            # 防连点重扫（手动触发 + 短 TTL）
+_SCAN_TTL = 3.0            # guards against rapid repeat scans (manual trigger + short TTL)
 _scan_cache: dict = {"at": 0.0, "types": {}, "entries": [], "agg": None}
 
 
@@ -260,12 +266,14 @@ def _query_buffer(cls: int) -> bytes | None:
 
 def _type_index_names(entries: list[tuple[int, int, int]],
                       anchors: dict[int, str]) -> dict[int, str]:
-    """类型索引→类型名。类型索引跨系统/重启随机化，绝不写死。
+    """Type index → type name. Type indexes are randomized across systems/reboots, never hard-coded.
 
-    解析优先级：① 锚点（本进程自建对象，其 type_idx 可在句柄表中直接
-    对上，零复制零风险）；② 复制样本句柄 + NtQueryObject(
-    ObjectTypeInformation)——该查询本身不会挂死，样本按「本进程优先」
-    排序（受保护系统进程的句柄复制必失败，快速跳过）。
+    Resolution priority: (1) anchors (objects created by this process; their
+    type_idx can be matched directly in the handle table — zero duplication,
+    zero risk); (2) duplicate sample handles + NtQueryObject(
+    ObjectTypeInformation) — that query itself cannot hang; samples are
+    ordered "own process first" (duplicating handles of protected system
+    processes always fails, skipped fast).
     """
     buckets: dict[int, list[tuple[int, int]]] = {}
     me = os.getpid()
@@ -280,7 +288,7 @@ def _type_index_names(entries: list[tuple[int, int, int]],
         for pid, handle in ordered:
             dup = wt.HANDLE()
             if pid == me:
-                # 本进程句柄：无需 OpenProcess，直接复制
+                # own-process handle: no OpenProcess needed, duplicate directly
                 ok = _k32.DuplicateHandle(cur, wt.HANDLE(handle), cur,
                                           ctypes.byref(dup), 0, False, DUPLICATE_SAME_ACCESS)
                 if not ok:
@@ -308,7 +316,7 @@ def _type_index_names(entries: list[tuple[int, int, int]],
 
 
 def _anchor_map(entries: list[tuple[int, int, int]]) -> dict[int, str]:
-    """本进程自建对象的 type_idx → 类型名（含临时 waitable timer 补 Timer 锚）。"""
+    """This process's own objects' type_idx → type name (a temporary waitable timer supplements the Timer anchor)."""
     me = os.getpid()
     known: dict[int, str] = {_lab_handle(key) & 0xFFFFFFFF: _LAB_DEFS[key][0] for key in _LAB_DEFS}
     timer = _k32.CreateWaitableTimerW(None, False, None)
@@ -326,7 +334,7 @@ def _anchor_map(entries: list[tuple[int, int, int]]) -> dict[int, str]:
 
 
 def _scan_raw() -> list[tuple[int, int, str, int]]:
-    """全系统同步句柄明细 [(pid, handle, type_name, granted)]。"""
+    """Full-system sync handle detail [(pid, handle, type_name, granted)]."""
     raw = _query_buffer(64)   # SystemExtendedHandleInformation
     if raw is None or len(raw) < 16:
         raise NtStatusError(0, "NtQuerySystemInformation", "句柄表扫描返回为空")
@@ -359,14 +367,14 @@ def _access_str(granted: int, tname: str = "") -> list[str]:
                 out.append(name)
             continue
         if name.endswith("_MODIFY_STATE"):
-            continue   # 其他类型的 MODIFY_STATE 位含义不同，不混淆标注
+            continue   # MODIFY_STATE bits mean different things for other types; not mislabeled
         if (granted & bit) == bit and name not in out:
             out.append(name)
     return out or [f"0x{granted:08X}"]
 
 
 def scan(force: bool = False) -> dict:
-    """深扫（手动触发）：全系统同步对象聚合 + 明细入缓存。TTL 防连点。"""
+    """Deep scan (manual trigger): system-wide sync object aggregation + detail into cache. TTL guards against rapid clicks."""
     t0 = time.monotonic()
     if not force and _scan_cache["agg"] and t0 - _scan_cache["at"] < _SCAN_TTL:
         return _scan_cache["agg"]
@@ -395,7 +403,7 @@ def scan(force: bool = False) -> dict:
 
 
 def proc_handles(pid: int) -> dict:
-    """深层：指定进程的同步句柄明细（从缓存过滤，无缓存则先扫）。"""
+    """Deep tier: sync handle details for a process (filtered from cache; scans first if no cache)."""
     if not _scan_cache["agg"] or pid not in _scan_cache["entries"]:
         scan()
     got = _scan_cache["entries"].get(pid, {})
@@ -404,10 +412,10 @@ def proc_handles(pid: int) -> dict:
             "items": items[:500], "truncated": len(items) > 500}
 
 
-# ================= 单句柄检视（深层） =================
+# ================= Single-handle inspection (deep tier) =================
 
 def handle_info(pid: int, handle: int) -> dict:
-    """深层：复制目标句柄 → 类型名 + 对象名（超时线程防挂死）+ 类型状态。"""
+    """Deep tier: duplicate the target handle → type name + object name (timeout thread prevents hangs) + type state."""
     src = _k32.OpenProcess(PROCESS_DUP_HANDLE, False, pid)
     if not src:
         raise NotFoundError(f"进程 {pid} 无法打开（可能受保护或已退出）")
@@ -424,8 +432,9 @@ def handle_info(pid: int, handle: int) -> dict:
 
 
 def _object_name_safe(h: int, timeout: float = 0.5) -> str | None:
-    """对象名查询（ObjectNameInformation）带超时线程——历史教训：对某些
-    对象（File/Key/ALPC）该调用会永久阻塞内核；同步类型通常安全但兜底。"""
+    """Object name query (ObjectNameInformation) with a timeout thread —
+    past lesson: for some objects (File/Key/ALPC) this call blocks in the
+    kernel forever; sync types are usually safe but we keep the safeguard."""
     box: dict = {}
 
     def work():
