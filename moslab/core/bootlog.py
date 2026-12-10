@@ -17,7 +17,15 @@ import time
 _epoch = time.time()
 _monotonic0 = time.monotonic()
 _phases: list[dict] = []
+_expected: int | None = None   # declared phase total (predictable progress denominators)
 _done = False
+
+
+def expect(n: int) -> None:
+    """Declare the total number of phases this boot will produce; consumers turn
+    the mark count into real progress (count / expected) instead of guessing."""
+    global _expected
+    _expected = n
 
 
 def mark(name: str) -> None:
@@ -42,6 +50,7 @@ def snapshot() -> dict:
     return {
         "startedAt": _epoch,
         "done": _done,
+        "expected": _expected,
         "phases": [{k: p[k] for k in ("name", "ms", "total")} for p in _phases],
         "totalMs": _phases[-1]["total"] if _phases else 0.0,
     }

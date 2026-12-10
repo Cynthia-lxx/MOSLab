@@ -10,6 +10,7 @@ include_router below when needed.
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -18,23 +19,25 @@ from fastapi.staticfiles import StaticFiles
 
 from moslab.core.errors import MoslabError
 from moslab.core.errors import NotFoundError
-
-from . import addrspace as addrspace_api
-from . import app as app_api
-from . import procs as procs_api
-from . import sched as sched_api
-from . import sharedmem as sharedmem_api
-from . import shell as shell_api
-from . import sync as sync_api
-from . import syscalls as syscalls_api
-from . import system
-from . import winapi as winapi_api
-from . import wslab as wslab_api
-from . import wsview as wsview_api
-
 from moslab.core import bootlog
 
-bootlog.mark("API route module imports")
+bootlog.mark("FastAPI stack imports")
+
+# Route modules import one by one with a per-module mark: the multi-second import
+# phase (the bulk of boot time) then streams into the boot splash phase by phase
+# with a known total, instead of one lump "API route module imports" mark.
+_ROUTE_MODULES = [
+    ("addrspace", "addrspace_api"), ("app", "app_api"), ("procs", "procs_api"),
+    ("sched", "sched_api"), ("sharedmem", "sharedmem_api"), ("shell", "shell_api"),
+    ("sync", "sync_api"), ("syscalls", "syscalls_api"), ("system", "system"),
+    ("winapi", "winapi_api"), ("wslab", "wslab_api"), ("wsview", "wsview_api"),
+]
+# +7: client dependency imports, FastAPI stack, app skeleton, core routes,
+# static assets, server thread ready, backend ready
+bootlog.expect(len(_ROUTE_MODULES) + 7)
+for _module, _attr in _ROUTE_MODULES:
+    globals()[_attr] = importlib.import_module("." + _module, __name__)
+    bootlog.mark("Route module " + _module)
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 

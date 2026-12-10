@@ -310,17 +310,38 @@ def _splash_watchdog(api: ClientApi, timeout_s: float = 25.0) -> None:
     api.splashDone()
 
 
+def _push_boot_snapshots(api: ClientApi) -> None:
+    """Push bootlog snapshots to the splash every ~120ms while it exists.
+
+    Runs on its own thread: the server import blocks the driver thread for
+    seconds, and bootlog marks fire inside that import — pushing concurrently
+    is what makes phases appear as they complete instead of in one lump.
+    """
+    last_json = None
+    while api._splash is not None:
+        snap = bootlog.snapshot()
+        data = json.dumps(snap, ensure_ascii=False)
+        if data != last_json:
+            last_json = data
+            try:
+                api._splash.evaluate_js("window.__bootUpdate(" + data + ")")
+            except Exception:
+                pass   # webview loop busy / window destroyed: the next tick catches up
+        time.sleep(0.12)
+
+
 def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
-    """Start the server in the background, pushing bootlog snapshots to the splash step by
-    step; switch to the main window once ready.
+    """Start the server in the background, streaming bootlog marks to the splash
+    as they complete; switch to the main window once ready.
 
     No network requests at all (CORS limitation, see the _SPLASH_HTML comment): snapshots
     come from in-process bootlog.snapshot() and are injected into the splash page via
-    evaluate_js.
+    evaluate_js by the _push_boot_snapshots thread.
     """
     splash = api._splash
     if splash is not None:
         splash.events.loaded.wait(15)   # evaluate_js only works after the GUI loop runs and the splash page has loaded
+    threading.Thread(target=_push_boot_snapshots, args=(api,), daemon=True).start()
     try:
         runner.start()
         deadline = time.time() + 10
@@ -328,20 +349,12 @@ def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
             time.sleep(0.1)
         bootlog.mark("Server thread ready")
         os.environ["MOSLAB_PORT"] = str(runner.port)
-        last_json = None
-        while api._splash is not None:
-            snap = bootlog.snapshot()
-            data = json.dumps(snap, ensure_ascii=False)
-            if data != last_json:
-                last_json = data
-                try:
-                    splash.evaluate_js("window.__bootUpdate(" + data + ")")
-                except Exception:
-                    pass   # webview loop not ready / window destroyed: retry next round (watchdog as fallback)
-            if snap["done"]:
-                time.sleep(0.4)   # let 100% and the ready state linger for a beat before switching to the main window
-                break
-            time.sleep(0.15)
+        # the uvicorn startup event stamps the final mark; give the splash a beat
+        # at 100% before the main window takes over
+        deadline = time.time() + 5
+        while time.time() < deadline and not bootlog.snapshot()["done"]:
+            time.sleep(0.1)
+        time.sleep(0.4)
         try:
             api._window.load_url(url)   # navigate the main window only after the server is ready (loading earlier would fail)
         except Exception:
@@ -414,6 +427,7 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   setInterval(() => { tm.textContent = ((performance.now() - t0) / 1000).toFixed(3) + "s"; }, 50);
   window.__bootUpdate = (snap) => {
     const phases = snap.phases || [];
+    const exp = snap.expected || 8;   // backend-declared total; old backends fall back to the old estimate
     items.replaceChildren(...phases.slice(-7).map((p) => {
       const row = document.createElement("div"); row.className = "row";
       const n = document.createElement("span"); n.textContent = p.name;
@@ -421,8 +435,8 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
       m.textContent = p.ms != null ? Math.round(p.ms) + "ms" : "";
       row.append(n, m); return row;
     }));
-    fill.style.width = ((snap.done ? 1 : Math.min(0.95, phases.length / 8)) * 100) + "%";
-    st.textContent = snap.done ? T.done : T.wait;
+    fill.style.width = ((snap.done ? 1 : Math.min(0.97, phases.length / exp)) * 100) + "%";
+    st.textContent = snap.done ? T.done : `${T.wait} · ${phases.length}/${exp}`;
   };
   window.__bootFail = (msg) => { st.textContent = T.fail.replace("{m}", String(msg).slice(0, 120)); };
 </script>

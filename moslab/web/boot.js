@@ -42,6 +42,7 @@ const T0 = performance.now();
 const SERVER_EST = 6;          // estimated number of backend phases before the first /api/boot response
 const SERVER_W = 2;            // backend phase weight (frontend stage weight is 1)
 let serverPhases = [];         // [{name, ms, total}]
+let serverExpected = 0;        // backend-declared phase total (bootlog.expect); 0 = not declared
 let serverDone = false;
 let noBootApi = false;         // older backend without /api/boot: advance on frontend stages only
 let stopped = false;
@@ -49,8 +50,8 @@ let wantFinish = false;   // app.js is ready: actual removal still waits for bac
 const frontStages = [];
 
 function weightTotal() {
-  const serverTotal = Math.max(serverPhases.length, noBootApi ? 0 : SERVER_EST) * SERVER_W;
-  return serverTotal + TEXT.front.length;
+  const est = Math.max(serverPhases.length, serverExpected || (noBootApi ? 0 : SERVER_EST));
+  return est * SERVER_W + TEXT.front.length;
 }
 
 function weightDone() {
@@ -96,6 +97,7 @@ async function pollServer() {
       if (r.ok) {
         const snap = await r.json();
         serverPhases = snap.phases ?? [];
+        serverExpected = Number(snap.expected) || serverExpected;
         serverDone = Boolean(snap.done);
         render();
         if (serverDone) return;
