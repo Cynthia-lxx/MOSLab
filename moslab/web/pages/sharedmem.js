@@ -194,7 +194,7 @@ export async function mount(el) {
   function renderSecInfo(info) {
     setChips(secChips, [
       ["视图基址", "base", info.base],
-      ["容量", "size", `${mb(info.size)} MB (${info.size_pages} 页)`],
+      ["容量", "size", `${mb(info.size)} MB (${info.size_pages} ${translate("页")})`],
       ["属主进程", "pid", info.pid],
     ]);
     const flags = new Map(info.pages.map((p) => [p.pg, p]));
