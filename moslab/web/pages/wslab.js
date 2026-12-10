@@ -147,6 +147,7 @@ export async function mount(el) {
       lastFaultsAt = null;
       spark.length = 0;
       sparkShiftAt = null;
+      scaleTo = null;   // fresh window adopts its scale without a cross-target tween
       cancelAnimationFrame(sparkRaf);
       statsBuiltFor = null;   // rebuild chips for the new target (no cross-process tween)
       loadAll(true);
@@ -163,10 +164,13 @@ export async function mount(el) {
          sliding-window tween like the other line charts ---- */
   const VB_W = 600, VB_H = 120, AX_TOP = 10, AX_BOT = 115;
   const SHIFT_MS = 180;
+  const SCALE_MS = 160;   // axis rescale tween (same ease family as the slide)
   let sparkShiftAt = null;   // push that started the current slide (null = settled)
   let sparkRaf = 0;
   let hoverIdx = -1;
   let hadLine = false;   // whether a line is on screen (draw-in replays when it returns)
+  let scaleFrom = 10, scaleTo = null, scaleAt = null;   // displayed axis max tween
+  let dispMax = 10;   // axis max currently on screen (curve maps against this)
 
   function motionScale() {
     const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale"));
@@ -203,6 +207,7 @@ export async function mount(el) {
       headDot.hidden = true;
       axHi.textContent = "";
       axMid.textContent = "";
+      scaleTo = null;
       hadLine = false;
       return;
     }
@@ -212,9 +217,28 @@ export async function mount(el) {
       curveWrap.classList.add("draw");
       hadLine = true;
     }
-    const max = yScaleMax();
-    axHi.textContent = String(Math.round(max));
-    axMid.textContent = String(Math.round(max / 2));
+    // axis rescale: ease the displayed max toward the robust target instead of
+    // snapping — a burst landing mid-window morphs the curve and axis numbers
+    const targetMax = yScaleMax();
+    if (scaleTo === null) {   // fresh window: adopt without tween
+      scaleFrom = scaleTo = targetMax;
+      dispMax = targetMax;
+    } else if (Math.abs(targetMax - scaleTo) > 0.5) {
+      scaleFrom = dispMax;
+      scaleTo = targetMax;
+      scaleAt = performance.now();
+    }
+    let animating = false;
+    if (scaleAt !== null) {
+      const k = Math.min(1, (performance.now() - scaleAt) / (SCALE_MS * motionScale()));
+      dispMax = scaleFrom + (scaleTo - scaleFrom) * (1 - Math.pow(1 - k, 2));
+      if (k < 1) animating = true; else scaleAt = null;
+    } else {
+      dispMax = scaleTo;
+    }
+    axHi.textContent = String(Math.round(dispMax));
+    axMid.textContent = String(Math.round(dispMax / 2));
+    const max = dispMax;
     const step = VB_W / (SPARK_N - 1);
     // pagereplace-style growth: sparse windows spread from the LEFT edge and
     // the head glides rightward; only a full window slides leftward per push
@@ -225,12 +249,11 @@ export async function mount(el) {
       const k = Math.min(1, (performance.now() - sparkShiftAt) / (SHIFT_MS * motionScale()));
       eased = 1 - Math.pow(1 - k, 2);
       if (full) shift = (1 - eased) * step;   // old slot -> new slot, values shifted by one
-      if (k < 1) {
-        cancelAnimationFrame(sparkRaf);
-        sparkRaf = requestAnimationFrame(drawSpark);
-      } else {
-        sparkShiftAt = null;
-      }
+      if (k < 1) animating = true; else sparkShiftAt = null;
+    }
+    if (animating) {   // keep ticking while either tween is in flight
+      cancelAnimationFrame(sparkRaf);
+      sparkRaf = requestAnimationFrame(drawSpark);
     }
     const yOf = (v) => AX_BOT - (Math.min(v, max) / max) * (AX_BOT - AX_TOP);
     const pts = spark.map((v, i) => [i * step + shift, yOf(v)]);
