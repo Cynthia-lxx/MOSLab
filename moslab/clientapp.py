@@ -346,6 +346,17 @@ def _boot_drive_splash(api: ClientApi, runner: ServerRunner, url: str) -> None:
             api._window.load_url(url)   # navigate the main window only after the server is ready (loading earlier would fail)
         except Exception:
             pass
+        # show the main window only once the app page has actually taken over,
+        # so the first thing the user sees is the app (never a transient error page)
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            try:
+                cur = api._window.get_current_url() or ""
+                if cur.startswith(url.rstrip("/")):
+                    break
+            except Exception:
+                break   # GUI loop gone (window closed): fall through to splashDone
+            time.sleep(0.05)
     except Exception as exc:
         if splash is not None:
             try:
@@ -492,9 +503,13 @@ def main(port: int | None = None) -> None:
             background_color="#141414",
         )
         # main window pre-created hidden with a dark blank page; the driver thread
-        # navigates to the real URL once the server is ready
+        # navigates to the real URL once the server is ready. html= (NavigateToString)
+        # instead of a data: url — pywebview classifies data: as a local URL and
+        # rewrites it onto its internal HTTP server, whose 404 error page (white,
+        # black text) would flash when the window is shown before the real page loads.
         window = webview.create_window(
-            "MOSLab", "data:text/html,<body style='background:#141414'></body>",
+            "MOSLab",
+            html="<!DOCTYPE html><html><body style=\"background:#141414\"></body></html>",
             js_api=api,
             width=1360, height=860, min_size=(980, 640),
             background_color="#141414",
