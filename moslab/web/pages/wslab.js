@@ -69,8 +69,21 @@ export async function mount(el) {
         <div id="wlb-stats" class="wsv-stats"></div>
         <div class="wlb-spark-row">
           <span class="k">${translate("缺页速率")}</span>
-          <canvas id="wlb-spark" width="360" height="44"></canvas>
-          <span id="wlb-spark-now" class="table-meta"></span>
+          <div id="wlb-curve" class="pr-curve-wrap">
+            <svg class="pr-curve" viewBox="0 0 600 120" preserveAspectRatio="none">
+              <line x1="0" y1="10" x2="600" y2="10" class="pr-grid"></line>
+              <line x1="0" y1="62.5" x2="600" y2="62.5" class="pr-grid"></line>
+              <line x1="0" y1="115" x2="600" y2="115" class="pr-grid"></line>
+              <path class="pr-area c0" d="" pathLength="1"></path>
+              <path class="pr-line c0" d="" pathLength="1"></path>
+            </svg>
+            <div class="pr-cross" hidden></div>
+            <div class="pr-dot c0" hidden></div>
+            <span class="pr-axis" style="top: 8.3%" data-ax="hi"></span>
+            <span class="pr-axis" style="top: 52.1%" data-ax="mid"></span>
+            <span class="pr-axis" style="top: 95.8%">0</span>
+            <div class="pr-curve-tip" hidden></div>
+          </div>
         </div>
         <div class="wlb-actions">
           <button id="wlb-trim" type="button" class="as-btn" title="${translate("EmptyWorkingSet，把目标进程的工作集页面交还给系统")}">${translate("修剪工作集")}</button>
@@ -105,8 +118,14 @@ export async function mount(el) {
   const wrapEl = el.querySelector(".wlb-wrap");
   const statsEl = el.querySelector("#wlb-stats");
   const metaEl = el.querySelector("#wlb-meta");
-  const sparkEl = el.querySelector("#wlb-spark");
-  const sparkNowEl = el.querySelector("#wlb-spark-now");
+  const curveWrap = el.querySelector("#wlb-curve");
+  const linePath = curveWrap.querySelector(".pr-line");
+  const areaPath = curveWrap.querySelector(".pr-area");
+  const headDot = curveWrap.querySelector(".pr-dot");
+  const crossEl = curveWrap.querySelector(".pr-cross");
+  const tipEl = curveWrap.querySelector(".pr-curve-tip");
+  const axHi = curveWrap.querySelector('[data-ax="hi"]');
+  const axMid = curveWrap.querySelector('[data-ax="mid"]');
   const trimBtn = el.querySelector("#wlb-trim");
   const logEl = el.querySelector("#wlb-log");
   const minIn = el.querySelector("#wlb-min");
@@ -140,37 +159,72 @@ export async function mount(el) {
     },
   });
 
-  /* ---- sparkline: differential of PageFaultCount over real elapsed time ---- */
-  // Live-chart motion: each pushed sample slides the whole line one slot left
-  // (the newest point glides in from beyond the right edge), matching the
-  // tweened behavior of the other line charts. Duration honors --motion-scale.
+  /* ---- fault-rate curve: pr-chart style (Catmull-Rom + area + crosshair tip),
+         sliding-window tween like the other line charts ---- */
+  const VB_W = 600, VB_H = 120, AX_TOP = 10, AX_BOT = 115;
   const SHIFT_MS = 180;
   let sparkShiftAt = null;   // push that started the current slide (null = settled)
   let sparkRaf = 0;
   let hoverIdx = -1;
+  let hadLine = false;   // whether a line is on screen (draw-in replays when it returns)
 
   function motionScale() {
     const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale"));
     return Number.isFinite(v) ? v : 1;
   }
 
-  function drawSpark() {
-    const ctx = sparkEl.getContext("2d");
-    const w = sparkEl.width, h = sparkEl.height;
-    ctx.clearRect(0, 0, w, h);
-    if (spark.length < 2) return;
+  function smoothPath(pts, close) {
+    if (!pts.length) return "";
+    if (pts.length === 1) return `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+    let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      d += `C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(2)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(2)}`
+        + ` ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(2)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(2)}`
+        + ` ${p2[0].toFixed(2)},${p2[1].toFixed(2)}`;
+    }
+    if (close) d += `L${pts[pts.length - 1][0].toFixed(2)},${VB_H}L${pts[0][0].toFixed(2)},${VB_H}Z`;
+    return d;
+  }
+
+  function yScaleMax() {
     // robust Y scale: a real burst (trim recovery) must not pin the axis and
     // flatten the rest of the window — scale to a high quantile, bursts clip
-    // at the ceiling; the true window peak stays on the canvas tooltip
+    // at the ceiling; the true window peak shows in the hover bubble
     const sorted = [...spark].sort((a, b) => a - b);
     const q = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.93))];
-    const max = Math.max(10, q * 1.25);
-    const step = w / (SPARK_N - 1);
-    const off = SPARK_N - spark.length;
+    return Math.max(10, q * 1.25);
+  }
+
+  function drawSpark() {
+    if (spark.length < 2) {
+      linePath.setAttribute("d", "");
+      areaPath.setAttribute("d", "");
+      headDot.hidden = true;
+      axHi.textContent = "";
+      axMid.textContent = "";
+      hadLine = false;
+      return;
+    }
+    if (!hadLine) {   // fresh line after a target switch: replay the draw-in
+      curveWrap.classList.remove("draw");
+      void curveWrap.offsetWidth;
+      curveWrap.classList.add("draw");
+      hadLine = true;
+    }
+    const max = yScaleMax();
+    axHi.textContent = String(Math.round(max));
+    axMid.textContent = String(Math.round(max / 2));
+    const step = VB_W / (SPARK_N - 1);
+    // pagereplace-style growth: sparse windows spread from the LEFT edge and
+    // the head glides rightward; only a full window slides leftward per push
+    const full = spark.length >= SPARK_N;
     let shift = 0;
+    let eased = 1;
     if (sparkShiftAt !== null) {
       const k = Math.min(1, (performance.now() - sparkShiftAt) / (SHIFT_MS * motionScale()));
-      shift = (1 - k * (2 - k)) * step;   // ease-out quad: old slot -> new slot
+      eased = 1 - Math.pow(1 - k, 2);
+      if (full) shift = (1 - eased) * step;   // old slot -> new slot, values shifted by one
       if (k < 1) {
         cancelAnimationFrame(sparkRaf);
         sparkRaf = requestAnimationFrame(drawSpark);
@@ -178,54 +232,66 @@ export async function mount(el) {
         sparkShiftAt = null;
       }
     }
-    ctx.beginPath();
-    spark.forEach((v, i) => {
-      const x = (off + i) * step + shift;
-      const y = h - 3 - (Math.min(v, max) / max) * (h - 8);
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    });
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--ui-accent") || "#66ccff";
-    ctx.strokeStyle = accent.trim();
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.lineTo(w + shift, h);
-    ctx.lineTo(off * step + shift, h);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(102, 204, 255, 0.10)";
-    ctx.fill();
-    // hover crosshair: nearest sample value with a marker dot
+    const yOf = (v) => AX_BOT - (Math.min(v, max) / max) * (AX_BOT - AX_TOP);
+    const pts = spark.map((v, i) => [i * step + shift, yOf(v)]);
+    // the head point grows out of the previous one (x and y) while moving in
+    if (sparkShiftAt !== null && pts.length >= 2) {
+      const head = pts[pts.length - 1], prev = pts[pts.length - 2];
+      if (!full) head[0] = prev[0] + (head[0] - prev[0]) * eased;
+      head[1] = prev[1] + (head[1] - prev[1]) * eased;
+    }
+    linePath.setAttribute("d", smoothPath(pts, false));
+    areaPath.setAttribute("d", smoothPath(pts, true));
+    const last = pts[pts.length - 1];
+    headDot.hidden = false;
+    headDot.style.left = (last[0] / VB_W) * 100 + "%";
+    headDot.style.top = (last[1] / VB_H) * 100 + "%";
+    // keep an active crosshair glued to its sample while the window slides
     if (hoverIdx >= 0 && hoverIdx < spark.length) {
-      const x = (off + hoverIdx) * step + shift;
-      const y = h - 3 - (Math.min(spark[hoverIdx], max) / max) * (h - 8);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, 2);
-      ctx.lineTo(x, h - 2);
-      ctx.stroke();
-      ctx.fillStyle = accent.trim();
-      ctx.beginPath();
-      ctx.arc(x, y, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "rgba(232, 232, 232, 0.95)";
-      ctx.font = "11px " + getComputedStyle(document.body).getPropertyValue("--moslab-font-mono, monospace");
-      const label = String(Math.round(spark[hoverIdx]));
-      ctx.fillText(label, Math.min(x + 5, w - 24), Math.max(11, y - 6));
+      crossEl.hidden = false;
+      crossEl.style.left = (hoverIdx * step + shift) / VB_W * 100 + "%";
     }
   }
 
-  sparkEl.addEventListener("mousemove", (e) => {
-    const rect = sparkEl.getBoundingClientRect();
-    const off = SPARK_N - spark.length;
-    const idx = Math.round((e.clientX - rect.left) / (sparkEl.width / (SPARK_N - 1)) - off);
-    const next = Math.max(0, Math.min(spark.length - 1, idx));
-    if (next !== hoverIdx) {
-      hoverIdx = next;
-      drawSpark();
+  function currentPeak() {
+    return spark.length ? Math.round(Math.max(...spark)) : 0;
+  }
+
+  /* refresh the bubble content whenever the data moves (called from mousemove
+     and every push, so the caption never goes stale while the window slides) */
+  function updateTip() {
+    if (tipEl.hidden || hoverIdx < 0 || hoverIdx >= spark.length) return;
+    const age = spark.length - 1 - hoverIdx;
+    tipEl.innerHTML = `<div class="tt-row tt-cap mono">${age ? translate("{n} 秒前", { n: age }) : translate("最新样本")}`
+      + ` · ${translate("窗口峰值 {n}", { n: currentPeak() })}</div>`
+      + `<div class="tt-row"><span class="tt-dot c0"></span>`
+      + `<span class="tt-name">${translate("缺页速率")}</span>`
+      + `<span class="tt-val">${translate("{n} 缺页/秒", { n: Math.round(spark[hoverIdx]) })}</span></div>`;
+    const rect = curveWrap.getBoundingClientRect();
+    const px = (parseFloat(crossEl.style.left) / 100) * rect.width;
+    if (px > rect.width * 0.62) {
+      tipEl.style.left = "auto";
+      tipEl.style.right = (rect.width - px + 10) + "px";
+    } else {
+      tipEl.style.right = "auto";
+      tipEl.style.left = (px + 10) + "px";
     }
+  }
+
+  curveWrap.addEventListener("mousemove", (e) => {
+    if (spark.length < 2) return;
+    const rect = curveWrap.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const idx = Math.max(0, Math.min(spark.length - 1, Math.round(frac * (SPARK_N - 1))));
+    hoverIdx = idx;
+    tipEl.hidden = false;
+    drawSpark();
+    updateTip();
   });
-  sparkEl.addEventListener("mouseleave", () => {
+  curveWrap.addEventListener("mouseleave", () => {
     hoverIdx = -1;
+    crossEl.hidden = true;
+    tipEl.hidden = true;
     drawSpark();
   });
 
@@ -238,18 +304,17 @@ export async function mount(el) {
       // drop the interval instead of dividing a minutes-long delta by 1s
       if (dt <= POLL_MS * 2.5) {
         spark.push(Math.max(0, (f - lastFaults) / dt * 1000));
-        while (spark.length > SPARK_N) spark.shift();
+        while (spark.length > SPARK_N) {
+          spark.shift();
+          if (hoverIdx >= 0) hoverIdx = Math.max(0, hoverIdx - 1);   // indices slid left
+        }
         sparkShiftAt = performance.now();   // slide the window one slot left
       }
     }
     lastFaults = f;
     lastFaultsAt = now;
-    sparkNowEl.textContent = spark.length
-      ? translate("{n} 缺页/秒", { n: Math.round(spark[spark.length - 1]) }) : "";
-    const peak = spark.length ? Math.round(Math.max(...spark)) : 0;
-    sparkEl.title = spark.length > 2 && peak > 0
-      ? translate("窗口峰值 {n} 缺页/秒", { n: peak }) : "";
     drawSpark();
+    updateTip();
   }
 
   /* ---- number tween: roll to the target instead of re-render replays ---- */
@@ -448,7 +513,6 @@ export async function mount(el) {
       pushFaultRate(s);
     } catch (err) {
       statsEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
-      sparkNowEl.textContent = "";
       // unreadable target: freeze write actions with a neutral note instead of
       // leaving the previous target's enabled state around
       metaEl.textContent = translate("目标进程不可读取");
