@@ -729,6 +729,7 @@ const DICTS = {
     "目标进程不接受工作集写入": "Target process does not accept working-set writes",
     "缺页速率": "Fault rate",
     "{n} 缺页/秒": "{n} faults/s",
+    "窗口峰值 {n} 缺页/秒": "Window peak {n} faults/s",
     "EmptyWorkingSet，把目标进程的工作集页面交还给系统": "EmptyWorkingSet hands the target process's working-set pages back to the system",
     "修剪工作集": "Trim working set",
     "修剪 {a} MB → {b} MB": "Trim {a} MB → {b} MB",

@@ -43,6 +43,7 @@ export async function mount(el) {
   let targetName = "";
   let timer = null;
   let lastFaults = null;          // differential sampling state
+  let lastFaultsAt = null;        // timestamp of the last sample (real dt per sample)
   let lastSnap = null;            // latest /snapshot payload (restore defaults etc.)
   const spark = [];               // fault-rate samples (faults/s)
   const logs = [];                // experiment log rows (newest first)
@@ -123,6 +124,7 @@ export async function mount(el) {
       targetPid = pid;
       targetName = name;
       lastFaults = null;
+      lastFaultsAt = null;
       spark.length = 0;
       loadAll(true);
     },
@@ -134,19 +136,24 @@ export async function mount(el) {
     },
   });
 
-  /* ---- sparkline: 1s differential of PageFaultCount, rAF-tweened head ---- */
+  /* ---- sparkline: differential of PageFaultCount over real elapsed time ---- */
   function drawSpark() {
     const ctx = sparkEl.getContext("2d");
     const w = sparkEl.width, h = sparkEl.height;
     ctx.clearRect(0, 0, w, h);
     if (spark.length < 2) return;
-    const max = Math.max(10, ...spark);
+    // robust Y scale: a real burst (trim recovery) must not pin the axis and
+    // flatten the rest of the window — scale to a high quantile, bursts clip
+    // at the ceiling; the true window peak stays on the canvas tooltip
+    const sorted = [...spark].sort((a, b) => a - b);
+    const q = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.93))];
+    const max = Math.max(10, q * 1.25);
     const step = w / (SPARK_N - 1);
     const off = SPARK_N - spark.length;
     ctx.beginPath();
     spark.forEach((v, i) => {
       const x = (off + i) * step;
-      const y = h - 3 - (v / max) * (h - 8);
+      const y = h - 3 - (Math.min(v, max) / max) * (h - 8);
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     });
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--ui-accent") || "#66ccff";
@@ -162,13 +169,23 @@ export async function mount(el) {
 
   function pushFaultRate(snap) {
     const f = snap.page_faults;
-    if (lastFaults !== null) {
-      spark.push(Math.max(0, f - lastFaults));
-      while (spark.length > SPARK_N) spark.shift();
+    const now = performance.now();
+    if (lastFaults !== null && lastFaultsAt !== null) {
+      const dt = now - lastFaultsAt;
+      // samples spanning a visibility/switch gap are not a per-second rate —
+      // drop the interval instead of dividing a minutes-long delta by 1s
+      if (dt <= POLL_MS * 2.5) {
+        spark.push(Math.max(0, (f - lastFaults) / dt * 1000));
+        while (spark.length > SPARK_N) spark.shift();
+      }
     }
     lastFaults = f;
+    lastFaultsAt = now;
     sparkNowEl.textContent = spark.length
-      ? translate("{n} 缺页/秒", { n: spark[spark.length - 1] }) : "";
+      ? translate("{n} 缺页/秒", { n: Math.round(spark[spark.length - 1]) }) : "";
+    const peak = spark.length ? Math.round(Math.max(...spark)) : 0;
+    sparkEl.title = spark.length > 2 && peak > 0
+      ? translate("窗口峰值 {n} 缺页/秒", { n: peak }) : "";
     drawSpark();
   }
 
