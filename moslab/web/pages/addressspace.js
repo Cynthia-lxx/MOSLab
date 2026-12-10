@@ -156,7 +156,8 @@ export async function mount(el) {
     const pt = row.protect.replace("+", "");
     return `
       <tr${modSend} class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
-        <td class="mono" data-inspect="a:${row.base}">${esc(row.base)}</td>
+        <td class="mono" data-inspect="a:${row.base}"
+            data-handoff="${esc(JSON.stringify({ type: "vaddr", payload: { addr: row.base } }))}">${esc(row.base)}</td>
         <td data-inspect="s:${row.size}">${esc(row.size_h)}</td>
         <td><span class="as-tag st-${esc(row.state)}">${esc(row.state)}</span></td>
         <td><span class="as-tag pt-${esc(pt)}">${esc(row.protect)}</span></td>

@@ -1527,6 +1527,42 @@ html, body {
   100% { background: transparent; }
 }
 
+/* vmpaging: VA bit-range splitter + four-level walk rows */
+.vmp-va-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.vmp-va-row input {
+  flex: 1; min-width: 0; padding: 6px 10px;
+  border: 1px solid var(--ui-border, #3a3a3a); border-radius: 6px;
+  background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
+  font-size: 13px;
+}
+.vmp-err { color: var(--ui-danger, #e06c6c); font-size: 12px; }
+.vmp-bits { display: flex; gap: 3px; margin-bottom: 12px; }
+.vmp-bit {
+  width: calc(var(--w, 20%) - 3px);
+  padding: 5px 6px; border-radius: 5px;
+  background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 25%, transparent);
+  display: flex; flex-direction: column; gap: 1px; min-width: 0;
+}
+.vmp-bit-name { font-size: 10px; font-weight: 600; color: var(--ui-text-muted, #888); }
+.vmp-bit b { font-size: 13px; color: var(--ui-text, #eee); }
+.vmp-bit-range { font-size: 9.5px; color: var(--ui-text-muted, #888); }
+.vmp-walk { display: flex; flex-direction: column; gap: 4px; }
+.vmp-walk-row {
+  display: flex; align-items: center; gap: 14px;
+  padding: 6px 10px; border-radius: 6px;
+  background: color-mix(in srgb, var(--ui-accent) 6%, transparent);
+  font-size: 12px;
+  transition: opacity calc(140ms * var(--motion-scale, 1)) ease-out,
+              transform calc(140ms * var(--motion-scale, 1)) ease-out;
+}
+.vmp-walk-row.wait { opacity: 0; transform: translateY(4px); }
+.vmp-walk-row.in { opacity: 1; transform: translateY(0); }
+.vmp-lvl { width: 92px; font-weight: 700; color: var(--ui-accent); font-size: 11.5px; }
+.vmp-final { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
+.vmp-phys { font-size: 14px; font-weight: 700; }
+.vmp-attr { margin-left: auto; color: var(--ui-text-muted, #888); }
+
 /* PE analyzer: the top file-selection area is collapsible (auto-collapses after a successful parse, yielding vertical space to the results area) */
 #pe-top.collapsed .page-head,
 #pe-top.collapsed .pe-top-extra { display: none; }

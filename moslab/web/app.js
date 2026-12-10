@@ -49,6 +49,7 @@ register("memalloc", () => import("./pages/memalloc.js"));
 register("wsview", () => import("./pages/wsview.js"));
 register("wslab", () => import("./pages/wslab.js"));
 register("sharedmem", () => import("./pages/sharedmem.js"));
+register("vmpaging", () => import("./pages/vmpaging.js"));
 register("home", () => import("./pages/home.js"));   // start screen, no nav entry
 
 /* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */

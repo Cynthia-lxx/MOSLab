@@ -30,7 +30,8 @@ _ROUTE_MODULES = [
     ("addrspace", "addrspace_api"), ("app", "app_api"), ("procs", "procs_api"),
     ("sched", "sched_api"), ("sharedmem", "sharedmem_api"), ("shell", "shell_api"),
     ("sync", "sync_api"), ("syscalls", "syscalls_api"), ("system", "system"),
-    ("winapi", "winapi_api"), ("wslab", "wslab_api"), ("wsview", "wsview_api"),
+    ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"), ("wslab", "wslab_api"),
+    ("wsview", "wsview_api"),
 ]
 # +7: client dependency imports, FastAPI stack, app skeleton, core routes,
 # static assets, server thread ready, backend ready
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(wsview_api.router, prefix="/api/mm/wsview", tags=["mm-wsview"])
     app.include_router(wslab_api.router, prefix="/api/mm/wslab", tags=["mm-wslab"])
     app.include_router(sharedmem_api.router, prefix="/api/mm/sharedmem", tags=["mm-sharedmem"])
+    app.include_router(vmpaging_api.router, prefix="/api/mm/vmpaging", tags=["mm-vmpaging"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")

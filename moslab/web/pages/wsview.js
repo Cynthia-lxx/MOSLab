@@ -209,7 +209,7 @@ export async function mount(el) {
       : "";
     return `
       <tr${modSend}>
-        <td class="mono">${esc(r.base)}</td>
+        <td class="mono" data-handoff="${esc(JSON.stringify({ type: "vaddr", payload: { addr: r.base } }))}">${esc(r.base)}</td>
         <td>${esc(r.size_h)}</td>
         <td><span class="as-tag">${esc(r.type)}</span></td>
         <td><span class="as-tag">${esc(r.protect)}</span></td>

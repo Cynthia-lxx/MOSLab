@@ -52,6 +52,11 @@ export const TARGETS = {
     { feature: "sharedmem", labelKey: "nav.mm.sharedmem" },
     { feature: "addressspace", labelKey: "nav.b.addr" },
   ],
+  // Virtual address (from addressspace/wsview region rows); the translation
+  // walk demo consumes it (prefill + walk right away)
+  vaddr: [
+    { feature: "vmpaging", labelKey: "nav.mm.vmpaging" },
+  ],
   // Process image / file path → future features like a PE analyzer append here:
   // image: [{ feature: "peviewer", labelKey: "nav.b.pe" }],
 };

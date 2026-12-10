@@ -61,6 +61,7 @@ export const NAV_TREE = [
       { route: "wsview", ico: "◫", labelKey: "nav.mm.wsview" },
       { route: "wslab", ico: "∿", labelKey: "nav.mm.wslab" },
       { route: "sharedmem", ico: "⧉", labelKey: "nav.mm.sharedmem" },
+      { route: "vmpaging", ico: "⇉", labelKey: "nav.mm.vmpaging" },
     ],
   },
   {
