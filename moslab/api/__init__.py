@@ -28,6 +28,7 @@ from . import sync as sync_api
 from . import syscalls as syscalls_api
 from . import system
 from . import winapi as winapi_api
+from . import wslab as wslab_api
 from . import wsview as wsview_api
 
 from moslab.core import bootlog
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(sync_api.router, prefix="/api/sync", tags=["sync"])
     app.include_router(sched_api.router, prefix="/api/sched", tags=["sched"])
     app.include_router(wsview_api.router, prefix="/api/mm/wsview", tags=["mm-wsview"])
+    app.include_router(wslab_api.router, prefix="/api/mm/wslab", tags=["mm-wslab"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")

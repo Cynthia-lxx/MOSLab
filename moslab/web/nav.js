@@ -58,6 +58,7 @@ export const NAV_TREE = [
     children: [
       { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace", sim: true },
       { route: "wsview", ico: "◫", labelKey: "nav.mm.wsview" },
+      { route: "wslab", ico: "∿", labelKey: "nav.mm.wslab" },
     ],
   },
   {
