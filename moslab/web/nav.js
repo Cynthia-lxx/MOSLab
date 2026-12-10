@@ -148,6 +148,7 @@ export function buildNav(navEl) {
       btn.innerHTML =
         `<span class="ico">${item.ico}</span>` +
         `<span data-i18n-key="${item.labelKey}"></span>` +
+        `<span class="handoff-dot" aria-hidden="true"></span>` +
         `<span class="chev" aria-hidden="true"></span>`;
       btn.addEventListener("click", () => {
         const open = wrap.classList.toggle("open");
@@ -195,11 +196,19 @@ function applyOpenState(navEl) {
   });
 }
 
-/** Handoff new-message dots: add handoff-pending to routes with pending objects. */
+/** Handoff new-message dots: add handoff-pending to routes with pending objects.
+ *  A group header lights up too when any child route has pending objects — the
+ *  child dot is invisible while the group card is collapsed (CSS hides the
+ *  header dot again when the group is expanded, so there is no double dot). */
 function refreshDots(navEl) {
   const pending = pendingTargets();
   navEl.querySelectorAll("a[data-route]").forEach((a) => {
     a.classList.toggle("handoff-pending", pending.has(a.dataset.route));
+  });
+  navEl.querySelectorAll(".nav-item[data-group]").forEach((wrap) => {
+    const any = [...wrap.querySelectorAll(".nav-sub a[data-route]")]
+      .some((a) => pending.has(a.dataset.route));
+    wrap.querySelector(".nav-group-btn")?.classList.toggle("handoff-pending", any);
   });
 }
 

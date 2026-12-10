@@ -1490,18 +1490,24 @@ html, body {
 /* Sidebar handoff new-message dot: feature routes with pending handoff objects
    (dedicated span, not reusing ::before/::after — those two pseudo-elements are already
    taken by the active bar and the separator) */
-#nav a .handoff-dot {
+#nav a .handoff-dot, #nav .nav-group-btn .handoff-dot {
   display: none;
   position: absolute; right: 10px; top: 50%;
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--ui-accent);
   box-shadow: 0 0 6px color-mix(in srgb, var(--ui-accent) 60%, transparent);
 }
-#nav a.handoff-pending .handoff-dot {
+#nav a.handoff-pending .handoff-dot, #nav .nav-group-btn.handoff-pending .handoff-dot {
   display: block;
   transform: translateY(-50%);
   animation: handoff-dot-in calc(160ms * var(--motion-scale, 1)) ease-out;
 }
+/* Group header dot: only meaningful while the group card is collapsed (the
+   chevron occupies the right edge, so the dot sits just left of it); when the
+   group is expanded the child dots are visible and the header dot hides */
+#nav .nav-group-btn { position: relative; }
+#nav .nav-group-btn .handoff-dot { right: 32px; }
+#nav .nav-item.open .nav-group-btn .handoff-dot { display: none; }
 @keyframes handoff-dot-in {
   from { opacity: 0; transform: translateY(-50%) scale(0.4); }
   to { opacity: 1; transform: translateY(-50%) scale(1); }
