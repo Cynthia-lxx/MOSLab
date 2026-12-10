@@ -241,10 +241,11 @@ def _scan_uncached(pid: int) -> dict:
             mod = mods.get(region["alloc"])
             if mod:
                 mkey = region["alloc"]
-                magg = module_aggs.setdefault(mkey, {**_empty_agg(), "share_hist": {}})
+                magg = module_aggs.setdefault(mkey, {**_empty_agg(), "share_hist": {}, "protect_hist": {}})
                 _agg_page(magg, valid, is_shared, locked, large)
                 if valid:
                     _hist_in(magg["share_hist"], share_count)
+                    _hist_in(magg["protect_hist"], pname)
 
         # region rows: only regions holding at least one working-set page, pages desc
         region_rows = []
@@ -269,8 +270,9 @@ def _scan_uncached(pid: int) -> dict:
                 "name": mod["name"],
                 "path": mod["path"],
                 "base": f"0x{alloc:012X}",
-                **{k: v for k, v in magg.items() if k != "share_hist"},
+                **{k: v for k, v in magg.items() if k not in ("share_hist", "protect_hist")},
                 "share_hist": {str(k): v for k, v in sorted(magg["share_hist"].items())},
+                "protect_hist": {k: v for k, v in sorted(magg["protect_hist"].items(), key=lambda kv: -kv[1])},
             })
         module_rows.sort(key=lambda r: -r["pages"])
 

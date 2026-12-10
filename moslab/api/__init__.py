@@ -23,6 +23,7 @@ from . import addrspace as addrspace_api
 from . import app as app_api
 from . import procs as procs_api
 from . import sched as sched_api
+from . import sharedmem as sharedmem_api
 from . import shell as shell_api
 from . import sync as sync_api
 from . import syscalls as syscalls_api
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(sched_api.router, prefix="/api/sched", tags=["sched"])
     app.include_router(wsview_api.router, prefix="/api/mm/wsview", tags=["mm-wsview"])
     app.include_router(wslab_api.router, prefix="/api/mm/wslab", tags=["mm-wslab"])
+    app.include_router(sharedmem_api.router, prefix="/api/mm/sharedmem", tags=["mm-sharedmem"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")

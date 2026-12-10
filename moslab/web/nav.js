@@ -59,6 +59,7 @@ export const NAV_TREE = [
       { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace", sim: true },
       { route: "wsview", ico: "◫", labelKey: "nav.mm.wsview" },
       { route: "wslab", ico: "∿", labelKey: "nav.mm.wslab" },
+      { route: "sharedmem", ico: "⧉", labelKey: "nav.mm.sharedmem" },
     ],
   },
   {

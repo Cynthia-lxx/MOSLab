@@ -47,6 +47,7 @@ register("classicipc", () => import("./pages/classicipc.js"));
 register("pagereplace", () => import("./pages/pagereplace.js"));
 register("wsview", () => import("./pages/wsview.js"));
 register("wslab", () => import("./pages/wslab.js"));
+register("sharedmem", () => import("./pages/sharedmem.js"));
 register("home", () => import("./pages/home.js"));   // start screen, no nav entry
 
 /* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */
