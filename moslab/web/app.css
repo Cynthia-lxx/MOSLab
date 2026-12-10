@@ -3501,3 +3501,10 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .wlb-lock-state { margin-top: 8px; }
 .wlb-commit-fill { display: block; height: 100%; background: color-mix(in srgb, #a371f7 65%, transparent); transition: width calc(160ms * var(--motion-scale, 1)) ease-out; }
 .wlb-log-row .code { color: #f97583; }
+
+/* wslab refresh interactions: row hover highlight + changed-value flash */
+.wsv-tbl tbody tr { transition: background calc(120ms * var(--motion-scale, 1)) ease-out; }
+.wsv-tbl tbody tr:hover { background: color-mix(in srgb, var(--ui-accent) 7%, transparent); }
+.wlb-changed { animation: wlb-flash calc(500ms * var(--motion-scale, 1)) ease-out; }
+@keyframes wlb-flash { from { color: var(--ui-accent, #66ccff); } }
+#wlb-spark { cursor: crosshair; }

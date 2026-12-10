@@ -47,6 +47,7 @@ export async function mount(el) {
   let lastSnap = null;            // latest /snapshot payload (restore defaults etc.)
   const spark = [];               // fault-rate samples (faults/s)
   const logs = [];                // experiment log rows (newest first)
+  const pfRows = new Map();       // pagefile name -> tweened value cells
 
   installInspector();
 
@@ -126,6 +127,7 @@ export async function mount(el) {
       lastFaults = null;
       lastFaultsAt = null;
       spark.length = 0;
+      statsBuiltFor = null;   // rebuild chips for the new target (no cross-process tween)
       loadAll(true);
     },
     onLoaded: () => {
@@ -165,7 +167,42 @@ export async function mount(el) {
     ctx.closePath();
     ctx.fillStyle = "rgba(102, 204, 255, 0.10)";
     ctx.fill();
+    // hover crosshair: nearest sample value with a marker dot
+    if (hoverIdx >= 0 && hoverIdx < spark.length) {
+      const x = (off + hoverIdx) * step;
+      const y = h - 3 - (Math.min(spark[hoverIdx], max) / max) * (h - 8);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 2);
+      ctx.lineTo(x, h - 2);
+      ctx.stroke();
+      ctx.fillStyle = accent.trim();
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(232, 232, 232, 0.95)";
+      ctx.font = "11px " + getComputedStyle(document.body).getPropertyValue("--moslab-font-mono, monospace");
+      const label = String(Math.round(spark[hoverIdx]));
+      ctx.fillText(label, Math.min(x + 5, w - 24), Math.max(11, y - 6));
+    }
   }
+
+  let hoverIdx = -1;
+  sparkEl.addEventListener("mousemove", (e) => {
+    const rect = sparkEl.getBoundingClientRect();
+    const off = SPARK_N - spark.length;
+    const idx = Math.round((e.clientX - rect.left) / (sparkEl.width / (SPARK_N - 1)) - off);
+    const next = Math.max(0, Math.min(spark.length - 1, idx));
+    if (next !== hoverIdx) {
+      hoverIdx = next;
+      drawSpark();
+    }
+  });
+  sparkEl.addEventListener("mouseleave", () => {
+    hoverIdx = -1;
+    drawSpark();
+  });
 
   function pushFaultRate(snap) {
     const f = snap.page_faults;
@@ -189,26 +226,60 @@ export async function mount(el) {
     drawSpark();
   }
 
-  /* ---- rendering ---- */
-  function statChip(label, val, tip = "") {
-    return `<span class="wsv-stat"${tip ? ` title="${esc(tip)}"` : ""}>`
-      + `<i>${esc(label)}</i><b>${esc(val)}</b></span>`;
+  /* ---- number tween: roll to the target instead of re-render replays ---- */
+  function tweenNumber(el, target, fmt, { flash = false } = {}) {
+    if (!el) return;
+    const from = el.dataset.v === undefined ? target : Number(el.dataset.v);
+    el.dataset.v = String(target);
+    if (flash && Math.abs(target - from) > 1e-9) {
+      el.classList.remove("wlb-changed");
+      void el.offsetWidth;   // restart the animation
+      el.classList.add("wlb-changed");
+    }
+    cancelAnimationFrame(el._tweenRaf);
+    if (Math.abs(target - from) < 1e-9) {
+      el.textContent = fmt(target);
+      return;
+    }
+    const t0 = performance.now();
+    const dur = 300;
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / dur);
+      const v = from + (target - from) * (1 - Math.pow(1 - k, 2));   // ease-out quad
+      el.textContent = fmt(k < 1 ? v : target);
+      if (k < 1) el._tweenRaf = requestAnimationFrame(step);
+    };
+    el._tweenRaf = requestAnimationFrame(step);
   }
 
+  /* ---- rendering ---- */
+
+  let statsBuiltFor = null;   // pid whose chip skeleton is on screen
   function renderTarget(s) {
     lastSnap = s;
     targetName = s.name;
     picker.setTarget(targetPid, s.name);
     metaEl.textContent = s.writable ? "" : translate("目标进程不接受工作集写入");
-    statsEl.innerHTML = [
-      statChip(translate("工作集"), `${mb(s.ws_bytes)} MB`),
-      statChip(translate("峰值"), `${mb(s.ws_peak_bytes)} MB`),
-      statChip(translate("累计缺页"), String(s.page_faults)),
-      statChip(translate("下限"), `${mb(s.limits.min_bytes)} MB`),
-      statChip(translate("上限"), `${mb(s.limits.max_bytes)} MB`),
-    ].join("");
-    minIn.value = String(Math.max(1, Math.round(s.limits.min_bytes / 1048576)));
-    maxIn.value = String(Math.max(1, Math.round(s.limits.max_bytes / 1048576)));
+    // chips roll to their new values on poll; the skeleton is built once per
+    // target (rebuilding would replay entrance animations every second)
+    if (statsBuiltFor !== targetPid) {
+      statsEl.innerHTML = [
+        `<span class="wsv-stat"><i>${esc(translate("工作集"))}</i><b data-k="ws"></b></span>`,
+        `<span class="wsv-stat"><i>${esc(translate("峰值"))}</i><b data-k="peak"></b></span>`,
+        `<span class="wsv-stat"><i>${esc(translate("累计缺页"))}</i><b data-k="faults"></b></span>`,
+        `<span class="wsv-stat"><i>${esc(translate("下限"))}</i><b data-k="min"></b></span>`,
+        `<span class="wsv-stat"><i>${esc(translate("上限"))}</i><b data-k="max"></b></span>`,
+      ].join("");
+      statsBuiltFor = targetPid;
+    }
+    const mbFmt = (v) => `${v.toFixed(1)} MB`;
+    tweenNumber(statsEl.querySelector('b[data-k="ws"]'), s.ws_bytes / 1048576, mbFmt);
+    tweenNumber(statsEl.querySelector('b[data-k="peak"]'), s.ws_peak_bytes / 1048576, mbFmt);
+    tweenNumber(statsEl.querySelector('b[data-k="faults"]'), s.page_faults, (v) => String(Math.round(v)));
+    tweenNumber(statsEl.querySelector('b[data-k="min"]'), s.limits.min_bytes / 1048576, mbFmt, { flash: true });
+    tweenNumber(statsEl.querySelector('b[data-k="max"]'), s.limits.max_bytes / 1048576, mbFmt, { flash: true });
+    if (document.activeElement !== minIn) minIn.value = String(Math.max(1, Math.round(s.limits.min_bytes / 1048576)));
+    if (document.activeElement !== maxIn) maxIn.value = String(Math.max(1, Math.round(s.limits.max_bytes / 1048576)));
     const dis = !s.writable;
     trimBtn.disabled = dis;
     applyBtn.disabled = dis;
@@ -227,21 +298,48 @@ export async function mount(el) {
         <span>${translate("峰值 {a}", { a: sy.commit_peak_h })}</span>
         <span>${translate("物理可用 {a} / {b}", { a: sy.phys_avail_h, b: sy.phys_total_h })}</span>
       </div>`;
-    const rows = (sy.pagefiles || []).map((p) => `
-      <tr>
-        <td class="mono">${esc(p.name)}</td>
-        <td class="num">${mb(p.total)} MB</td>
-        <td class="num">${mb(p.in_use)} MB</td>
-        <td class="num">${mb(p.peak)} MB</td>
-      </tr>`).join("");
-    pagefilesEl.innerHTML = rows ? `
-      <table class="as-table wsv-tbl">
-        <thead><tr>
-          <th>${translate("页面文件")}</th><th>${translate("总量")}</th>
-          <th>${translate("使用中")}</th><th>${translate("峰值")}</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>` : `<p class="table-meta">${translate("未列出页面文件")}</p>`;
+    // pagefile rows: skeleton built once per name-set, cells roll to targets
+    // (re-innerHTML on every poll would replay row entrance animations)
+    const list = sy.pagefiles || [];
+    const sig = list.map((p) => p.name).join("|");
+    if (!list.length) {
+      pagefilesEl.innerHTML = `<p class="table-meta">${translate("未列出页面文件")}</p>`;
+      pfRows.clear();
+      pagefilesEl.dataset.sig = "";
+      return;
+    }
+    if (pagefilesEl.dataset.sig !== sig) {
+      pagefilesEl.innerHTML = `
+        <table class="as-table wsv-tbl">
+          <thead><tr>
+            <th>${translate("页面文件")}</th><th>${translate("总量")}</th>
+            <th>${translate("使用中")}</th><th>${translate("峰值")}</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>`;
+      const tbody = pagefilesEl.querySelector("tbody");
+      pfRows.clear();
+      for (const p of list) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td class="mono">${esc(p.name)}</td>`
+          + `<td class="num"><b data-k="total"></b></td>`
+          + `<td class="num"><b data-k="in_use"></b></td>`
+          + `<td class="num"><b data-k="peak"></b></td>`;
+        tbody.appendChild(tr);
+        const cells = {};
+        for (const k of ["total", "in_use", "peak"]) cells[k] = tr.querySelector(`b[data-k="${k}"]`);
+        pfRows.set(p.name, cells);
+      }
+      pagefilesEl.dataset.sig = sig;
+    }
+    const mbFmt = (v) => `${v.toFixed(1)} MB`;
+    for (const p of list) {
+      const cells = pfRows.get(p.name);
+      if (!cells) continue;
+      tweenNumber(cells.total, p.total / 1048576, mbFmt);
+      tweenNumber(cells.in_use, p.in_use / 1048576, mbFmt, { flash: true });
+      tweenNumber(cells.peak, p.peak / 1048576, mbFmt, { flash: true });
+    }
   }
 
   function renderLog() {
