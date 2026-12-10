@@ -127,6 +127,8 @@ export async function mount(el) {
       lastFaults = null;
       lastFaultsAt = null;
       spark.length = 0;
+      sparkShiftAt = null;
+      cancelAnimationFrame(sparkRaf);
       statsBuiltFor = null;   // rebuild chips for the new target (no cross-process tween)
       loadAll(true);
     },
@@ -139,6 +141,19 @@ export async function mount(el) {
   });
 
   /* ---- sparkline: differential of PageFaultCount over real elapsed time ---- */
+  // Live-chart motion: each pushed sample slides the whole line one slot left
+  // (the newest point glides in from beyond the right edge), matching the
+  // tweened behavior of the other line charts. Duration honors --motion-scale.
+  const SHIFT_MS = 180;
+  let sparkShiftAt = null;   // push that started the current slide (null = settled)
+  let sparkRaf = 0;
+  let hoverIdx = -1;
+
+  function motionScale() {
+    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale"));
+    return Number.isFinite(v) ? v : 1;
+  }
+
   function drawSpark() {
     const ctx = sparkEl.getContext("2d");
     const w = sparkEl.width, h = sparkEl.height;
@@ -152,9 +167,20 @@ export async function mount(el) {
     const max = Math.max(10, q * 1.25);
     const step = w / (SPARK_N - 1);
     const off = SPARK_N - spark.length;
+    let shift = 0;
+    if (sparkShiftAt !== null) {
+      const k = Math.min(1, (performance.now() - sparkShiftAt) / (SHIFT_MS * motionScale()));
+      shift = (1 - k * (2 - k)) * step;   // ease-out quad: old slot -> new slot
+      if (k < 1) {
+        cancelAnimationFrame(sparkRaf);
+        sparkRaf = requestAnimationFrame(drawSpark);
+      } else {
+        sparkShiftAt = null;
+      }
+    }
     ctx.beginPath();
     spark.forEach((v, i) => {
-      const x = (off + i) * step;
+      const x = (off + i) * step + shift;
       const y = h - 3 - (Math.min(v, max) / max) * (h - 8);
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     });
@@ -162,14 +188,14 @@ export async function mount(el) {
     ctx.strokeStyle = accent.trim();
     ctx.lineWidth = 1.6;
     ctx.stroke();
-    ctx.lineTo(w, h);
-    ctx.lineTo(off * step, h);
+    ctx.lineTo(w + shift, h);
+    ctx.lineTo(off * step + shift, h);
     ctx.closePath();
     ctx.fillStyle = "rgba(102, 204, 255, 0.10)";
     ctx.fill();
     // hover crosshair: nearest sample value with a marker dot
     if (hoverIdx >= 0 && hoverIdx < spark.length) {
-      const x = (off + hoverIdx) * step;
+      const x = (off + hoverIdx) * step + shift;
       const y = h - 3 - (Math.min(spark[hoverIdx], max) / max) * (h - 8);
       ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
       ctx.lineWidth = 1;
@@ -188,7 +214,6 @@ export async function mount(el) {
     }
   }
 
-  let hoverIdx = -1;
   sparkEl.addEventListener("mousemove", (e) => {
     const rect = sparkEl.getBoundingClientRect();
     const off = SPARK_N - spark.length;
@@ -214,6 +239,7 @@ export async function mount(el) {
       if (dt <= POLL_MS * 2.5) {
         spark.push(Math.max(0, (f - lastFaults) / dt * 1000));
         while (spark.length > SPARK_N) spark.shift();
+        sparkShiftAt = performance.now();   // slide the window one slot left
       }
     }
     lastFaults = f;
