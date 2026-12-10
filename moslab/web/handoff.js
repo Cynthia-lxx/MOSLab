@@ -41,7 +41,16 @@ export const TARGETS = {
     { feature: "addressspace", labelKey: "nav.b.addr" },
     { feature: "scheduling", labelKey: "nav.pt.sched" },
     { feature: "wsview", labelKey: "nav.mm.wsview" },
+    { feature: "wslab", labelKey: "nav.mm.wslab" },
     { feature: "sharedmem", labelKey: "nav.mm.sharedmem" },
+    { feature: "syncobjects", labelKey: "nav.pt.sync" },
+  ],
+  // Module image (base name + optional full path + owning pid); consumed by the
+  // module-centric views, which preselect the pid and flash matching rows
+  module: [
+    { feature: "wsview", labelKey: "nav.mm.wsview" },
+    { feature: "sharedmem", labelKey: "nav.mm.sharedmem" },
+    { feature: "addressspace", labelKey: "nav.b.addr" },
   ],
   // Process image / file path → future features like a PE analyzer append here:
   // image: [{ feature: "peviewer", labelKey: "nav.b.pe" }],

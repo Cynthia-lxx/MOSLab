@@ -32,10 +32,17 @@ function pct(part, whole) {
   return whole ? Math.round((part / whole) * 100) : 0;
 }
 
+function modBase(path) {
+  return String(path || "").split(/[\\/]/).pop();
+}
+
 export async function mount(el) {
+  // Handoff claim: process objects preselect the picker; module objects preselect
+  // the pid and flash the matching module row once the deep scan renders it
   const handed = claim("wsview");
-  const deepPid = (handed?.type === "process" && handed.payload?.pid)
+  const deepPid = ((handed?.type === "process" || handed?.type === "module") && handed.payload?.pid)
     || Number(query().get("pid") || 0) || null;
+  let hitModule = handed?.type === "module" ? String(handed.payload?.name || "") : "";
   let targetPid = null;
   let targetName = "";
   let deepData = null;       // last scan result for the current target
@@ -169,14 +176,17 @@ export async function mount(el) {
       const n = hist[b] || 0;
       return `<span class="wsv-mini" style="--h:${Math.round((n / max) * 100)}%" title="${esc(translate("由 {n} 个进程共享的页数", { n: b }))}"></span>`;
     }).join("");
+    const sendAttr = esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: m.name, path: m.path } }));
     return `
-      <tr>
+      <tr data-handoff="${sendAttr}" data-mod="${esc(m.name)}">
         <td class="mono mod" title="${esc(m.path)}">${esc(m.name)}</td>
         <td class="num">${m.pages}</td>
         <td class="num sh">${m.shared}</td>
         <td class="num">${m.private}</td>
         <td>${markerChips(m) || "—"}</td>
         <td><span class="wsv-minibars"${max > 1 ? "" : " data-flat"}>${mini}</span></td>
+        <td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
+                title="${translate("发送到其他功能")}">⇒</button></td>
       </tr>`;
   }
 
@@ -187,14 +197,18 @@ export async function mount(el) {
         <thead><tr>
           <th>${translate("模块")}</th><th>${translate("工作集页")}</th><th>${translate("共享")}</th>
           <th>${translate("独占")}</th><th>${translate("标记")}</th><th>${translate("共享计数")}</th>
+          <th></th>
         </tr></thead>
         <tbody>${rows.map(moduleRowHtml).join("")}</tbody>
       </table>`;
   }
 
   function regionRowHtml(r) {
+    const modSend = r.module
+      ? ` data-handoff="${esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: modBase(r.module), path: r.module } }))}" data-mod="${esc(modBase(r.module))}"`
+      : "";
     return `
-      <tr>
+      <tr${modSend}>
         <td class="mono">${esc(r.base)}</td>
         <td>${esc(r.size_h)}</td>
         <td><span class="as-tag">${esc(r.type)}</span></td>
@@ -204,6 +218,17 @@ export async function mount(el) {
         <td class="num sh">${r.shared}</td>
         <td>${markerChips(r) || "—"}</td>
       </tr>`;
+  }
+
+  /* Module handoff consumption: flash the first row matching the sent module
+     (module table first, then region rows) and bring it into view, once */
+  function applyModuleHit(scope) {
+    if (!hitModule) return;
+    const hit = [...scope.querySelectorAll("[data-mod]")].find((tr) => tr.dataset.mod === hitModule);
+    if (!hit) return;
+    hitModule = "";
+    hit.classList.add("handoff-hit");
+    hit.scrollIntoView({ block: "center" });
   }
 
   function appendRegionRows() {
@@ -276,6 +301,7 @@ export async function mount(el) {
     deepBodyEl.innerHTML = (renderProtect(r.protect_hist) || "")
       + renderModules(r.modules);
     renderRegionsTable();
+    applyModuleHit(deepBodyEl);
     scanBtn.textContent = translate("重新扫描");
     scanBtn.title = translate("丢弃缓存并重新执行深度扫描");
     scanBtn.dataset.cached = cached ? "1" : "0";

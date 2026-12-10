@@ -13,6 +13,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
+import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 
 function appear(el) {
@@ -115,6 +116,15 @@ export async function mount(el) {
   let expandedPid = null;
   let handleDetail = null;    // { key, data } expanded handle detail
   let scanning = false;
+
+  /* Handoff claim: a process sent from Processes (or others) prefills the scan
+     filter; the deep scan itself stays a manual trigger */
+  const handed = claim("syncobjects");
+  if (handed?.type === "process" && handed.payload) {
+    const q = String(handed.payload.name || handed.payload.pid || "");
+    searchEl.value = q;
+    procQuery = q.trim().toLowerCase();
+  }
 
   /* ================= Lab bench ================= */
 
@@ -249,18 +259,24 @@ export async function mount(el) {
     </div>`;
     html += shown.map((p) => {
       const open = expandedPid === p.pid;
+      const sendAttr = esc(JSON.stringify({ type: "process", payload: { pid: p.pid, name: p.name } }));
       return `
-      <div class="proc-row sync-prow${open ? " on" : ""}" data-pid="${p.pid}">
+      <div class="proc-row sync-prow${open ? " on" : ""}" data-pid="${p.pid}" data-handoff="${sendAttr}">
         <span class="nm mono">${esc(p.name)} <span class="dim">${p.pid}</span></span>
         <span class="mono num">${p.total.toLocaleString()}</span>
         ${types.map((t) => `<span class="mono num${p.counts[t] ? "" : " dim"}">${(p.counts[t] ?? 0).toLocaleString()}</span>`).join("")}
+        <button type="button" class="handoff-btn" data-send="${sendAttr}"
+                title="${translate("发送到其他功能")}">⇒</button>
       </div>
       ${open ? `<div class="sync-hwrap" data-hwrap="${p.pid}"><div class="loading-row">${translate("加载中…")}</div></div>` : ""}`;
     }).join("");
     if (!shown.length) html += `<div class="sync-placeholder">${translate("无匹配进程")}</div>`;
     procsEl.innerHTML = html;
     procsEl.querySelectorAll(".sync-prow").forEach((row) => {
-      row.addEventListener("click", () => toggleProc(Number(row.dataset.pid)));
+      row.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-send]")) return;   // handoff clicks don't expand the process
+        toggleProc(Number(row.dataset.pid));
+      });
     });
     bindHandleRows();
   }

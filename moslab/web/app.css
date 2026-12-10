@@ -1507,6 +1507,20 @@ html, body {
   to { opacity: 1; transform: translateY(-50%) scale(1); }
 }
 
+/* Handoff in dense tables: static send button in a dedicated narrow cell
+   (revealed on row hover) + the handoff-hit flash when a delivered object
+   highlights its matching row on the receiving page */
+.handoff-btn.inline { position: static; }
+.handoff-td { width: 26px; text-align: right; }
+.as-table tr:hover .handoff-btn, .as-table tr:focus-within .handoff-btn { opacity: 1; }
+.handoff-hit {
+  animation: handoff-hit-flash calc(1400ms * var(--motion-scale, 1)) ease-out;
+}
+@keyframes handoff-hit-flash {
+  0%, 55% { background: color-mix(in srgb, var(--ui-accent) 20%, transparent); }
+  100% { background: transparent; }
+}
+
 /* PE analyzer: the top file-selection area is collapsible (auto-collapses after a successful parse, yielding vertical space to the results area) */
 #pe-top.collapsed .page-head,
 #pe-top.collapsed .pe-top-extra { display: none; }

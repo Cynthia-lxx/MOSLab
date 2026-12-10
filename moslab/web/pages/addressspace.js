@@ -33,11 +33,17 @@ function esc(s) {
   }[c]));
 }
 
+function modBase(path) {
+  return String(path || "").split(/[\\/]/).pop();
+}
+
 export async function mount(el) {
-  // Handoff claim: process objects delivered by senders like Processes take priority over the ?pid= deep link (a fresher intent)
+  // Handoff claim: process objects preselect the picker; module objects preselect
+  // the pid and flash the matching region rows as they render
   const handed = claim("addressspace");
-  const deepPid = (handed?.type === "process" && handed.payload?.pid)
+  const deepPid = ((handed?.type === "process" || handed?.type === "module") && handed.payload?.pid)
     || Number(query().get("pid") || 0) || null;
+  let hitModule = handed?.type === "module" ? String(handed.payload?.name || "") : "";
   let targetPid = null;
   let targetName = "";
   let autoTimer = null;
@@ -143,9 +149,13 @@ export async function mount(el) {
   function regionRowHtml(row) {
     const modInspect = row.module_base
       ? ` data-inspect="m:${targetPid}:${row.module_base}"` : "";
+    // Module handoff: rows attributed to a module carry the object (right-click to send)
+    const modSend = row.module
+      ? ` data-handoff="${esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: modBase(row.module), path: row.module } }))}" data-mod="${esc(modBase(row.module))}"`
+      : "";
     const pt = row.protect.replace("+", "");
     return `
-      <tr class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
+      <tr${modSend} class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
         <td class="mono" data-inspect="a:${row.base}">${esc(row.base)}</td>
         <td data-inspect="s:${row.size}">${esc(row.size_h)}</td>
         <td><span class="as-tag st-${esc(row.state)}">${esc(row.state)}</span></td>
@@ -184,6 +194,15 @@ export async function mount(el) {
       bindRowEvents(tr);
       tbody.appendChild(tr);
       domRows++;
+    }
+    // Module handoff consumption: flash the first rendered row matching the sent module
+    if (hitModule) {
+      const hit = [...tbody.querySelectorAll("[data-mod]")].find((tr) => tr.dataset.mod === hitModule);
+      if (hit) {
+        hitModule = "";
+        hit.classList.add("handoff-hit");
+        hit.scrollIntoView({ block: "center" });
+      }
     }
     // Prompt dropping: when DOM rows exceed the cap, remove the oldest rows (no accumulation when pulling start to end)
     if (domRows > maxRows()) {

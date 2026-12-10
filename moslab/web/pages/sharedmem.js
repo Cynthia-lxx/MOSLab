@@ -40,10 +40,17 @@ function hhmmss(ts) {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+function modBase(path) {
+  return String(path || "").split(/[\\/]/).pop();
+}
+
 export async function mount(el) {
+  // Handoff claim: process objects preselect the pickers; module objects preselect
+  // the pid and flash the matching row once the compare / I&D tables render
   const handed = claim("sharedmem");
-  const deepPid = (handed?.type === "process" && handed.payload?.pid)
+  const deepPid = ((handed?.type === "process" || handed?.type === "module") && handed.payload?.pid)
     || Number(query().get("pid") || 0) || null;
+  let hitModule = handed?.type === "module" ? String(handed.payload?.name || "") : "";
 
   installInspector();
 
@@ -173,6 +180,17 @@ export async function mount(el) {
       pushLog(`${path.split("/").pop()} ${translate("失败")}, ${e.message}`);
       return null;
     }
+  }
+
+  /* Module handoff consumption: flash the first row matching the sent module and
+     bring it into view (once per delivered object) */
+  function applyModuleHit(scope) {
+    if (!hitModule) return;
+    const hit = [...scope.querySelectorAll("[data-mod]")].find((tr) => tr.dataset.mod === hitModule);
+    if (!hit) return;
+    hitModule = "";
+    hit.classList.add("handoff-hit");
+    hit.scrollIntoView({ block: "center" });
   }
 
   /* ---- section 1: named shared section ---- */
@@ -377,12 +395,15 @@ export async function mount(el) {
   });
 
   function cmpRowHtml(row, pidsHeader) {
+    const pid0 = pidsHeader.find((p) => row.procs[p]) ?? "";
+    const sendAttr = esc(JSON.stringify({ type: "module", payload: { pid: pid0, name: modBase(row.module) } }));
     const cells = pidsHeader.map((pid) => {
       const v = row.procs[pid];
       return `<td class="mono">${v ? `${pid}, ${v.shared} / ${v.pages}` : "-"}</td>`;
     }).join("");
     const total = Object.values(row.procs).reduce((a, v) => a + v.shared, 0);
-    return `<tr><td>${esc(row.module)}</td><td class="mono"><b>${total}</b></td>${cells}</tr>`;
+    return `<tr data-handoff="${sendAttr}" data-mod="${esc(modBase(row.module))}"><td>${esc(row.module)}</td><td class="mono"><b>${total}</b></td>${cells}<td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
+            title="${translate("发送到其他功能")}">⇒</button></td></tr>`;
   }
 
   el.querySelector("#smm-cmp-run").addEventListener("click", async () => {
@@ -411,10 +432,12 @@ export async function mount(el) {
         <thead><tr>
           <th>${translate("模块")}</th><th>${translate("合计共享")}</th>
           ${pidsHeader.map((p) => `<th>pid ${esc(p)}</th>`).join("")}
+          <th></th>
         </tr></thead>
         <tbody>${r.modules.map((m) => cmpRowHtml(m, pidsHeader)).join("")}</tbody>
       </table>
       <div class="wsv-split-legend">${translate("单元格为 共享页数 / 模块总驻留页")}</div>`;
+    applyModuleHit(cmpOut);
     pushLog(`${translate("对比完成")} ${r.modules.length} ${translate("模块")}`);
   });
 
@@ -448,15 +471,21 @@ export async function mount(el) {
         <thead><tr>
           <th>${translate("模块")}</th><th>${translate("执行页")}</th><th>${translate("只读页")}</th>
           <th>${translate("可写页")}</th><th>${translate("共享页")}</th><th>${translate("私有页")}</th>
+          <th></th>
         </tr></thead>
-        <tbody>${r.modules.map((m) =>
-          `<tr><td title="${esc(m.path)}">${esc(m.name)}</td>
+        <tbody>${r.modules.map((m) => {
+          const sendAttr = esc(JSON.stringify({ type: "module", payload: { pid: r.pid, name: m.name, path: m.path } }));
+          return `<tr data-handoff="${sendAttr}" data-mod="${esc(m.name)}"><td title="${esc(m.path)}">${esc(m.name)}</td>
            <td class="mono"><b>${m.exec}</b></td><td class="mono">${m.readonly}</td>
-           <td class="mono">${m.readwrite}</td><td class="mono">${m.shared}</td><td class="mono">${m.private}</td></tr>`).join("")}</tbody>
+           <td class="mono">${m.readwrite}</td><td class="mono">${m.shared}</td><td class="mono">${m.private}</td>
+           <td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
+                   title="${translate("发送到其他功能")}">⇒</button></td></tr>`;
+        }).join("")}</tbody>
       </table>`;
     const set = (k, v) => { const b = iddOut.querySelector(`[data-k="${k}"]`); if (b) b.textContent = v; };
     set("e", tot.exec); set("ro", tot.readonly); set("rw", tot.readwrite);
     set("sh", tot.shared); set("pv", tot.private);
+    applyModuleHit(iddOut);
     pushLog(`${translate("I&D 扫描完成")} pid ${r.pid}, ${r.modules.length} ${translate("模块")}`);
   });
 
