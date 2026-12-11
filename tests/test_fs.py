@@ -129,3 +129,89 @@ def test_write_read_roundtrip(tmp_path):
     assert out["hex"] == b"hello!".hex()
     with pytest.raises(MoslabError):
         fs.write_bytes(str(p), 0, "x" * (fs.WRITE_PAYLOAD_MAX + 1))
+
+
+# ---------------------------------------------------------------- synthetic MFT
+
+def _build_mft_record():
+    """A minimal 1 KiB FILE record: $STANDARD_INFORMATION (resident) +
+    $FILE_NAME (resident), fixup array laid out per the 512-byte sectors."""
+    rec = bytearray(1024)
+    rec[0:4] = b"FILE"
+    rec[4:6] = (48).to_bytes(2, "little")      # USA offset
+    rec[6:8] = (3).to_bytes(2, "little")       # USA count (1024/512 + 1)
+    rec[16:18] = (1).to_bytes(2, "little")     # sequence
+    rec[18:20] = (1).to_bytes(2, "little")     # link count
+    rec[20:22] = (56).to_bytes(2, "little")    # attrs offset @0x14
+    rec[22:24] = (1).to_bytes(2, "little")     # flags: in use
+    rec[28:32] = (1024).to_bytes(4, "little")  # allocated @0x1C
+
+    def resident_attr(atype, value):
+        head = bytearray(24)
+        head[0:4] = atype.to_bytes(4, "little")
+        head[4:8] = (24 + len(value)).to_bytes(4, "little")
+        head[8] = 0                            # resident
+        head[9] = 0                            # name length
+        head[10:12] = (24).to_bytes(2, "little")
+        head[16:20] = len(value).to_bytes(4, "little")
+        head[20:22] = (24).to_bytes(2, "little")
+        return bytes(head) + bytes(value)
+
+    si_value = (
+        (130000000000000000).to_bytes(8, "little")
+        + (130000000000000001).to_bytes(8, "little")
+        + (130000000000000002).to_bytes(8, "little")
+        + (130000000000000003).to_bytes(8, "little")
+    )
+    fn_value = (
+        (0xD9411).to_bytes(8, "little")        # parent reference
+        + b"\x00" * 32                          # four FILETIMEs
+        + (1024).to_bytes(8, "little")          # allocated
+        + (64).to_bytes(8, "little")            # real size
+        + (0).to_bytes(4, "little")             # flags
+        + bytes([5, 3])                         # name length, namespace (Win32)
+        + "a.txt".encode("utf-16-le")
+    )
+    attrs = resident_attr(0x10, si_value) + resident_attr(0x30, fn_value)
+    rec[56:56 + len(attrs)] = attrs
+    rec[24:28] = (56 + len(attrs)).to_bytes(4, "little")   # bytes in use @0x18
+
+    rec[48:50] = b"\x11\x22"                   # USA check word
+    rec[50:52] = b"\xaa\xbb"                   # stored fixup 1
+    rec[52:54] = b"\xcc\xdd"                   # stored fixup 2
+    rec[510:512] = b"\x11\x22"                 # sector tail 1 (pre-apply)
+    rec[1022:1024] = b"\x11\x22"               # sector tail 2
+    return bytes(rec)
+
+
+def test_parse_mft_record_offsets():
+    rec = _build_mft_record()
+    for start in (12, 16):                     # both FileRecordBuffer layout variants
+        raw = (123).to_bytes(8, "little") + (1024).to_bytes(4, "little") + b"\x00" * (start - 12) + rec
+        r = fs._parse_mft_record(raw, 123)
+        assert r["matched"] and r["returned"] == 123
+        assert r["fixup"]["valid"]
+        assert r["bytes_in_use"] > 56
+        types = [a["type"] for a in r["attributes"]]
+        assert "0x10" in types and "0x30" in types
+        si = next(a for a in r["attributes"] if a["type"] == "0x10")
+        assert si["resident"] and si["times"]["created"] is not None
+        fn = next(a for a in r["attributes"] if a["type"] == "0x30")
+        assert fn["file_name"]["name"] == "a.txt"
+        assert fn["file_name"]["parent_ref"] == 0xD9411
+        assert fn["file_name"]["real_size"] == 64
+
+
+def test_parse_mft_record_no_signature():
+    raw = (1).to_bytes(8, "little") + (1024).to_bytes(4, "little") + b"\x00" * 2048
+    with pytest.raises(MoslabError):
+        fs._parse_mft_record(raw, 1)
+
+
+def test_parse_runs():
+    buf = bytes([0x11, 8, 100, 0x00])          # L=1 O=1: length 8, delta +100, end
+    runs = fs._parse_runs(buf, 0)
+    assert runs == [{"lcn_delta": 100, "lcn": 100, "clusters": 8}]
+    buf = bytes([0x21, 16, 0, 0, 0, 0, 0x00])  # L=2 O=0 (sparse hole)
+    runs = fs._parse_runs(buf, 0)
+    assert runs == [{"lcn_delta": 0, "lcn": 0, "clusters": 16}]

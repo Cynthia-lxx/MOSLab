@@ -533,32 +533,75 @@ def _decode_attribute(record: bytes, pos: int) -> dict | None:
         voff = int.from_bytes(record[pos + 20: pos + 22], "little")
         attr["value_size"] = vlen
         value = record[pos + voff: pos + voff + vlen]
-        if atype == 0x10 and vlen >= 48:   # $STANDARD_INFORMATION: four FILETIMEs
+        if atype == 0x10 and vlen >= 32:   # $STANDARD_INFORMATION: four FILETIMEs at value[0:32] (real records are 48+ bytes on Vista+)
             attr["times"] = {
-                "created": _ticks_to_iso(int.from_bytes(value[4:12], "little")),
-                "accessed": _ticks_to_iso(int.from_bytes(value[12:20], "little")),
-                "mft_modified": _ticks_to_iso(int.from_bytes(value[20:28], "little")),
-                "mft_accessed": _ticks_to_iso(int.from_bytes(value[28:36], "little")),
+                "created": _ticks_to_iso(int.from_bytes(value[0:8], "little")),
+                "accessed": _ticks_to_iso(int.from_bytes(value[8:16], "little")),
+                "mft_modified": _ticks_to_iso(int.from_bytes(value[16:24], "little")),
+                "mft_accessed": _ticks_to_iso(int.from_bytes(value[24:32], "little")),
             }
-        elif atype == 0x30 and vlen >= 64:   # $FILE_NAME
+        elif atype == 0x30 and vlen >= 62:   # $FILE_NAME
             parent = int.from_bytes(value[0:8], "little") & 0xFFFFFFFFFFFF
-            fn_real = int.from_bytes(value[56:64], "little")
-            nl = value[64]
-            ns = value[65]
-            raw = value[66: 66 + nl * 2]
+            fn_real = int.from_bytes(value[48:56], "little")
+            nl = value[60]
+            ns = value[61]
+            raw = value[62: 62 + nl * 2]
             attr["file_name"] = {"parent_ref": parent, "name": raw.decode("utf-16-le", "replace"),
                                  "namespace": ns, "real_size": fn_real}
         return attr
 
-    # non-resident header
+    # non-resident header (run list offset at +32, sizes at +36/+44)
     start_vcn = int.from_bytes(record[pos + 16: pos + 24], "little", signed=True)
     run_off = int.from_bytes(record[pos + 32: pos + 34], "little")
-    alloc = int.from_bytes(record[pos + 40: pos + 48], "little")
-    real = int.from_bytes(record[pos + 48: pos + 56], "little")
+    alloc = int.from_bytes(record[pos + 36: pos + 44], "little")
+    real = int.from_bytes(record[pos + 44: pos + 52], "little")
     attr.update({"start_vcn": start_vcn, "alloc_size": alloc, "real_size": real})
     if run_off and run_off < length:
         attr["runs"] = _parse_runs(record[pos: pos + length], run_off)
     return attr
+
+
+def _parse_mft_record(raw: bytes, requested: int) -> dict:
+    """Parse the FSCTL_GET_NTFS_FILE_RECORD output: 8-byte returned number,
+    4-byte record length, then the record body (FileRecordBuffer sits at byte
+    offset 12; locate the FILE magic defensively so padding variants survive)."""
+    returned = int.from_bytes(raw[0:8], "little")
+    reclen = int.from_bytes(raw[8:12], "little")
+    sig = raw.find(b"FILE", 8, 8 + 64)
+    if sig < 0:
+        raise MoslabError("parse_error", "Unexpected MFT record signature",
+                          {"head": raw[8:40].hex()})
+    record = bytearray(raw[sig: sig + reclen])
+
+    usa_offset = int.from_bytes(record[4:6], "little")
+    usa_count = int.from_bytes(record[6:8], "little")
+    fixup = _apply_fixups(record, usa_offset, usa_count)
+    # FILE record header: attrs offset @0x14, bytes in use @0x18
+    attrs_off = int.from_bytes(record[20:22], "little")
+    in_use = int.from_bytes(record[24:28], "little")
+
+    attrs: list[dict] = []
+    pos = attrs_off
+    while pos + 8 <= in_use and pos + 8 <= len(record):
+        attr = _decode_attribute(bytes(record), pos)
+        if attr is None or attr.get("type") == "end":
+            break
+        attrs.append(attr)
+        nxt = int.from_bytes(record[pos + 4: pos + 8], "little")
+        if nxt <= 0:
+            break
+        pos += nxt
+
+    return {
+        "available": True,
+        "requested": requested,
+        "returned": returned,
+        "matched": returned == requested,
+        "record_bytes": reclen,
+        "bytes_in_use": in_use,
+        "fixup": fixup,
+        "attributes": attrs,
+    }
 
 
 def mft_record(path: str) -> dict:
@@ -600,43 +643,9 @@ def mft_record(path: str) -> dict:
         )
         if not ok:
             raise MoslabError("query_failed", "FSCTL_GET_NTFS_FILE_RECORD failed", {"win32": _win_err()})
-        returned = int.from_bytes(out.raw[0:8], "little")
-        reclen = int.from_bytes(out.raw[8:12], "little")
-        record = bytearray(out.raw[16: 16 + reclen])
+        return _parse_mft_record(out.raw, idx)
     finally:
         kernel32.CloseHandle(vh)
-
-    if record[0:4] not in (b"FILE", b"INDX"):
-        raise MoslabError("parse_error", "Unexpected MFT record signature", {"signature": record[0:4].decode("latin1")})
-
-    usa_offset = int.from_bytes(record[4:6], "little")
-    usa_count = int.from_bytes(record[6:8], "little")
-    fixup = _apply_fixups(record, usa_offset, usa_count)
-    attrs_off = int.from_bytes(record[24:26], "little")
-    in_use = int.from_bytes(record[32:36], "little")
-
-    attrs: list[dict] = []
-    pos = attrs_off
-    while pos + 8 <= in_use and pos + 8 <= len(record):
-        attr = _decode_attribute(bytes(record), pos)
-        if attr is None or attr.get("type") == "end":
-            break
-        attrs.append(attr)
-        nxt = int.from_bytes(record[pos + 4: pos + 8], "little")
-        if nxt <= 0:
-            break
-        pos += nxt
-
-    return {
-        "available": True,
-        "requested": idx,
-        "returned": returned,
-        "matched": returned == idx,
-        "record_bytes": reclen,
-        "bytes_in_use": in_use,
-        "fixup": fixup,
-        "attributes": attrs,
-    }
 
 
 # ---------------------------------------------------------------- experiment lab

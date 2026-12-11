@@ -34,9 +34,12 @@ function fmtBytes(n) {
   return `${(n / 1073741824).toFixed(2)} GiB`;
 }
 
-function chip(label, val, tip = "") {
-  return `<span class="wsv-stat"${tip ? ` title="${esc(tip)}"` : ""}>`
-    + `<i>${esc(label)}</i><b>${esc(val)}</b></span>`;
+function kvTable(rows) {
+  /* Multi-field data renders as a key-value table, never as loose inline
+     chips (a standing user rule: tabulate or visualize, no card soup). */
+  return `<div class="fa-kv">` + rows.map(([k, v, tip = "", mono = false]) =>
+    `<div class="fa-kv-row"${tip ? ` title="${esc(tip)}"` : ""}><span class="k">${esc(k)}</span><span class="v${mono ? " mono" : ""}">${esc(v)}</span></div>`
+  ).join("") + `</div>`;
 }
 
 function shortTime(iso) {
@@ -117,10 +120,10 @@ export async function mount(el) {
             <span class="sync-scan-meta mono" id="fa-ov-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
-            <div class="wsv-stats" id="fa-ov"></div>
+            <div id="fa-ov"></div>
             <div class="fa-sub"><h4>${translate("命名流")}</h4><div id="fa-streams" class="fa-table"></div></div>
             <div class="fa-sub"><h4>${translate("硬链接路径")}</h4><div id="fa-links" class="fa-table"></div></div>
-            <div class="fa-sub"><h4>${translate("reparse 点")}</h4><div id="fa-reparse" class="wsv-stats"></div></div>
+            <div class="fa-sub"><h4>${translate("reparse 点")}</h4><div id="fa-reparse"></div></div>
           </div></div>
         </section>
         <section class="sync-sec" id="fa-sec-mft">
@@ -145,7 +148,7 @@ export async function mount(el) {
             <div class="fa-sub">
               <h4>${translate("共享模式冲突")}</h4>
               <div class="ipc-controls">
-                <select id="fa-share" title="${translate("探测与占用的共享模式")}">
+                <select id="fa-share" class="ipc-speed" title="${translate("探测与占用的共享模式")}">
                   ${SHARE_OPTS.map(([v, l]) => `<option value="${v}">${translate(l)}</option>`).join("")}
                 </select>
                 <button id="fa-hold" type="button" class="as-btn" title="${translate("长持一个句柄作为占用方，另一把句柄的打开结果取决于共享模式")}">${translate("占用句柄")}</button>
@@ -157,9 +160,9 @@ export async function mount(el) {
               <h4>${translate("区域锁")}</h4>
               <div class="ipc-controls">
                 <span class="ipc-strat-label">${translate("偏移")}</span>
-                <input id="fa-lk-off" class="mono" type="number" value="0" min="0" title="${translate("锁区域起始字节")}">
+                <input id="fa-lk-off" class="mono ipc-term" type="number" value="0" min="0" title="${translate("锁区域起始字节")}">
                 <span class="ipc-strat-label">${translate("长度")}</span>
-                <input id="fa-lk-len" class="mono" type="number" value="16" min="1" title="${translate("锁区域字节数")}">
+                <input id="fa-lk-len" class="mono ipc-term" type="number" value="16" min="1" title="${translate("锁区域字节数")}">
                 <button id="fa-lock" type="button" class="as-btn" title="${translate("LockFileEx 独占立即失败式区域锁")}">${translate("加锁")}</button>
                 <button id="fa-unlock" type="button" class="as-btn" title="${translate("解除同参数的区域锁")}">${translate("解锁")}</button>
                 <button id="fa-tryread" type="button" class="as-btn" title="${translate("第二把独立句柄读该区域，锁上的区域返回错误 33")}">${translate("读探测")}</button>
@@ -169,9 +172,9 @@ export async function mount(el) {
               <h4>${translate("内容写入")}</h4>
               <div class="ipc-controls">
                 <span class="ipc-strat-label">${translate("偏移")}</span>
-                <input id="fa-w-off" class="mono" type="number" value="0" min="0" title="${translate("写入起始字节")}">
+                <input id="fa-w-off" class="mono ipc-term" type="number" value="0" min="0" title="${translate("写入起始字节")}">
                 <span class="ipc-strat-label">${translate("内容")}</span>
-                <input id="fa-w-data" class="mono" type="text" spellcheck="false" title="${translate("按 UTF-8 字节写入")}">
+                <input id="fa-w-data" class="mono ipc-term" type="text" spellcheck="false" title="${translate("按 UTF-8 字节写入")}">
                 <label class="fa-check" title="${translate("截断把文件收缩到写入结束点")}">
                   <input type="checkbox" id="fa-w-trunc">${translate("截断到写入点")}
                 </label>
@@ -242,25 +245,27 @@ export async function mount(el) {
     const flags = (meta.attributes?.flags || []).join(", ") || "—";
     const isDir = (meta.attributes?.flags || []).includes("directory");
     const reparse = meta.reparse;
-    $("fa-ov").innerHTML = [
-      chip(translate("规范路径"), meta.final_path || meta.path, translate("GetFinalPathNameByHandle 的规范形式")),
-      chip(translate("类型"), meta.type ? `${meta.type.name}` : "—", translate("GetFileType 的分类")),
-      chip(translate("大小"), isDir ? "—" : fmtBytes(meta.size)),
-      chip(translate("创建时间"), shortTime(meta.times?.creation)),
-      chip(translate("访问时间"), shortTime(meta.times?.last_access)),
-      chip(translate("修改时间"), shortTime(meta.times?.last_write)),
-      chip(translate("属性"), `${meta.attributes?.raw}（${flags}）`),
-      chip(translate("卷序列号"), meta.volume_serial || "—", translate("来自 GetFileInformationByHandle")),
-      chip(translate("文件索引"), meta.file_index !== undefined ? hex(meta.file_index, 12) : "—",
-        translate("低 48 位即 MFT 记录号，NTFS 的 i-node 对应物")),
-      chip(translate("链接数"), meta.link_count !== undefined ? String(meta.link_count) : "—",
-        translate("指向同一文件的硬链接计数")),
+    $("fa-ov").innerHTML = kvTable([
+      [translate("规范路径"), meta.final_path || meta.path, translate("GetFinalPathNameByHandle 的规范形式"), true],
+      [translate("类型"), meta.type ? meta.type.name : "—", translate("GetFileType 的分类")],
+      [translate("大小"), isDir ? "—" : fmtBytes(meta.size)],
+      [translate("创建时间"), shortTime(meta.times?.creation)],
+      [translate("访问时间"), shortTime(meta.times?.last_access)],
+      [translate("修改时间"), shortTime(meta.times?.last_write)],
+      [translate("属性"), `${meta.attributes?.raw}（${flags}）`, "", true],
+      [translate("卷序列号"), meta.volume_serial || "—", translate("来自 GetFileInformationByHandle"), true],
+      [translate("文件索引"), meta.file_index !== undefined ? hex(meta.file_index, 14) : "—",
+        translate("低 48 位即 MFT 记录号，NTFS 的 i-node 对应物"), true],
+      [translate("链接数"), meta.link_count !== undefined ? String(meta.link_count) : "—",
+        translate("指向同一文件的硬链接计数")],
       ...(meta.handle_error
-        ? [chip(translate("句柄"), `${translate("受限")}（${meta.handle_error.win32}）`,
-          translate("文件被独占打开，索引与链接数不可得"))]
+        ? [[translate("句柄"), `${translate("受限")}（win32 ${meta.handle_error.win32}）`,
+          translate("文件被独占打开，索引与链接数不可得")]]
         : []),
-      ...(reparse ? [chip(translate("reparse"), `${reparse.kind} → ${reparse.substitute || ""}`)] : []),
-    ].join("");
+      ...(reparse && reparse.is_reparse
+        ? [[translate("reparse"), `${reparse.kind} → ${reparse.substitute || ""}`]]
+        : []),
+    ]);
     $("fa-ov-meta").textContent = `${translate("链接数")} ${meta.link_count ?? "—"}`;
 
     /* streams + links (parallel; each may be unavailable, neutral line) */
@@ -283,12 +288,12 @@ export async function mount(el) {
         return;
       }
       if (!r || !r.tag) return;
-      $("fa-reparse").innerHTML = [
-        chip("Tag", r.tag),
-        chip(translate("形态"), r.kind || "—"),
-        chip(translate("替换名"), r.substitute || "—"),
-        chip(translate("显示名"), r.print || "—"),
-      ].join("");
+      $("fa-reparse").innerHTML = kvTable([
+        ["Tag", r.tag, "", true],
+        [translate("形态"), r.kind || "—"],
+        [translate("替换名"), r.substitute || "—", "", true],
+        [translate("显示名"), r.print || "—", "", true],
+      ]);
     }).catch(() => { $("fa-reparse").innerHTML = `<span class="fa-dim">${translate("非 reparse 点")}</span>`; });
 
     if (sections.mft.classList.contains("open") && !mftLoaded) loadMft();
@@ -313,15 +318,15 @@ export async function mount(el) {
   }
 
   function renderMft(r) {
-    const head = [
-      chip(translate("记录号"), `${translate("请求")} ${r.requested} / ${translate("返回")} ${r.returned}`,
-        translate("请求的记录号若不在使用，卷驱动会返回下一个在用记录")),
-      chip(translate("签名"), esc(r.record_bytes ? "FILE" : "?"), translate("记录头 4 字节魔数")),
-      chip(translate("记录字节"), `${r.record_bytes} / ${r.bytes_in_use}`,
-        translate("分配大小与在用字节")),
-      chip(translate("修复数组"), `${r.fixup.count} @ ${r.fixup.offset}`,
-        `${translate("更新序列数组校验")}: ${r.fixup.valid ? translate("一致") : translate("不一致")}`),
-    ].join("");
+    const head = kvTable([
+      [translate("记录号"), `${translate("请求")} ${r.requested} / ${translate("返回")} ${r.returned}`,
+        translate("请求的记录号若不在使用，卷驱动会返回下一个在用记录"), true],
+      [translate("签名"), "FILE", translate("记录头 4 字节魔数"), true],
+      [translate("记录字节"), `${r.record_bytes} / ${r.bytes_in_use}`,
+        translate("分配大小与在用字节"), true],
+      [translate("修复数组"), `${r.fixup.count} @ ${r.fixup.offset}`,
+        `${translate("更新序列数组校验")}: ${r.fixup.valid ? translate("一致") : translate("不一致")}`, true],
+    ]);
     const rows = r.attributes.map(mftAttrRow).join("");
     const dataRuns = r.attributes.filter((a) => a.type === "0x80" && a.runs && a.runs.length);
     const runTables = dataRuns.map((a) => `
@@ -331,7 +336,7 @@ export async function mount(el) {
         ${a.runs.map((run, i) => `<div class="fa-tr cols4 mono"><span>${i + 1}</span><span>${run.lcn_delta}</span><span>${run.lcn}</span><span>${run.clusters}</span></div>`).join("")}
       </div>`).join("");
     $("fa-mft").innerHTML = `
-      <div class="wsv-stats">${head}</div>
+      ${head}
       <div class="fa-sub">
         <h4>${translate("属性链")}</h4>
         <div class="fa-thead mono"><span>${translate("类型")}</span><span>${translate("名称")}</span><span>${translate("形态")}</span><span>${translate("字节")}</span><span>${translate("摘要")}</span></div>
@@ -349,12 +354,12 @@ export async function mount(el) {
       const r = await apiGet("/api/fs/mft", { path: curPath });
       if (r.restricted) {
         $("fa-mft").innerHTML = `
-          <div class="fa-note">${esc(translate("管理员权限不可用，功能受限"))}</div>
-          <div class="wsv-stats">`
-          + chip(translate("文件索引"), hex(r.file_index, 12),
-            translate("FileIndex 低 48 位即 MFT 记录号；卷设备句柄需要管理员权限才能取出记录本体"))
-          + chip(translate("卷"), r.volume)
-          + `</div>`;
+          <div class="fa-note">${esc(translate("管理员权限不可用，功能受限"))}</div>`
+          + kvTable([
+            [translate("文件索引"), hex(r.file_index, 14),
+              translate("FileIndex 低 48 位即 MFT 记录号；卷设备句柄需要管理员权限才能取出记录本体"), true],
+            [translate("卷"), r.volume, "", true],
+          ]);
         $("fa-mft-meta").textContent = "";
         return;
       }
