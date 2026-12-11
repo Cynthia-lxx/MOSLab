@@ -405,7 +405,8 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   .bar { width: 280px; height: 4px; border-radius: 2px; background: #2a2a2a; overflow: hidden; }
   .fill { width: 0; height: 100%; border-radius: 2px; background: #66ccff; transition: width 150ms ease-out; }
   .meta { width: 280px; display: flex; justify-content: space-between; font-size: 12.5px; color: #888; }
-  .items { width: 280px; height: 108px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: #777; }
+  .items { width: 280px; height: 108px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: #777;
+           font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace; }
   .row { display: flex; justify-content: space-between; }
   .ms { color: #66ccff; opacity: 0.75; }
 </style></head>
