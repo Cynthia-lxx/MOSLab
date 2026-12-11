@@ -3700,3 +3700,4 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   border-color: #d29922; color: #d29922;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #d29922 35%, transparent);
 }
+.as-btn:disabled { opacity: 0.45; cursor: default; }

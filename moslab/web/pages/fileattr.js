@@ -13,7 +13,7 @@
  * All write ops go through an armed two-step confirm (the user picks any
  * directory; the confirm intercepts). i18n literals per the usual discipline.
  */
-import { apiGet, apiPost } from "../api.js";
+import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 
@@ -74,6 +74,7 @@ const errKindText = {
   unlock_failed: "解锁失败", no_held_handle: "先占用一个句柄", query_failed: "查询失败",
   parse_error: "解析失败", not_supported: "此卷无命名流数据", links_unavailable: "链接枚举不可用",
   too_large: "超出大小上限", invalid_path: "路径无效",
+  dialog_busy: "已有对话框在打开", dialog_unavailable: "对话框不可用",
 };
 
 function kindText(kind) {
@@ -98,6 +99,8 @@ export async function mount(el) {
         <input id="fa-path" class="mono" type="text" spellcheck="false"
                placeholder="${translate("输入本机任意路径")}"
                title="${translate("文件或目录的完整路径；目录同样支持")}">
+        <button id="fa-pick" type="button" class="as-btn" title="${esc(translate("弹出系统文件选择对话框，选中路径自动填入并查档"))}">${translate("选择")}</button>
+        <button id="fa-pickdir" type="button" class="as-btn" title="${esc(translate("弹出系统目录选择对话框，选中路径自动填入并查档"))}">${translate("目录")}</button>
         <button id="fa-go" type="button" class="as-btn" title="${translate("聚合本页全部元数据")}">${translate("查档")}</button>
         <span id="fa-err" class="vmp-err"></span>
       </div>
@@ -469,5 +472,21 @@ export async function mount(el) {
   /* ---- wiring ---- */
   $("fa-go").addEventListener("click", () => query(pathInput.value.trim()));
   pathInput.addEventListener("keydown", (e) => { if (e.key === "Enter") query(pathInput.value.trim()); });
+  async function pickInto(kind, btn) {
+    btn.disabled = true;
+    try {
+      const path = await pickPath(kind);
+      if (path) {
+        pathInput.value = path;
+        query(path);
+      }
+    } catch (e) {
+      errEl.textContent = errText(e);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $("fa-pick").addEventListener("click", () => pickInto("file", $("fa-pick")));
+  $("fa-pickdir").addEventListener("click", () => pickInto("folder", $("fa-pickdir")));
   if (handedPath) query(handedPath);
 }

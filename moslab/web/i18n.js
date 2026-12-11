@@ -1181,6 +1181,12 @@ const DICTS = {
     "链接枚举不可用": "Link enumeration unavailable",
     "超出大小上限": "Size cap exceeded",
     "路径无效": "Invalid path",
+    "选择": "Pick",
+    "目录": "Folder",
+    "弹出系统文件选择对话框，选中路径自动填入并查档": "Opens the native file dialog; the picked path fills the input and the dossier loads",
+    "弹出系统目录选择对话框，选中路径自动填入并查档": "Opens the native folder dialog; the picked path fills the input and the dossier loads",
+    "已有对话框在打开": "A picker dialog is already open",
+    "对话框不可用": "Dialog unavailable",
   },
 };
 

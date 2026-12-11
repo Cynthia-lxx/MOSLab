@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import threading
 from ctypes import wintypes
 from datetime import datetime, timedelta, timezone
 
@@ -818,3 +819,123 @@ def read_bytes(path: str, offset: int = 0, length: int = READ_WINDOW_MAX) -> dic
                 "size": end.value, "hex": buf.raw[: got.value].hex()}
     finally:
         kernel32.CloseHandle(h)
+
+
+# ---------------------------------------------------------------- native picker
+# Browsers do not expose full paths from their own file picker, and the server
+# runs on the user's machine (single-user local tool), so the honest paradigm
+# is a native IFileOpenDialog shown by the server process: works identically in
+# the browser and the pywebview shell, returns a real absolute path, and the
+# folder mode (FOS_PICKFOLDERS) serves the directory pages too.
+
+ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort),
+                ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8)]
+
+
+def _guid(text: str) -> GUID:
+    g = GUID()
+    parts = text.strip("{}").split("-")
+    g.Data1 = int(parts[0], 16)
+    g.Data2 = int(parts[1], 16)
+    g.Data3 = int(parts[2], 16)
+    tail = parts[3] + parts[4]
+    for i in range(8):
+        g.Data4[i] = int(tail[i * 2: i * 2 + 2], 16)
+    return g
+
+
+CLSID_FILE_OPEN_DIALOG = _guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")
+IID_IFILE_OPEN_DIALOG = _guid("D57C7288-D4AD-4768-BE02-9D969532D960")
+SIGDN_FILESYSPATH = 0x80058000
+FOS_PICKFOLDERS = 0x20
+FOS_FORCEFILESYSTEM = 0x40
+FOS_FILEMUSTEXIST = 0x1000
+COINIT_APARTMENTTHREADED = 0x2
+CLSCTX_INPROC_SERVER = 0x1
+HRESULT_S_OK = 0
+HRESULT_CANCELLED = -2147023673   # HRESULT_FROM_WIN32(ERROR_CANCELLED), 0x800704C7
+
+ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+ole32.CoInitializeEx.restype = ctypes.HRESULT
+ole32.CoUninitialize.argtypes = ()
+ole32.CoCreateInstance.argtypes = (
+    ctypes.POINTER(GUID), ctypes.c_void_p, wintypes.DWORD,
+    ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p),
+)
+ole32.CoCreateInstance.restype = ctypes.HRESULT
+ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+
+
+def _vfunc(obj: int, index: int, restype, *argtypes):
+    """COM vtable dispatch: slot `index` of the object's vtable as a callable
+    (self passed first by the caller)."""
+    vtbl = ctypes.cast(ctypes.c_void_p(obj), ctypes.POINTER(ctypes.c_void_p)).contents.value
+    slot = ctypes.cast(
+        ctypes.c_void_p(vtbl + index * ctypes.sizeof(ctypes.c_void_p)),
+        ctypes.POINTER(ctypes.c_void_p),
+    ).contents.value
+    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(slot)
+
+
+_picker_lock = threading.Lock()
+
+
+def pick(kind: str = "file") -> dict:
+    """Show one native file/folder dialog (blocking); {"path": None} on cancel."""
+    if kind not in ("file", "folder"):
+        raise InvalidPathError("Unknown picker kind", {"kind": kind})
+    if not _picker_lock.acquire(blocking=False):
+        raise MoslabError("dialog_busy", "A picker dialog is already open")
+    try:
+        hr = ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+        com_inited = hr >= 0
+        try:
+            dialog = ctypes.c_void_p()
+            hr = ole32.CoCreateInstance(
+                ctypes.byref(CLSID_FILE_OPEN_DIALOG), None, CLSCTX_INPROC_SERVER,
+                ctypes.byref(IID_IFILE_OPEN_DIALOG), ctypes.byref(dialog),
+            )
+            if hr != HRESULT_S_OK:
+                raise MoslabError("dialog_unavailable", "CoCreateInstance failed",
+                                  {"hr": f"0x{hr & 0xFFFFFFFF:08X}"})
+            try:
+                options = wintypes.DWORD()
+                _vfunc(dialog.value, 10, ctypes.HRESULT,
+                       ctypes.POINTER(wintypes.DWORD))(dialog.value, ctypes.byref(options))
+                flags = options.value | FOS_FORCEFILESYSTEM
+                flags |= FOS_PICKFOLDERS if kind == "folder" else FOS_FILEMUSTEXIST
+                _vfunc(dialog.value, 9, ctypes.HRESULT, wintypes.DWORD)(dialog.value, flags)
+                hr = _vfunc(dialog.value, 3, ctypes.HRESULT)(dialog.value)   # Show(0)
+                if hr != HRESULT_S_OK:
+                    # cancellation or an environment refusal both mean "no path"
+                    return {"kind": kind, "path": None}
+                item = ctypes.c_void_p()
+                hr = _vfunc(dialog.value, 20, ctypes.HRESULT,
+                            ctypes.POINTER(ctypes.c_void_p))(dialog.value, ctypes.byref(item))
+                if hr != HRESULT_S_OK or not item.value:
+                    return {"kind": kind, "path": None}
+                try:
+                    name_ptr = ctypes.c_void_p()
+                    hr = _vfunc(item.value, 5, ctypes.HRESULT, ctypes.c_int,
+                                ctypes.POINTER(ctypes.c_void_p))(item.value, SIGDN_FILESYSPATH,
+                                                                 ctypes.byref(name_ptr))
+                    if hr != HRESULT_S_OK or not name_ptr.value:
+                        return {"kind": kind, "path": None}
+                    try:
+                        path = ctypes.wstring_at(name_ptr.value)
+                    finally:
+                        ole32.CoTaskMemFree(name_ptr.value)
+                    return {"kind": kind, "path": path}
+                finally:
+                    _vfunc(item.value, 2, ctypes.HRESULT)(item.value)   # IShellItem.Release
+            finally:
+                _vfunc(dialog.value, 2, ctypes.HRESULT)(dialog.value)   # IFileDialog.Release
+        finally:
+            if com_inited:
+                ole32.CoUninitialize()
+    finally:
+        _picker_lock.release()

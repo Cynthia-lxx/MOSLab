@@ -34,6 +34,15 @@ export async function apiSend(method, path, body) {
   return unwrap(res);
 }
 
+/** Native file/folder picker dialog (server-side; the server and the browser
+ * share one machine, so this is the user's own dialog). Returns the picked
+ * full path, or null on cancel. The caller disables its trigger button while
+ * the dialog is open (the request blocks until the dialog closes). */
+export async function pickPath(kind = "file") {
+  const r = await apiPost("/api/fs/pick", { kind });
+  return r.path ?? null;
+}
+
 async function unwrap(res) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

@@ -68,6 +68,17 @@ def get_mft(path: str = Query(...)):
     return fs.mft_record(path)
 
 
+class _PickBody(BaseModel):
+    kind: str = "file"
+
+
+@router.post("/pick")
+def post_pick(body: _PickBody):
+    """Native file/folder dialog (server-side; full path). Blocks until the
+    user picks or cancels, so the frontend disables the trigger button."""
+    return fs.pick(body.kind)
+
+
 @router.post("/experiment/hold")
 def post_hold(body: _HoldBody):
     return fs.hold(body.path, body.share)
