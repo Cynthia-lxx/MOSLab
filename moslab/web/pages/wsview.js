@@ -57,8 +57,8 @@ export async function mount(el) {
       <h1>${translate("工作集检视")}<span class="page-hint" title="${esc(translate("目标进程每页工作集标志的只读检视；共享计数与占比来自 QueryWorkingSet，深度扫描显式触发并按进程短缓存。"))}">?</span></h1>
       <div class="page-head-actions">
         <div id="wsv-picker"></div>
-        <button id="wsv-refresh" type="button" class="as-btn" title="${translate("重新加载当前进程的工作集概览")}">${translate("刷新")}</button>
-        <button id="wsv-scan" type="button" class="as-btn" title="${translate("枚举每页扩展标志并归属到区域与模块")}">${translate("深度扫描")}</button>
+        <button id="wsv-refresh" type="button" class="as-btn" data-tip="${translate("重新加载当前进程的工作集概览")}">${translate("刷新")}</button>
+        <button id="wsv-scan" type="button" class="as-btn" data-tip="${translate("枚举每页扩展标志并归属到区域与模块")}">${translate("深度扫描")}</button>
       </div>
     </div>
     <div class="wsv-wrap" style="display:none">
@@ -188,7 +188,7 @@ export async function mount(el) {
         <td>${markerChips(m) || "—"}</td>
         <td><span class="wsv-minibars"${max > 1 ? "" : " data-flat"}>${mini}</span></td>
         <td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
-                title="${translate("发送到其他功能")}">⇒</button></td>
+                data-tip="${translate("发送到其他功能")}">⇒</button></td>
       </tr>`;
   }
 

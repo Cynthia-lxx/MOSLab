@@ -3714,3 +3714,35 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #d29922 35%, transparent);
 }
 .as-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* ==== Danger-rated buttons ====
+ * risk-mid = semi-harmful (mutates a real target process / file region),
+ * risk-high = harmful (rewrites real files, terminates processes).
+ * Diagonal hazard stripes mark the rating at rest; hover deepens the fill.
+ * Declared last so the stripes survive page styles' background shorthand and
+ * the generic .as-btn:hover; 2-class state rules (.on/.armed) still win. */
+.risk-mid, .risk-high {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.risk-mid {
+  color: #e0823d;
+  border-color: color-mix(in srgb, #e0823d 55%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, #e0823d 12%, transparent) 5px 10px);
+}
+.risk-mid:hover {
+  color: #f2a468;
+  border-color: #e0823d;
+  background-color: color-mix(in srgb, #e0823d 12%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, #e0823d 18%, transparent) 5px 10px);
+}
+.risk-high {
+  color: #e5534b;
+  border-color: color-mix(in srgb, #e5534b 60%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, #e5534b 13%, transparent) 5px 10px);
+}
+.risk-high:hover {
+  color: #ef7169;
+  border-color: #e5534b;
+  background-color: color-mix(in srgb, #e5534b 14%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, #e5534b 19%, transparent) 5px 10px);
+}

@@ -59,7 +59,7 @@ export async function mount(el) {
     <div class="page-head">
       <h1>${translate("共享与映射")}<span class="page-hint" title="${esc(translate("命名共享段与本进程实操、对端子进程经共享内存回传身份，深度扫描类视图复用工作集检视的聚合缓存。"))}">?</span></h1>
       <div class="page-head-actions">
-        <button id="smm-refresh" type="button" class="as-btn" title="${translate("重新加载当前状态")}">${translate("刷新")}</button>
+        <button id="smm-refresh" type="button" class="as-btn" data-tip="${translate("重新加载当前状态")}">${translate("刷新")}</button>
       </div>
     </div>
     <div class="wlb-wrap" style="display:none">
@@ -78,16 +78,16 @@ export async function mount(el) {
               <option value="64">64</option>
             </select>
           </label>
-          <button id="smm-create" type="button" class="as-btn">${translate("创建映射")}</button>
+          <button id="smm-create" type="button" class="as-btn" data-tip="${translate("按段名与页数创建共享段并映射到本进程")}">${translate("创建映射")}</button>
         </div>
         <div id="smm-sec-body" hidden>
           <div id="smm-sec-chips" class="kv-table"></div>
           <textarea id="smm-text" class="smm-text" rows="3" spellcheck="false"></textarea>
           <div class="wlb-actions">
-            <button id="smm-write" type="button" class="as-btn">${translate("写入")}</button>
-            <button id="smm-write-touch" type="button" class="as-btn" title="${translate("写入并触碰每个数据页，让共享证据覆盖整段")}">${translate("写入并触碰")}</button>
-            <button id="smm-peer" type="button" class="as-btn">${translate("启动对端")}</button>
-            <button id="smm-close" type="button" class="as-btn">${translate("关闭映射")}</button>
+            <button id="smm-write" type="button" class="as-btn" data-tip="${translate("把文本写入段视图")}">${translate("写入")}</button>
+            <button id="smm-write-touch" type="button" class="as-btn" data-tip="${translate("写入并触碰每个数据页，让共享证据覆盖整段")}">${translate("写入并触碰")}</button>
+            <button id="smm-peer" type="button" class="as-btn" data-tip="${translate("启动对端子进程")}">${translate("启动对端")}</button>
+            <button id="smm-close" type="button" class="as-btn" data-tip="${translate("解除映射并关闭本进程的段句柄")}">${translate("关闭映射")}</button>
           </div>
           <div class="wsv-hist-head">${translate("页共享证据")}</div>
           <div id="smm-pagemap" class="smm-pagemap"></div>
@@ -104,14 +104,14 @@ export async function mount(el) {
         </div>
         <div id="smm-file-new" class="smm-row">
           <input id="smm-file" type="text" value="sample.bin" spellcheck="false">
-          <button id="smm-file-map" type="button" class="as-btn">${translate("映射文件")}</button>
+          <button id="smm-file-map" type="button" class="as-btn" data-tip="${translate("把文件映射为共享视图")}">${translate("映射文件")}</button>
         </div>
         <div id="smm-file-body" hidden>
           <div id="smm-file-chips" class="kv-table"></div>
           <textarea id="smm-file-text" class="smm-text" rows="3" spellcheck="false"></textarea>
           <div class="wlb-actions">
-            <button id="smm-file-write" type="button" class="as-btn" title="${translate("写入视图并 FlushViewOfFile 落盘")}">${translate("写入刷盘")}</button>
-            <button id="smm-file-close" type="button" class="as-btn">${translate("解除映射")}</button>
+            <button id="smm-file-write" type="button" class="as-btn risk-high" data-tip="${translate("写入视图并 FlushViewOfFile 落盘")}">${translate("写入刷盘")}</button>
+            <button id="smm-file-close" type="button" class="as-btn" data-tip="${translate("解除文件映射")}">${translate("解除映射")}</button>
           </div>
         </div>
       </section>
@@ -123,8 +123,8 @@ export async function mount(el) {
         </div>
         <div class="smm-row">
           <div id="smm-cmp-picker"></div>
-          <button id="smm-cmp-add" type="button" class="as-btn">${translate("加入对比")}</button>
-          <button id="smm-cmp-run" type="button" class="as-btn" title="${translate("复用工作集检视的深度扫描缓存，勾选后强制重扫")}">${translate("扫描对比")}</button>
+          <button id="smm-cmp-add" type="button" class="as-btn" data-tip="${translate("把选中的进程加入对比集合")}">${translate("加入对比")}</button>
+          <button id="smm-cmp-run" type="button" class="as-btn" data-tip="${translate("复用工作集检视的深度扫描缓存，勾选后强制重扫")}">${translate("扫描对比")}</button>
           <label class="smm-num"><input id="smm-cmp-refresh" type="checkbox"><i>${translate("强制重扫")}</i></label>
         </div>
         <div id="smm-cmp-pids" class="wsv-pchips"></div>
@@ -139,7 +139,7 @@ export async function mount(el) {
         </div>
         <div class="smm-row">
           <div id="smm-idd-picker"></div>
-          <button id="smm-idd-run" type="button" class="as-btn" title="${translate("复用工作集检视的深度扫描缓存并按保护属性归类")}">${translate("深度扫描")}</button>
+          <button id="smm-idd-run" type="button" class="as-btn" data-tip="${translate("复用工作集检视的深度扫描缓存并按保护属性归类")}">${translate("深度扫描")}</button>
         </div>
         <div id="smm-idd-out"></div>
       </section>
@@ -242,6 +242,8 @@ export async function mount(el) {
     if (!peer) { peerChips.innerHTML = ""; return; }
     peerAlive = peer.alive;
     peerBtn.textContent = peerAlive ? translate("停止对端") : translate("启动对端");
+    peerBtn.classList.toggle("risk-high", peerAlive);
+    peerBtn.dataset.tip = peerAlive ? translate("终止对端进程") : translate("启动对端子进程");
     setRows(peerChips, [
       ["对端 PID", "ppid", peer.pid ?? "-"],
       ["心跳", "beat", peer.beat ?? "-"],
@@ -404,7 +406,7 @@ export async function mount(el) {
     }).join("");
     const total = Object.values(row.procs).reduce((a, v) => a + v.shared, 0);
     return `<tr data-handoff="${sendAttr}" data-mod="${esc(modBase(row.module))}"><td>${esc(row.module)}</td><td class="mono"><b>${total}</b></td>${cells}<td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
-            title="${translate("发送到其他功能")}">⇒</button></td></tr>`;
+            data-tip="${translate("发送到其他功能")}">⇒</button></td></tr>`;
   }
 
   el.querySelector("#smm-cmp-run").addEventListener("click", async () => {
@@ -480,7 +482,7 @@ export async function mount(el) {
            <td class="mono"><b>${m.exec}</b></td><td class="mono">${m.readonly}</td>
            <td class="mono">${m.readwrite}</td><td class="mono">${m.shared}</td><td class="mono">${m.private}</td>
            <td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
-                   title="${translate("发送到其他功能")}">⇒</button></td></tr>`;
+                   data-tip="${translate("发送到其他功能")}">⇒</button></td></tr>`;
         }).join("")}</tbody>
       </table>`;
     const set = (k, v) => { const b = iddOut.querySelector(`[data-k="${k}"]`); if (b) b.textContent = v; };

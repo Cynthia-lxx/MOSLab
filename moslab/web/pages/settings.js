@@ -95,7 +95,7 @@ export async function mount(el) {
         </div>
       </div>
       <div class="dbg-actions">
-        <button id="set-save" class="dbg-save">${t("set.save")}</button>
+        <button id="set-save" class="dbg-save" data-tip="${t("保存当前设置")}">${t("set.save")}</button>
         <span id="set-msg" class="dbg-msg"></span>
       </div>
       <div class="dbg-info" id="set-info"></div>

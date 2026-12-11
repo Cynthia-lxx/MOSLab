@@ -109,9 +109,9 @@ export async function mount(el) {
         <input id="fa-path" class="mono" type="text" spellcheck="false"
                placeholder="${translate("输入本机任意路径")}"
                title="${translate("文件或目录的完整路径；目录同样支持")}">
-        <button id="fa-pick" type="button" class="as-btn" title="${esc(translate("弹出系统文件选择对话框，选中路径自动填入并查档"))}">${translate("选择")}</button>
-        <button id="fa-pickdir" type="button" class="as-btn" title="${esc(translate("弹出系统目录选择对话框，选中路径自动填入并查档"))}">${translate("目录")}</button>
-        <button id="fa-go" type="button" class="as-btn" title="${translate("聚合本页全部元数据")}">${translate("查档")}</button>
+        <button id="fa-pick" type="button" class="as-btn" data-tip="${esc(translate("弹出系统文件选择对话框，选中路径自动填入并查档"))}">${translate("选择")}</button>
+        <button id="fa-pickdir" type="button" class="as-btn" data-tip="${esc(translate("弹出系统目录选择对话框，选中路径自动填入并查档"))}">${translate("目录")}</button>
+        <button id="fa-go" type="button" class="as-btn" data-tip="${translate("聚合本页全部元数据")}">${translate("查档")}</button>
         <span id="fa-err" class="vmp-err"></span>
       </div>
       <div id="fa-empty" class="panel placeholder-panel">
@@ -158,9 +158,9 @@ export async function mount(el) {
                 <select id="fa-share" class="ipc-speed" title="${translate("探测与占用的共享模式")}">
                   ${SHARE_OPTS.map(([v, l]) => `<option value="${v}">${translate(l)}</option>`).join("")}
                 </select>
-                <button id="fa-hold" type="button" class="as-btn" title="${translate("长持一个句柄作为占用方，另一把句柄的打开结果取决于共享模式")}">${translate("占用句柄")}</button>
-                <button id="fa-release" type="button" class="as-btn" title="${translate("关闭占用的句柄")}">${translate("释放")}</button>
-                <button id="fa-probe" type="button" class="as-btn" title="${translate("立即打开一次再关闭，错误码即结果")}">${translate("探测打开")}</button>
+                <button id="fa-hold" type="button" class="as-btn" data-tip="${translate("长持一个句柄作为占用方，另一把句柄的打开结果取决于共享模式")}">${translate("占用句柄")}</button>
+                <button id="fa-release" type="button" class="as-btn" data-tip="${translate("关闭占用的句柄")}">${translate("释放")}</button>
+                <button id="fa-probe" type="button" class="as-btn" data-tip="${translate("立即打开一次再关闭，错误码即结果")}">${translate("探测打开")}</button>
               </div>
             </div>
             <div class="fa-sub">
@@ -170,9 +170,9 @@ export async function mount(el) {
                 <input id="fa-lk-off" class="mono ipc-term" type="number" value="0" min="0" title="${translate("锁区域起始字节")}">
                 <span class="ipc-strat-label">${translate("长度")}</span>
                 <input id="fa-lk-len" class="mono ipc-term" type="number" value="16" min="1" title="${translate("锁区域字节数")}">
-                <button id="fa-lock" type="button" class="as-btn" title="${translate("LockFileEx 独占立即失败式区域锁")}">${translate("加锁")}</button>
-                <button id="fa-unlock" type="button" class="as-btn" title="${translate("解除同参数的区域锁")}">${translate("解锁")}</button>
-                <button id="fa-tryread" type="button" class="as-btn" title="${translate("第二把独立句柄读该区域，锁上的区域返回错误 33")}">${translate("读探测")}</button>
+                <button id="fa-lock" type="button" class="as-btn risk-mid" data-tip="${translate("LockFileEx 独占立即失败式区域锁，锁住的区域对其他句柄不可读写")}">${translate("加锁")}</button>
+                <button id="fa-unlock" type="button" class="as-btn" data-tip="${translate("解除同参数的区域锁")}">${translate("解锁")}</button>
+                <button id="fa-tryread" type="button" class="as-btn" data-tip="${translate("第二把独立句柄读该区域，锁上的区域返回错误 33")}">${translate("读探测")}</button>
               </div>
             </div>
             <div class="fa-sub">
@@ -185,8 +185,8 @@ export async function mount(el) {
                 <label class="fa-check" title="${translate("截断把文件收缩到写入结束点")}">
                   <input type="checkbox" id="fa-w-trunc">${translate("截断到写入点")}
                 </label>
-                <button id="fa-write" type="button" class="as-btn" title="${translate("改动目标文件，二次确认后执行")}">${translate("写入")}</button>
-                <button id="fa-readwin" type="button" class="as-btn" title="${translate("读取当前路径头部字节窗口")}">${translate("读取窗口")}</button>
+                <button id="fa-write" type="button" class="as-btn risk-high" data-tip="${translate("改动目标文件，二次确认后执行")}">${translate("写入")}</button>
+                <button id="fa-readwin" type="button" class="as-btn" data-tip="${translate("读取当前路径头部字节窗口")}">${translate("读取窗口")}</button>
               </div>
             </div>
             <div id="fa-hex" class="fa-hexdump mono" hidden></div>

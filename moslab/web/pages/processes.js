@@ -65,9 +65,9 @@ export async function mount(el) {
     <div class="proc-toolbar">
       <input id="proc-search" class="dbg-input" spellcheck="false"
              placeholder="${translate("搜索进程名或 PID")}">
-      <button id="proc-mode" type="button" class="as-btn">${translate("树状")}</button>
+      <button id="proc-mode" type="button" class="as-btn" data-tip="${translate("切换进程列表的树状与平铺布局")}">${translate("树状")}</button>
       <button id="proc-auto" type="button" class="as-btn"
-              title="${translate("每 3 秒刷新列表并统计 CPU 占用")}">${translate("自动刷新")}</button>
+              data-tip="${translate("每 3 秒刷新列表并统计 CPU 占用")}">${translate("自动刷新")}</button>
     </div>
     <div class="proc-layout" style="--proc-cols:${cols}">
       <section class="proc-left"><div id="proc-rows" class="proc-rows"></div></section>
@@ -158,7 +158,7 @@ export async function mount(el) {
         <span class="ws mono"><span data-inspect="s:${it.workingSet}">${fmtBytes(it.workingSet)}</span></span>
         <span class="cpu mono">${pct === null ? "—" : pct.toFixed(1) + "%"}</span>
         <button type="button" class="handoff-btn" data-send="${sendAttr}"
-                title="${translate("发送到其他功能")}">⇒</button>
+                data-tip="${translate("发送到其他功能")}">⇒</button>
       </div>`;
   }
 
@@ -219,7 +219,7 @@ export async function mount(el) {
     requestAnimationFrame(() => overlayEl.classList.add("open"));
     overlayEl.innerHTML = `
       <div class="proc-ov-bar">
-        <button id="proc-ov-back" type="button" class="as-btn">${translate("返回")}</button>
+        <button id="proc-ov-back" type="button" class="as-btn" data-tip="${translate("回到进程列表")}">${translate("返回")}</button>
         <div class="proc-ov-title">
           <h3 class="mono">${esc("…")} <span class="pid-tag"><span data-inspect="n:${pid}">${pid}</span></span></h3>
           <p class="proc-ov-path mono"></p>

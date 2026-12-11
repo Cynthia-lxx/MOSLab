@@ -43,7 +43,7 @@ export async function mount(el) {
         <h2>${translate("每核占用")}</h2>
         <span class="sync-sec-hint" id="sched-topo-meta"></span>
         <button id="sched-topo-refresh" type="button" class="as-btn"
-                title="${translate("每 2 秒自动差分一次")}">${translate("刷新")}</button>
+                data-tip="${translate("每 2 秒自动差分一次")}">${translate("刷新")}</button>
       </div>
       <div class="sched-cores" id="sched-cores"></div>
     </section>
@@ -67,7 +67,7 @@ export async function mount(el) {
         <span class="sync-sec-hint">${translate("两次快照的 CPU 时间差分")}</span>
         <span class="sync-scan-meta mono" id="sched-scan-meta"></span>
         <button id="sched-scan-btn" type="button" class="as-btn"
-                title="${translate("采样窗口约 1 秒，结果缓存")}">${translate("采样")}</button>
+                data-tip="${translate("采样窗口约 1 秒，结果缓存")}">${translate("采样")}</button>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="sched-scan" id="sched-scan">
@@ -189,25 +189,25 @@ export async function mount(el) {
   function renderLab(s) {
     labHint.textContent = s.self ? translate("作用于本服务进程") : `PID ${s.pid} · ${s.name}`;
     const classChips = Object.keys(CLASS_LABEL).map((k) => `
-      <button type="button" class="sched-class${s.priorityClass === k ? " on" : ""}${k === "realtime" ? " rt" : ""}"
-              data-class="${k}" title="${CLASS_LABEL[k]}">${CLASS_LABEL[k]}</button>`).join("");
+      <button type="button" class="sched-class${s.priorityClass === k ? " on" : ""}${k === "realtime" ? " rt risk-high" : " risk-mid"}"
+              data-class="${k}" data-tip="${translate("写目标进程的优先级类")}">${CLASS_LABEL[k]}</button>`).join("");
     const coreCells = [];
     for (let i = 0; i < 64; i++) {
       const bit = 1 << i;
       if (!(s.systemMask & bit)) break;
       const on = !!(s.affinity & bit);
       coreCells.push(`
-        <button type="button" class="sched-core-cell${on ? " on" : ""}" data-bit="${bit}"
-                title="CPU ${i}">${i}</button>`);
+        <button type="button" class="sched-core-cell risk-mid${on ? " on" : ""}" data-bit="${bit}"
+                data-tip="CPU ${i} · ${translate("切换该核亲和位")}">${i}</button>`);
     }
     const threadRows = s.threads.map((t) => `
       <tr>
         <td class="mono"><span data-inspect="n:${t.tid}">${t.tid}</span></td>
         <td class="mono num">${t.priority}</td>
         <td class="mono num" data-tid="${t.tid}">
-          <button type="button" class="sched-tstep" data-d="-1" title="-1">−</button>
+          <button type="button" class="sched-tstep risk-mid" data-d="-1" data-tip="${translate("线程相对优先级降 1 级")}">−</button>
           <b>${t.relPriority ?? "—"}</b>
-          <button type="button" class="sched-tstep" data-d="1" title="+1">+</button>
+          <button type="button" class="sched-tstep risk-mid" data-d="1" data-tip="${translate("线程相对优先级升 1 级")}">+</button>
         </td>
       </tr>`).join("");
     labEl.innerHTML = `
@@ -218,7 +218,8 @@ export async function mount(el) {
       <div class="sched-lab-row">
         <span class="sched-lab-label">${translate("动态提升")}
           <span class="sched-q" data-tip="${esc(translate("系统按需临时抬升线程优先级的行为"))}">?</span></span>
-        <button type="button" class="as-btn sched-boost${s.boostDisabled ? "" : " on"}">
+        <button type="button" class="as-btn sched-boost risk-mid${s.boostDisabled ? "" : " on"}"
+                data-tip="${translate("切换目标进程的优先级动态提升")}">
           ${s.boostDisabled ? translate("关") : translate("开")}</button>
       </div>
       <div class="sched-lab-row">

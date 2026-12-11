@@ -57,7 +57,7 @@ export async function mount(el) {
       <h1>${translate("工作集实验台")}<span class="page-hint" title="${esc(translate("工作集行为的实况实验台；写操作仅作用于明确选择的目标进程，锁定页实验仅本进程可用。"))}">?</span></h1>
       <div class="page-head-actions">
         <div id="wlb-picker"></div>
-        <button id="wsv-refresh" type="button" class="as-btn" title="${translate("重新加载目标进程与系统侧数据")}">${translate("刷新")}</button>
+        <button id="wsv-refresh" type="button" class="as-btn" data-tip="${translate("重新加载目标进程与系统侧数据")}">${translate("刷新")}</button>
       </div>
     </div>
     <div class="wlb-wrap" style="display:none">
@@ -86,7 +86,7 @@ export async function mount(el) {
           </div>
         </div>
         <div class="wlb-actions">
-          <button id="wlb-trim" type="button" class="as-btn" title="${translate("EmptyWorkingSet，把目标进程的工作集页面交还给系统")}">${translate("修剪工作集")}</button>
+          <button id="wlb-trim" type="button" class="as-btn risk-mid" data-tip="${translate("EmptyWorkingSet，把目标进程的工作集页面交还给系统")}">${translate("修剪工作集")}</button>
         </div>
         <div id="wlb-log" class="wlb-log"></div>
       </section>
@@ -95,8 +95,8 @@ export async function mount(el) {
         <div class="wlb-limits">
           <label>${translate("下限 MB")}<input id="wlb-min" type="number" min="1" step="1"></label>
           <label>${translate("上限 MB")}<input id="wlb-max" type="number" min="1" step="1"></label>
-          <button id="wlb-apply" type="button" class="as-btn">${translate("应用")}</button>
-          <button id="wlb-restore" type="button" class="as-btn">${translate("恢复初始")}</button>
+          <button id="wlb-apply" type="button" class="as-btn risk-mid" data-tip="${translate("把输入的上下限写为目标进程的工作集配额")}">${translate("应用")}</button>
+          <button id="wlb-restore" type="button" class="as-btn" data-tip="${translate("把目标进程工作集配额恢复为初始值")}">${translate("恢复初始")}</button>
         </div>
       </section>
       <section class="panel wlb-sec">
@@ -474,7 +474,7 @@ export async function mount(el) {
     lockBodyEl.innerHTML = `
       <div class="wlb-lock-controls">
         <label>${translate("块大小 MB")}<ui-slider id="wlb-lock-size" min="2" max="32" step="2" value="8"></ui-slider></label>
-        <button id="wlb-lock-btn" type="button" class="as-btn">${translate("分配并锁定")}</button>
+        <button id="wlb-lock-btn" type="button" class="as-btn" data-tip="${translate("在服务进程内分配一块内存并锁定进工作集")}">${translate("分配并锁定")}</button>
       </div>
       <div id="wlb-lock-state" class="wlb-lock-state table-meta"></div>`;
     const slider = lockBodyEl.querySelector("#wlb-lock-size");
@@ -492,11 +492,13 @@ export async function mount(el) {
       stateEl.innerHTML = `${translate("锁定中 {p} 页", { p: st.pages })} · <span class="mono">${esc(st.base)}</span> · ${esc(st.size_h)}`
         + ` · ${translate("在工作集检视运行深度扫描可见锁定标记")}`;
       btn.textContent = translate("解锁并释放");
+      btn.dataset.tip = translate("解锁并释放已锁定的内存块");
       btn.dataset.mode = "free";
       lockBodyEl.querySelector("#wlb-lock-size")?.setAttribute("disabled", "");
     } else {
       stateEl.textContent = "";
       btn.textContent = translate("分配并锁定");
+      btn.dataset.tip = translate("在服务进程内分配一块内存并锁定进工作集");
       btn.dataset.mode = "alloc";
       lockBodyEl.querySelector("#wlb-lock-size")?.removeAttribute("disabled");
     }

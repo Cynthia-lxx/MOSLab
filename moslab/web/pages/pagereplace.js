@@ -92,9 +92,9 @@ export async function mount(el) {
   function controls(host, { params = [], terms = [] }) {
     host.innerHTML = `
       <div class="ipc-controls">
-        <button type="button" class="as-btn ipc-play" title="${translate("推进或暂停模拟")}">${translate("开始")}</button>
-        <button type="button" class="as-btn ipc-step" title="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
-        <button type="button" class="as-btn ipc-reset" title="${translate("回到串首并清空各算法状态；页框数等结构性参数在复位时应用")}">${translate("复位")}</button>
+        <button type="button" class="as-btn ipc-play" data-tip="${translate("推进或暂停模拟")}">${translate("开始")}</button>
+        <button type="button" class="as-btn ipc-step" data-tip="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
+        <button type="button" class="as-btn ipc-reset" data-tip="${translate("回到串首并清空各算法状态；页框数等结构性参数在复位时应用")}">${translate("复位")}</button>
         <select class="ipc-speed" title="${translate("每步间隔")}">
           <option value="slow">${translate("慢")}</option>
           <option value="normal" selected>${translate("中")}</option>
@@ -355,7 +355,7 @@ export async function mount(el) {
       <span class="ipc-strat-label">${translate("算法")}</span>
       <div class="pr-algos">${ALGOS.map((a) => `
         <button type="button" class="ipc-strat pr-algo${a.on ? " on" : ""}" data-k="${a.key}"
-                title="${esc(a.tip)}">${a.label}</button>`).join("")}
+                data-tip="${esc(a.tip)}">${a.label}</button>`).join("")}
       </div>`;
     const stringRow = document.createElement("div");
     stringRow.className = "ipc-params";
@@ -364,8 +364,8 @@ export async function mount(el) {
       <div class="pr-strip"></div>
       <input type="text" class="pr-manual mono" spellcheck="false"
              placeholder="${translate("页号以空格分隔")}" title="${translate("应用手输的引用串并复位")}">
-      <button type="button" class="as-btn pr-apply" title="${translate("应用手输的引用串并复位")}">${translate("应用")}</button>
-      <button type="button" class="as-btn pr-regen" title="${translate("按当前参数重新生成引用串并复位")}">${translate("重新生成")}</button>`;
+      <button type="button" class="as-btn pr-apply" data-tip="${translate("应用手输的引用串并复位")}">${translate("应用")}</button>
+      <button type="button" class="as-btn pr-regen" data-tip="${translate("按当前参数重新生成引用串并复位")}">${translate("重新生成")}</button>`;
     ctl.wrap.before(algoRow, stringRow);
 
     algoRow.querySelectorAll(".pr-algo").forEach((b) => {

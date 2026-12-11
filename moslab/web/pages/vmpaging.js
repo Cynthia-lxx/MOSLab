@@ -70,7 +70,7 @@ export async function mount(el) {
           <input id="vmp-va" class="mono" type="text" spellcheck="false" maxlength="18"
                  placeholder="${translate("输入 48 位以内的虚拟地址")}"
                  title="${translate("接受 0x 前缀的十六进制虚拟地址，地址空间页的区域基址可以直接发送过来")}">
-          <button id="vmp-walk-btn" type="button" class="as-btn" title="${translate("按位段拆分并逐级走表")}">${translate("走表")}</button>
+          <button id="vmp-walk-btn" type="button" class="as-btn" data-tip="${translate("按位段拆分并逐级走表")}">${translate("走表")}</button>
           <span id="vmp-va-err" class="vmp-err"></span>
         </div>
         <div id="vmp-bits" class="vmp-bits"></div>
@@ -83,9 +83,9 @@ export async function mount(el) {
           <span class="table-meta">${translate("同一访问流，有 TLB 与无 TLB 两种策略")}</span>
         </div>
         <div class="ipc-controls">
-          <button type="button" class="as-btn ipc-play" title="${translate("推进或暂停模拟")}">${translate("开始")}</button>
-          <button type="button" class="as-btn ipc-step" title="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
-          <button type="button" class="as-btn ipc-reset" title="${translate("清空两条曲线并重新生成访问流，TLB 条数等参数在复位时应用")}">${translate("复位")}</button>
+          <button type="button" class="as-btn ipc-play" data-tip="${translate("推进或暂停模拟")}">${translate("开始")}</button>
+          <button type="button" class="as-btn ipc-step" data-tip="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
+          <button type="button" class="as-btn ipc-reset" data-tip="${translate("清空两条曲线并重新生成访问流，TLB 条数等参数在复位时应用")}">${translate("复位")}</button>
           <select class="ipc-speed" title="${translate("每步间隔")}">
             <option value="slow">${translate("慢")}</option>
             <option value="normal" selected>${translate("中")}</option>
@@ -153,7 +153,7 @@ export async function mount(el) {
         <div class="wlb-sec-head">
           <h3>${translate("WOW64 段描述符")}</h3>
           <span class="table-meta">${translate("x64 原生段已展平，32 位视图经 SysWOW64 子进程呈现")}</span>
-          <button id="vmp-wow64" type="button" class="as-btn" title="${translate("启动一个挂起的 32 位子进程读取其段描述符，随后立即结束它")}">${translate("深扫")}</button>
+          <button id="vmp-wow64" type="button" class="as-btn risk-mid" data-tip="${translate("启动一个挂起的 32 位子进程读取其段描述符，随后立即结束它")}">${translate("深扫")}</button>
         </div>
         <div id="vmp-sel-out"></div>
       </section>

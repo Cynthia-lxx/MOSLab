@@ -47,9 +47,9 @@ export async function mount(el) {
           <span class="table-meta">${translate("四种策略消费同一请求序列")}</span>
         </div>
         <div class="ipc-controls">
-          <button type="button" class="as-btn ipc-play" title="${translate("推进或暂停模拟")}">${translate("开始")}</button>
-          <button type="button" class="as-btn ipc-step" title="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
-          <button type="button" class="as-btn ipc-reset" title="${translate("清空四种策略并重新生成请求序列；总内存等结构性参数在复位时应用")}">${translate("复位")}</button>
+          <button type="button" class="as-btn ipc-play" data-tip="${translate("推进或暂停模拟")}">${translate("开始")}</button>
+          <button type="button" class="as-btn ipc-step" data-tip="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
+          <button type="button" class="as-btn ipc-reset" data-tip="${translate("清空四种策略并重新生成请求序列；总内存等结构性参数在复位时应用")}">${translate("复位")}</button>
           <select class="ipc-speed" title="${translate("每步间隔")}">
             <option value="slow">${translate("慢")}</option>
             <option value="normal" selected>${translate("中")}</option>

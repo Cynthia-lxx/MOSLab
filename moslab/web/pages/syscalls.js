@@ -76,7 +76,8 @@ async function renderInvoke(root, fresh = false) {
           <div class="sc-cat">
             <div class="sc-cat-h">${esc(labels[cat] || cat)}</div>
             ${items.map((c) => `
-              <button type="button" class="sc-item ${selected?.name === c.name ? "active" : ""}" data-name="${esc(c.name)}">
+              <button type="button" class="sc-item ${selected?.name === c.name ? "active" : ""}" data-name="${esc(c.name)}"
+                      data-tip="${t("选中该调用并展开其参数表单")}">
                 <span class="lyr ${c.layer === "nt" ? "l-nt" : "l-w32"}">${c.layer === "nt" ? "NT" : "W32"}</span>
                 <span class="nm">${esc(c.name)}</span>
               </button>`).join("")}
@@ -123,7 +124,7 @@ function renderDetail(el) {
           </label>`).join("")}
       </div>` : ""}
     <div class="sc-actions">
-      <button id="sc-run" class="ntl-action-btn">${t("执行")}</button>
+      <button id="sc-run" class="ntl-action-btn" data-tip="${t("在服务器进程内执行该调用")}">${t("执行")}</button>
       <span class="sc-elapsed" id="sc-elapsed"></span>
     </div>
     <div class="sc-result" id="sc-result">${t("尚无执行结果。")}</div>`;
@@ -189,7 +190,7 @@ async function renderExports(root) {
     chipsEl.innerHTML = ["", ...Object.keys(data.counts)].map((c) => {
       const label = c === "" ? t("全部") : (CAT_ICON[c] || c);
       const cnt = c === "" ? data.total_exports : data.counts[c];
-      return `<button type="button" class="chip ${censusCategory === c ? "active" : ""}" data-cat="${c}">${esc(label)} <i>${cnt}</i></button>`;
+      return `<button type="button" class="chip ${censusCategory === c ? "active" : ""}" data-cat="${c}" data-tip="${t("按类别过滤导出普查结果")}">${esc(label)} <i>${cnt}</i></button>`;
     }).join("");
     chipsEl.querySelectorAll(".chip").forEach((ch) =>
       ch.addEventListener("click", () => { censusCategory = ch.dataset.cat; load(); }));
@@ -247,9 +248,9 @@ export async function mount(el) {
       <p>${t("在服务器进程内调用 Nt* Native API 与 Win32 API；导出普查实时解析本机 ntdll.dll。")}</p>
     </div>
     <div class="tabbar" id="sc-tabs">
-      <button type="button" data-tab="invoke">${t("调用台")}</button>
-      <button type="button" data-tab="exports">ntdll ${t("导出普查")}</button>
-      <button type="button" data-tab="mapping">${t("对照")}</button>
+      <button type="button" data-tab="invoke" data-tip="${t("手动选择调用并填参执行")}">${t("调用台")}</button>
+      <button type="button" data-tab="exports" data-tip="${t("实时解析 ntdll 导出表")}">ntdll ${t("导出普查")}</button>
+      <button type="button" data-tab="mapping" data-tip="${t("查 Win32 与 Native API 的层次对照")}">${t("对照")}</button>
     </div>
     <div id="sc-body"></div>`;
 

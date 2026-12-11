@@ -57,8 +57,8 @@ export async function mount(el) {
     <div class="sh-tabbar">
       <div class="sh-tabs" id="sh-tabs"></div>
       <select id="sh-shellpick" class="sh-shellpick" title="${t("sh.pick")}"></select>
-      <button id="sh-new" class="sh-add" title="${t("sh.new")}">＋</button>
-      <button id="sh-scan" class="sh-scan" title="${t("sh.scanTip")}">${t("sh.scan")}</button>
+      <button id="sh-new" class="sh-add" data-tip="${t("sh.new")}">＋</button>
+      <button id="sh-scan" class="sh-scan" data-tip="${t("sh.scanTip")}">${t("sh.scan")}</button>
     </div>
     <div class="sh-panes" id="sh-panes"></div>`;
 

@@ -48,7 +48,7 @@ export async function mount(el) {
         <span class="sync-chevron"></span>
         <h2>${translate("实验台")}</h2>
         <span class="sync-sec-hint">${translate("服务进程内的命名对象，操纵后实时读回内核状态")}</span>
-        <button id="sync-lab-refresh" type="button" class="as-btn">${translate("刷新")}</button>
+        <button id="sync-lab-refresh" type="button" class="as-btn" data-tip="${translate("重新读回全部实验台对象状态")}">${translate("刷新")}</button>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="sync-cards" id="sync-cards">
@@ -62,7 +62,7 @@ export async function mount(el) {
         <h2>${translate("系统枚举")}</h2>
         <span class="sync-sec-hint">${translate("全系统句柄表扫描")}</span>
         <span class="sync-scan-meta mono" id="sync-scan-meta"></span>
-        <button id="sync-scan-btn" type="button" class="as-btn">${translate("扫描")}</button>
+        <button id="sync-scan-btn" type="button" class="as-btn" data-tip="${translate("全量扫描系统句柄表并按类型聚合")}">${translate("扫描")}</button>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">
         <div class="sync-typebar">
@@ -129,11 +129,11 @@ export async function mount(el) {
   /* ================= Lab bench ================= */
 
   function cardButtons(it) {
-    const btn = (op, label) =>
-      `<button type="button" class="as-btn sync-op" data-key="${it.key}" data-op="${op}">${label}</button>`;
-    if (it.kind === "Mutant") return btn("acquire", translate("获取")) + btn("release", translate("释放"));
-    if (it.kind === "Semaphore") return btn("acquire", translate("获取")) + btn("release", translate("释放"));
-    return btn("wait", translate("等待")) + btn("set", translate("置位")) + btn("reset", translate("复位"));
+    const btn = (op, label, tip) =>
+      `<button type="button" class="as-btn sync-op" data-key="${it.key}" data-op="${op}" data-tip="${tip}">${label}</button>`;
+    if (it.kind === "Mutant") return btn("acquire", translate("获取"), translate("立即等待一次，成功则持有")) + btn("release", translate("释放"), translate("释放一次持有"));
+    if (it.kind === "Semaphore") return btn("acquire", translate("获取"), translate("立即等待一次，成功则持有")) + btn("release", translate("释放"), translate("释放一次持有"));
+    return btn("wait", translate("等待"), translate("立即等待一次信号")) + btn("set", translate("置位"), translate("把事件置为有信号")) + btn("reset", translate("复位"), translate("把事件置为无信号"));
   }
 
   function cardStatus(it) {
@@ -208,7 +208,7 @@ export async function mount(el) {
   function renderChips() {
     const counts = scanData?.types ?? {};
     const chip = (key, label, n) => `
-      <button type="button" class="sync-chip${typeFilter === key ? " on" : ""}" data-type="${key}">
+      <button type="button" class="sync-chip${typeFilter === key ? " on" : ""}" data-type="${key}" data-tip="${translate("按对象类型过滤扫描结果")}">
         ${label}${n !== undefined ? ` <b class="mono">${n.toLocaleString()}</b>` : ""}
       </button>`;
     chipsEl.innerHTML = chip("", translate("全部")) +
@@ -266,7 +266,7 @@ export async function mount(el) {
         <span class="mono num">${p.total.toLocaleString()}</span>
         ${types.map((t) => `<span class="mono num${p.counts[t] ? "" : " dim"}">${(p.counts[t] ?? 0).toLocaleString()}</span>`).join("")}
         <button type="button" class="handoff-btn" data-send="${sendAttr}"
-                title="${translate("发送到其他功能")}">⇒</button>
+                data-tip="${translate("发送到其他功能")}">⇒</button>
       </div>
       ${open ? `<div class="sync-hwrap" data-hwrap="${p.pid}"><div class="loading-row">${translate("加载中…")}</div></div>` : ""}`;
     }).join("");

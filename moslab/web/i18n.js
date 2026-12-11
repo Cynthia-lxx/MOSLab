@@ -1194,6 +1194,50 @@ const DICTS = {
     "弹出系统目录选择对话框，选中路径自动填入并查档": "Opens the native folder dialog; the picked path fills the input and the dossier loads",
     "已有对话框在打开": "A picker dialog is already open",
     "对话框不可用": "Dialog unavailable",
+    /* button tooltips (project-style data-tip migration) */
+    "切换界面语言": "Switch UI language",
+    "把当前数值预载进系统计算器": "Preloads the value into the system calculator",
+    "在文件资源管理器中打开该路径": "Opens the path in File Explorer",
+    "复制完整路径到剪贴板": "Copies the full path to the clipboard",
+    "下载该模块文件": "Downloads the module file",
+    "按 PID 升序排列进程": "Sorts processes by PID ascending",
+    "按映像名字母序排列": "Sorts by image name alphabetically",
+    "按进程名排列，无名进程靠后": "Sorts by process name, unnamed last",
+    "切换进程列表的树状与平铺布局": "Switches the list between tree and flat layout",
+    "回到进程列表": "Back to the process list",
+    "写目标进程的优先级类": "Writes the priority class to the target process",
+    "切换该核亲和位": "Toggles that core's affinity bit",
+    "线程相对优先级降 1 级": "Lowers thread relative priority by 1",
+    "线程相对优先级升 1 级": "Raises thread relative priority by 1",
+    "切换目标进程的优先级动态提升": "Toggles dynamic priority boost on the target process",
+    "把输入的上下限写为目标进程的工作集配额": "Applies the entered limits as the target's working set quota",
+    "把目标进程工作集配额恢复为初始值": "Restores the target's original working set quota",
+    "在服务进程内分配一块内存并锁定进工作集": "Allocates a block in the service process and locks it into the working set",
+    "解锁并释放已锁定的内存块": "Unlocks and frees the locked memory block",
+    "按段名与页数创建共享段并映射到本进程": "Creates the named section and maps it into this process",
+    "把文本写入段视图": "Writes the text into the section view",
+    "启动对端子进程": "Starts the peer child process",
+    "终止对端进程": "Terminates the peer process",
+    "解除映射并关闭本进程的段句柄": "Unmaps the section and closes this process's handle",
+    "把文件映射为共享视图": "Maps the file as a shared view",
+    "解除文件映射": "Unmaps the file view",
+    "把选中的进程加入对比集合": "Adds the picked process to the compare set",
+    "重新读回全部实验台对象状态": "Re-reads all lab object states",
+    "全量扫描系统句柄表并按类型聚合": "Scans the full system handle table and aggregates by type",
+    "立即等待一次，成功则持有": "Waits once immediately, on success the caller owns it",
+    "释放一次持有": "Releases one hold",
+    "立即等待一次信号": "Waits once for the signal",
+    "把事件置为有信号": "Sets the event to signaled",
+    "把事件置为无信号": "Sets the event to non-signaled",
+    "按对象类型过滤扫描结果": "Filters scan results by object type",
+    "选中该调用并展开其参数表单": "Selects the call and expands its argument form",
+    "在服务器进程内执行该调用": "Runs the call in the server process",
+    "按类别过滤导出普查结果": "Filters exports by category",
+    "手动选择调用并填参执行": "Pick a call, fill in arguments, run it",
+    "实时解析 ntdll 导出表": "Parses the ntdll export table live",
+    "查 Win32 与 Native API 的层次对照": "Look up the Win32 to Native API layering",
+    "保存当前设置": "Saves the current settings",
+    "LockFileEx 独占立即失败式区域锁，锁住的区域对其他句柄不可读写": "Exclusive fail-fast region lock via LockFileEx, locked ranges reject other handles",
   },
 };
 
@@ -1225,7 +1269,8 @@ export function setLang(next) {
 /** Refresh i18n-marked DOM:
  * - [data-i18n-key] → textContent (components with a Shadow Root self-resolve, skipped here)
  * - [data-i18n-ph]  → placeholder (input fields)
- * - [data-i18n-title] → title attribute */
+ * - [data-i18n-title] → title attribute
+ * - [data-i18n-tip]  → data-tip attribute (in-app tooltip) */
 export function applyDom(root = document) {
   root.querySelectorAll("[data-i18n-key]").forEach((el) => {
     if (el.shadowRoot) return;   // components like ui-button/ui-tabs refresh themselves on ui-i18n-change
@@ -1236,6 +1281,9 @@ export function applyDom(root = document) {
   });
   root.querySelectorAll("[data-i18n-title]").forEach((el) => {
     el.setAttribute("title", t(el.dataset.i18nTitle));
+  });
+  root.querySelectorAll("[data-i18n-tip]").forEach((el) => {
+    el.setAttribute("data-tip", t(el.dataset.i18nTip));
   });
 }
 

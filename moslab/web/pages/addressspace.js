@@ -60,8 +60,8 @@ export async function mount(el) {
       <h1>${translate("地址空间")}<span class="page-hint" title="${esc(translate("遍历目标进程的虚拟内存区域与模块映射，支持有界内容预览；不包含任何写入能力。点击可读区域行查看内容预览。"))}">?</span></h1>
       <div class="page-head-actions">
         <div id="as-picker"></div>
-        <button id="as-refresh" type="button" class="as-btn" title="${translate("重新加载当前进程的区域数据")}">${translate("刷新")}</button>
-        <button id="as-auto" type="button" class="as-btn" title="${translate("每 3 秒自动刷新汇总与区域表")}">${translate("自动刷新")}</button>
+        <button id="as-refresh" type="button" class="as-btn" data-tip="${translate("重新加载当前进程的区域数据")}">${translate("刷新")}</button>
+        <button id="as-auto" type="button" class="as-btn" data-tip="${translate("每 3 秒自动刷新汇总与区域表")}">${translate("自动刷新")}</button>
       </div>
     </div>
     <div class="as-wrap" style="display:none">

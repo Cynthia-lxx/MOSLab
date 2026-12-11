@@ -31,14 +31,14 @@ export function createProcPicker({
 } = {}) {
   host.innerHTML = `
     <div class="as-picker${alignRight ? " as-picker--right" : ""}">
-      <button type="button" class="as-btn as-pick-btn" title="${translate("目标进程")}">…</button>
+      <button type="button" class="as-btn as-pick-btn" data-tip="${translate("目标进程")}">…</button>
       <div class="as-pop" style="display:none">
         <input type="text" class="filter-input as-search"
                placeholder="${translate("搜索进程名或 PID")}">
         <div class="as-pop-tools">
-          <button type="button" class="as-btn as-sort" data-sort="pid">${translate("按 PID")}</button>
-          <button type="button" class="as-btn as-sort" data-sort="name">${translate("按映像名")}</button>
-          <button type="button" class="as-btn as-sort" data-sort="desc">${translate("按进程名")}</button>
+          <button type="button" class="as-btn as-sort" data-sort="pid" data-tip="${translate("按 PID 升序排列进程")}">${translate("按 PID")}</button>
+          <button type="button" class="as-btn as-sort" data-sort="name" data-tip="${translate("按映像名字母序排列")}">${translate("按映像名")}</button>
+          <button type="button" class="as-btn as-sort" data-sort="desc" data-tip="${translate("按进程名排列，无名进程靠后")}">${translate("按进程名")}</button>
         </div>
         <div class="as-pop-head">
           <span class="pid">PID</span>
