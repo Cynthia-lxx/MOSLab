@@ -33,6 +33,8 @@ const DICTS = {
     "nav.mm.vmpaging": "虚拟内存",
     "nav.mm.memalloc": "分配器实验室",
 
+    "nav.sim": "模拟",
+
     "pt.processes.title": "进程",
     "pt.processes.sub": "进程、线程与作业的枚举与状态。",
     "pt.sync.title": "同步对象",
@@ -138,6 +140,8 @@ const DICTS = {
     "nav.mm.sharedmem": "Shared Memory",
     "nav.mm.vmpaging": "Virtual Memory",
     "nav.mm.memalloc": "Allocator Lab",
+
+    "nav.sim": "Simulations",
 
     "pt.processes.title": "Processes",
     "pt.processes.sub": "Enumerate processes, threads, and jobs.",
@@ -1019,6 +1023,7 @@ const DICTS = {
     "VirtualAlloc 区域对齐的最小单位": "The minimum alignment unit for VirtualAlloc regions",
     "大页最小值": "Large page minimum",
     "用户空间范围": "User space range",
+    "GetSystemInfo 应用地址范围": "GetSystemInfo application address range",
     "大页特权": "Large-page privilege",
     "已启用": "Enabled",
     "已持有未启用": "Held, not enabled",

@@ -2366,6 +2366,15 @@ html, body {
   text-shadow: 0 0 8px color-mix(in srgb, #d29922 40%, transparent);
   transition: color calc(150ms * var(--motion-scale, 1)) ease-out;
 }
+/* The dedicated pure-simulation group header: amber icon + label (same #d29922
+   family as child sim icons and the in-page sim badge), deliberately survives
+   the active accent swap */
+#nav .nav-item[data-group="sim"] > .nav-group-btn .ico,
+#nav .nav-item[data-group="sim"] > .nav-group-btn [data-i18n-key] {
+  color: #d29922;
+  text-shadow: 0 0 8px color-mix(in srgb, #d29922 40%, transparent);
+  transition: color calc(150ms * var(--motion-scale, 1)) ease-out;
+}
 
 /* ==== Placeholder page + Appearance page ==== */
 .placeholder-panel {

@@ -2,6 +2,8 @@
  *
  * Structure:
  * - Top level: groups (children array) or direct leaves (route).
+ *   Pure-simulation entries live in the dedicated amber `sim` group
+ *   ([data-group="sim"] styling in app.css), separate from real-probing groups.
  *   Groups ALWAYS start collapsed on launch (no persisted open state);
  *   clicking a group header toggles it; visiting any child route inside
  *   a group auto-expands and highlights it (in-memory only).
@@ -48,7 +50,6 @@ export const NAV_TREE = [
       { route: "processes", ico: "▣", labelKey: "nav.pt.processes" },
       { route: "syncobjects", ico: "⇄", labelKey: "nav.pt.sync" },
       { route: "scheduling", ico: "◷", labelKey: "nav.pt.sched" },
-      { route: "classicipc", ico: "⊚", labelKey: "nav.pt.classic", sim: true },
     ],
   },
   {
@@ -56,12 +57,23 @@ export const NAV_TREE = [
     ico: "▤",
     labelKey: "nav.mm",
     children: [
-      { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace", sim: true },
-      { route: "memalloc", ico: "▦", labelKey: "nav.mm.memalloc", sim: true },
       { route: "wsview", ico: "◫", labelKey: "nav.mm.wsview" },
       { route: "wslab", ico: "∿", labelKey: "nav.mm.wslab" },
       { route: "sharedmem", ico: "⧉", labelKey: "nav.mm.sharedmem" },
       { route: "vmpaging", ico: "⇉", labelKey: "nav.mm.vmpaging" },
+    ],
+  },
+  {
+    // Dedicated group for pure-simulation entries (no real system interaction):
+    // kept apart from the real-probing groups so the sidebar states the project's
+    // value proposition at a glance. Amber-styled via app.css [data-group="sim"].
+    key: "sim",
+    ico: "◐",
+    labelKey: "nav.sim",
+    children: [
+      { route: "classicipc", ico: "⊚", labelKey: "nav.pt.classic", sim: true },
+      { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace", sim: true },
+      { route: "memalloc", ico: "▦", labelKey: "nav.mm.memalloc", sim: true },
     ],
   },
   {
