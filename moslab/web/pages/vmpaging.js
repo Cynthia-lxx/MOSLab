@@ -43,9 +43,11 @@ function hex(n, w) {
   return "0x" + n.toString(16).toUpperCase().padStart(w, "0");
 }
 
-function chip(label, val, tip = "") {
-  return `<span class="wsv-stat"${tip ? ` title="${esc(tip)}"` : ""}>`
-    + `<i>${esc(label)}</i><b>${esc(val)}</b></span>`;
+function kvRow(label, val, tip = "", mono = false) {
+  /* Standing user rule: multi-field data renders as a key-value table,
+     never as loose inline chips. */
+  return `<div class="kv-row"${tip ? ` title="${esc(tip)}"` : ""}>`
+    + `<span class="k">${esc(label)}</span><span class="v${mono ? " mono" : ""}"><b>${esc(val)}</b></span></div>`;
 }
 
 export async function mount(el) {
@@ -110,7 +112,7 @@ export async function mount(el) {
             <b class="mono" data-hot></b>
           </label>
         </div>
-        <div class="wsv-stats" id="vmp-tlb-stats"></div>
+        <div class="kv-table" id="vmp-tlb-stats"></div>
         <div class="pr-stage">
           <div class="pr-curve-wrap">
             <svg class="pr-curve" viewBox="0 0 600 120" preserveAspectRatio="none">
@@ -143,9 +145,8 @@ export async function mount(el) {
       <section class="panel wlb-sec">
         <div class="wlb-sec-head">
           <h3>${translate("页面大小实况")}</h3>
-          <span class="table-meta">${translate("本机 GetSystemInfo 视角")}</span>
         </div>
-        <div id="vmp-ps" class="wsv-stats"></div>
+        <div id="vmp-ps" class="kv-table"></div>
       </section>
 
       <section class="panel wlb-sec">
@@ -304,12 +305,12 @@ export async function mount(el) {
     const eatOn = steps ? (sumOn / steps).toFixed(0) + "ns" : "—";
     const eatOff = steps ? (sumOff / steps).toFixed(0) + "ns" : "—";
     statsEl.innerHTML = [
-      chip(translate("访问数"), String(steps)),
-      chip(translate("命中率"), hr, translate("TLB 命中的访问占比，随热点集中度上升")),
-      chip(translate("有效访存（有 TLB）"), eatOn),
-      chip(translate("有效访存（无 TLB）"), eatOff),
-      chip(translate("加速比"), steps && sumOn ? (sumOff / sumOn).toFixed(2) + "×" : "—",
-        translate("无 TLB 与有 TLB 的平均有效访存时间之比")),
+      kvRow(translate("访问数"), String(steps)),
+      kvRow(translate("命中率"), hr, translate("TLB 命中的访问占比，随热点集中度上升"), true),
+      kvRow(translate("有效访存（有 TLB）"), eatOn, "", true),
+      kvRow(translate("有效访存（无 TLB）"), eatOff, "", true),
+      kvRow(translate("加速比"), steps && sumOn ? (sumOff / sumOn).toFixed(2) + "×" : "—",
+        translate("无 TLB 与有 TLB 的平均有效访存时间之比"), true),
     ].join("");
     el.querySelector("[data-hr]").textContent = hr;
     el.querySelector("[data-eat]").textContent = eatOn;
@@ -459,12 +460,12 @@ export async function mount(el) {
       const d = await apiGet("/api/mm/vmpaging/pagesizes");
       const lp = d.lock_privilege || {};
       psEl.innerHTML = [
-        chip(translate("页大小"), `${d.page_size} B`, translate("GetSystemInfo dwPageSize，页粒度数据的基本单位")),
-        chip(translate("分配粒度"), `${d.alloc_granularity} B`, translate("VirtualAlloc 区域对齐的最小单位")),
-        chip(translate("大页最小值"), d.large_page_min ? `${d.large_page_min} B (${d.large_page_min_pages} ${translate("页")})` : "—"),
-        chip(translate("用户空间范围"), `0x10000 … ${d.max_app_addr.replace(/^0x0+/, "0x")}`,
-          `${translate("GetSystemInfo 应用地址范围")} ${d.min_app_addr} – ${d.max_app_addr}`),
-        chip(translate("大页特权"), lp.present ? (lp.enabled ? translate("已启用") : translate("已持有未启用")) : translate("未持有"),
+        kvRow(translate("页大小"), `${d.page_size} B`, translate("GetSystemInfo dwPageSize，页粒度数据的基本单位"), true),
+        kvRow(translate("分配粒度"), `${d.alloc_granularity} B`, translate("VirtualAlloc 区域对齐的最小单位"), true),
+        kvRow(translate("大页最小值"), d.large_page_min ? `${d.large_page_min} B (${d.large_page_min_pages} ${translate("页")})` : "—", "", true),
+        kvRow(translate("用户空间范围"), `0x10000 … ${d.max_app_addr.replace(/^0x0+/, "0x")}`,
+          `${translate("GetSystemInfo 应用地址范围")} ${d.min_app_addr} – ${d.max_app_addr}`, true),
+        kvRow(translate("大页特权"), lp.present ? (lp.enabled ? translate("已启用") : translate("已持有未启用")) : translate("未持有"),
           translate("SeLockMemoryPrivilege 的中性探测，本页不做任何提权操作")),
       ].join("");
     } catch (err) {

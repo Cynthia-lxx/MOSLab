@@ -81,7 +81,7 @@ export async function mount(el) {
           <button id="smm-create" type="button" class="as-btn">${translate("创建映射")}</button>
         </div>
         <div id="smm-sec-body" hidden>
-          <div id="smm-sec-chips" class="wsv-stats"></div>
+          <div id="smm-sec-chips" class="kv-table"></div>
           <textarea id="smm-text" class="smm-text" rows="3" spellcheck="false"></textarea>
           <div class="wlb-actions">
             <button id="smm-write" type="button" class="as-btn">${translate("写入")}</button>
@@ -91,9 +91,9 @@ export async function mount(el) {
           </div>
           <div class="wsv-hist-head">${translate("页共享证据")}</div>
           <div id="smm-pagemap" class="smm-pagemap"></div>
-          <div id="smm-ev" class="wsv-stats smm-ev"></div>
+          <div id="smm-ev" class="kv-table smm-ev"></div>
           <div class="wsv-hist-head">${translate("对端进程")}</div>
-          <div id="smm-peer-chips" class="wsv-stats"></div>
+          <div id="smm-peer-chips" class="kv-table"></div>
         </div>
       </section>
 
@@ -107,7 +107,7 @@ export async function mount(el) {
           <button id="smm-file-map" type="button" class="as-btn">${translate("映射文件")}</button>
         </div>
         <div id="smm-file-body" hidden>
-          <div id="smm-file-chips" class="wsv-stats"></div>
+          <div id="smm-file-chips" class="kv-table"></div>
           <textarea id="smm-file-text" class="smm-text" rows="3" spellcheck="false"></textarea>
           <div class="wlb-actions">
             <button id="smm-file-write" type="button" class="as-btn" title="${translate("写入视图并 FlushViewOfFile 落盘")}">${translate("写入刷盘")}</button>
@@ -164,13 +164,14 @@ export async function mount(el) {
       `<div class="wlb-log-row"><span class="mono">${hhmmss(r.ts / 1000)}</span>${esc(r.text)}</div>`).join("");
   }
 
-  function statChip(label, key) {
-    return `<span class="wsv-stat"><i>${esc(translate(label))}</i><b data-k="${key}"></b></span>`;
+  function statRow(label, key) {
+    /* Standing user rule: multi-field data renders as a key-value table. */
+    return `<div class="kv-row"><span class="k">${esc(translate(label))}</span><span class="v"><b data-k="${key}"></b></span></div>`;
   }
 
-  function setChips(hostEl, pairs) {
+  function setRows(hostEl, pairs) {
     hostEl.innerHTML = pairs.map(([label, key, val]) =>
-      `<span class="wsv-stat"><i>${esc(translate(label))}</i><b data-k="${key}">${esc(val ?? "-")}</b></span>`).join("");
+      `<div class="kv-row"><span class="k">${esc(translate(label))}</span><span class="v"><b data-k="${key}">${esc(val ?? "-")}</b></span></div>`).join("");
   }
 
   async function safe(path, fn) {
@@ -210,7 +211,7 @@ export async function mount(el) {
   let secName = localStorage.getItem(SEC_KEY) || null;
 
   function renderSecInfo(info) {
-    setChips(secChips, [
+    setRows(secChips, [
       ["视图基址", "base", info.base],
       ["容量", "size", `${mb(info.size)} MB (${info.size_pages} ${translate("页")})`],
       ["属主进程", "pid", info.pid],
@@ -225,7 +226,7 @@ export async function mount(el) {
     }
     pagemapEl.innerHTML = chips.join("") +
       (info.size_pages > maxShow ? `<span class="smm-pg dim">+${info.size_pages - maxShow}</span>` : "");
-    setChips(evEl, [
+    setRows(evEl, [
       ["触碰页", "touched", info.pages_touched],
       ["有效页", "valid", info.pages_valid],
       ["共享页", "shared", info.pages_shared],
@@ -241,7 +242,7 @@ export async function mount(el) {
     if (!peer) { peerChips.innerHTML = ""; return; }
     peerAlive = peer.alive;
     peerBtn.textContent = peerAlive ? translate("停止对端") : translate("启动对端");
-    setChips(peerChips, [
+    setRows(peerChips, [
       ["对端 PID", "ppid", peer.pid ?? "-"],
       ["心跳", "beat", peer.beat ?? "-"],
       ["状态", "state", peerAlive ? translate("存活") : (peer.error ? translate("已退出") : translate("未启动"))],
@@ -327,7 +328,7 @@ export async function mount(el) {
   const fileText = el.querySelector("#smm-file-text");
 
   function renderFile(info) {
-    setChips(fileChips, [
+    setRows(fileChips, [
       ["路径", "path", info.path],
       ["大小", "size", mb(info.size) + " MB"],
       ["视图基址", "base", info.base],
@@ -463,9 +464,9 @@ export async function mount(el) {
     if (!r) return;
     const tot = r.totals;
     iddOut.innerHTML = `
-      <div class="wsv-stats">
-        ${statChip("执行页", "e")}${statChip("只读页", "ro")}${statChip("可写页", "rw")}
-        ${statChip("共享页", "sh")}${statChip("私有页", "pv")}
+      <div class="kv-table">
+        ${statRow("执行页", "e")}${statRow("只读页", "ro")}${statRow("可写页", "rw")}
+        ${statRow("共享页", "sh")}${statRow("私有页", "pv")}
       </div>
       <table class="as-table wsv-tbl">
         <thead><tr>

@@ -3492,10 +3492,6 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* ---- wsview (working-set inspector) ---- */
 .wsv-wrap { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; padding-bottom: 10px; }
 .wsv-wrap section.panel { flex: 0 0 auto; }
-.wsv-stats { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 10px; }
-.wsv-stat { display: inline-flex; align-items: baseline; gap: 5px; }
-.wsv-stat i { font-style: normal; color: var(--ui-text-muted, #888); font-size: 11px; }
-.wsv-stat b { font-family: var(--moslab-font-mono, monospace); font-size: 13px; color: var(--ui-text, #ccc); }
 .wsv-split-bar {
   display: flex; height: 14px; border-radius: 7px; overflow: hidden;
   background: color-mix(in srgb, var(--ui-border, #333) 50%, transparent);
@@ -3666,14 +3662,21 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .fa-sub { margin-top: 12px; min-width: 0; }
 .fa-sub h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--ui-text-muted, #888); }
-.fa-kv { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 12.5px; }
-.fa-kv-row {
+/* Shared key-value table (standing user rule: multi-field data renders as a
+   table or a visualization, never as loose inline chips). Pages either use
+   .kv-table directly or the feature-scoped alias below. */
+.kv-table { margin-bottom: 10px; }
+.fa-kv, .kv-table {
+  display: grid; grid-template-columns: minmax(0, 1fr); font-size: 12.5px;
+}
+.fa-kv-row, .kv-row {
   display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px;
   padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--ui-border, #222) 45%, transparent);
   align-items: baseline;
 }
-.fa-kv-row .k { color: var(--ui-text-muted, #888); }
-.fa-kv-row .v { min-width: 0; word-break: break-all; color: var(--ui-text, #eee); }
+.fa-kv-row .k, .kv-row .k { color: var(--ui-text-muted, #888); }
+.fa-kv-row .v, .kv-row .v { min-width: 0; word-break: break-all; color: var(--ui-text, #eee); }
+.fa-kv-row .v b, .kv-row .v b { font-family: var(--moslab-font-mono, monospace); font-size: 12.5px; }
 .fa-check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12.5px; color: var(--ui-text-muted, #888); }
 .fa-check input { accent-color: var(--ui-accent, #66ccff); width: 14px; height: 14px; cursor: pointer; margin: 0; }
 .fa-dim { color: var(--ui-text-muted, #888); font-size: 12.5px; }

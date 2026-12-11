@@ -66,7 +66,7 @@ export async function mount(el) {
           <h3>${translate("目标进程")}</h3>
           <span id="wlb-meta" class="table-meta"></span>
         </div>
-        <div id="wlb-stats" class="wsv-stats"></div>
+        <div id="wlb-stats" class="kv-table"></div>
         <div class="wlb-spark-row">
           <span class="k">${translate("缺页速率")}</span>
           <div id="wlb-curve" class="pr-curve-wrap">
@@ -374,15 +374,15 @@ export async function mount(el) {
     targetName = s.name;
     picker.setTarget(targetPid, s.name);
     metaEl.textContent = s.writable ? "" : translate("目标进程不接受工作集写入");
-    // chips roll to their new values on poll; the skeleton is built once per
-    // target (rebuilding would replay entrance animations every second)
+    // values roll on poll; the key-value skeleton is built once per target
+    // (rebuilding would replay entrance animations every second)
     if (statsBuiltFor !== targetPid) {
       statsEl.innerHTML = [
-        `<span class="wsv-stat"><i>${esc(translate("工作集"))}</i><b data-k="ws"></b></span>`,
-        `<span class="wsv-stat"><i>${esc(translate("峰值"))}</i><b data-k="peak"></b></span>`,
-        `<span class="wsv-stat"><i>${esc(translate("累计缺页"))}</i><b data-k="faults"></b></span>`,
-        `<span class="wsv-stat"><i>${esc(translate("下限"))}</i><b data-k="min"></b></span>`,
-        `<span class="wsv-stat"><i>${esc(translate("上限"))}</i><b data-k="max"></b></span>`,
+        `<div class="kv-row"><span class="k">${esc(translate("工作集"))}</span><span class="v"><b data-k="ws"></b></span></div>`,
+        `<div class="kv-row"><span class="k">${esc(translate("峰值"))}</span><span class="v"><b data-k="peak"></b></span></div>`,
+        `<div class="kv-row"><span class="k">${esc(translate("累计缺页"))}</span><span class="v"><b data-k="faults"></b></span></div>`,
+        `<div class="kv-row"><span class="k">${esc(translate("下限"))}</span><span class="v"><b data-k="min"></b></span></div>`,
+        `<div class="kv-row"><span class="k">${esc(translate("上限"))}</span><span class="v"><b data-k="max"></b></span></div>`,
       ].join("");
       statsBuiltFor = targetPid;
     }

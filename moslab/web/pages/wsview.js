@@ -63,7 +63,7 @@ export async function mount(el) {
     </div>
     <div class="wsv-wrap" style="display:none">
       <section class="panel wsv-quick">
-        <div id="wsv-stats" class="wsv-stats"></div>
+        <div id="wsv-stats" class="kv-table"></div>
         <div id="wsv-split" class="wsv-split"></div>
         <div id="wsv-hist" class="wsv-hist"></div>
       </section>
@@ -105,20 +105,22 @@ export async function mount(el) {
   });
 
   /* ---- Quick panel rendering ---- */
-  function statChip(label, val, tip = "") {
-    return `<span class="wsv-stat"${tip ? ` title="${esc(tip)}"` : ""}>`
-      + `<i>${esc(label)}</i><b>${esc(val)}</b></span>`;
+  function kvRow(label, val, tip = "") {
+    /* Standing user rule: multi-field data renders as a key-value table,
+       never as loose inline chips. */
+    return `<div class="kv-row"${tip ? ` title="${esc(tip)}"` : ""}>`
+      + `<span class="k">${esc(label)}</span><span class="v mono"><b>${esc(val)}</b></span></div>`;
   }
 
   function renderStats(o) {
     statsEl.innerHTML = [
-      statChip(translate("工作集页数"), String(o.pages)),
-      statChip(translate("驻留页"), String(o.resident)),
-      statChip(translate("过渡页"), String(o.transition ?? "—"),
+      kvRow(translate("工作集页数"), String(o.pages)),
+      kvRow(translate("驻留页"), String(o.resident)),
+      kvRow(translate("过渡页"), String(o.transition ?? "—"),
         o.transition ? translate("已解除映射，内容仍可从后备存储恢复") : ""),
-      statChip(translate("锁定页"), String(o.locked ?? "—")),
-      statChip(translate("大页"), String(o.large ?? "—")),
-      statChip(translate("总量"), o.ws_bytes_h),
+      kvRow(translate("锁定页"), String(o.locked ?? "—")),
+      kvRow(translate("大页"), String(o.large ?? "—")),
+      kvRow(translate("总量"), o.ws_bytes_h),
     ].join("");
   }
 
