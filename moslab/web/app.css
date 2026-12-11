@@ -131,7 +131,11 @@ html, body {
   transition: background 120ms ease-out, color 120ms ease-out;
 }
 
-#nav a .ico { width: 18px; text-align: center; opacity: 0.85; }
+#nav a .ico, #nav .nav-group-btn .ico {
+  width: 18px; display: inline-flex; align-items: center; justify-content: center;
+  opacity: 0.85;
+}
+#nav .ico svg { width: 17px; height: 17px; display: block; }
 
 #nav a:hover { background: color-mix(in srgb, var(--ui-accent) 9%, transparent); color: var(--ui-text, #eee); }
 
@@ -2319,7 +2323,6 @@ html, body {
   transition: background 120ms ease-out, color 120ms ease-out;
 }
 
-#nav .nav-group-btn .ico { width: 18px; text-align: center; opacity: 0.85; }
 #nav .nav-group-btn .chev {
   margin-left: auto;
   width: 14px;
@@ -2386,7 +2389,8 @@ html, body {
   color: var(--ui-text-muted, #888);
   font-size: 13px;
 }
-.placeholder-panel .ph-ico { font-size: 16px; }
+.placeholder-panel .ph-ico { display: inline-flex; align-items: center; }
+.placeholder-panel .ph-ico svg { width: 16px; height: 16px; display: block; }
 
 .app-panel { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
 .app-row { display: flex; align-items: baseline; gap: 12px; }

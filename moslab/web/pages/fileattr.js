@@ -16,6 +16,7 @@
 import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
+import { icon } from "../icons.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -108,7 +109,7 @@ export async function mount(el) {
         <span id="fa-err" class="vmp-err"></span>
       </div>
       <div id="fa-empty" class="panel placeholder-panel">
-        <span class="ph-ico">❐</span>
+        <span class="ph-ico">${icon("file-info")}</span>
         <span>${translate("查一个路径后，这里显示档案卡、MFT 剖析与实验区。")}</span>
       </div>
       <div id="fa-cards" style="display:none">

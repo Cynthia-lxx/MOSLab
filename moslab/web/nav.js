@@ -23,6 +23,7 @@
 
 import { pendingTargets } from "./handoff.js";
 import { t as translate } from "./i18n.js";
+import { icon } from "./icons.js";
 
 export const THEMES = [
   { name: "red", hue: 0 }, { name: "orange", hue: 45 }, { name: "lime", hue: 90 },
@@ -33,44 +34,44 @@ export const THEMES = [
 export const NAV_TREE = [
   {
     key: "basics",
-    ico: "◈",
+    ico: "cpu",
     labelKey: "nav.basics",
     children: [
-      { route: "syscalls", ico: "⌘", labelKey: "nav.b.syscalls" },
-      { route: "shell", ico: "❯_", labelKey: "nav.b.shell" },
-      { route: "win32api", ico: "⊞", labelKey: "nav.b.win32" },
-      { route: "addressspace", ico: "▦", labelKey: "nav.b.addr" },
+      { route: "syscalls", ico: "api", labelKey: "nav.b.syscalls" },
+      { route: "shell", ico: "terminal", labelKey: "nav.b.shell" },
+      { route: "win32api", ico: "brand-windows", labelKey: "nav.b.win32" },
+      { route: "addressspace", ico: "layout-grid", labelKey: "nav.b.addr" },
     ],
   },
   {
     key: "pt",
-    ico: "❖",
+    ico: "git-fork",
     labelKey: "nav.pt",
     children: [
-      { route: "processes", ico: "▣", labelKey: "nav.pt.processes" },
-      { route: "syncobjects", ico: "⇄", labelKey: "nav.pt.sync" },
-      { route: "scheduling", ico: "◷", labelKey: "nav.pt.sched" },
+      { route: "processes", ico: "list-details", labelKey: "nav.pt.processes" },
+      { route: "syncobjects", ico: "arrows-exchange", labelKey: "nav.pt.sync" },
+      { route: "scheduling", ico: "clock", labelKey: "nav.pt.sched" },
     ],
   },
   {
     key: "mm",
-    ico: "▤",
+    ico: "memory",
     labelKey: "nav.mm",
     children: [
-      { route: "wsview", ico: "◫", labelKey: "nav.mm.wsview" },
-      { route: "wslab", ico: "∿", labelKey: "nav.mm.wslab" },
-      { route: "sharedmem", ico: "⧉", labelKey: "nav.mm.sharedmem" },
-      { route: "vmpaging", ico: "⇉", labelKey: "nav.mm.vmpaging" },
+      { route: "wsview", ico: "zoom-scan", labelKey: "nav.mm.wsview" },
+      { route: "wslab", ico: "adjustments-horizontal", labelKey: "nav.mm.wslab" },
+      { route: "sharedmem", ico: "copy", labelKey: "nav.mm.sharedmem" },
+      { route: "vmpaging", ico: "route", labelKey: "nav.mm.vmpaging" },
     ],
   },
   {
     // File system group (MOS chapter 4): real-probing pages (the allocation
     // sims of this chapter live in the sim group)
     key: "fs",
-    ico: "⌗",
+    ico: "folder-open",
     labelKey: "nav.fs",
     children: [
-      { route: "fileattr", ico: "❐", labelKey: "nav.fs.fileattr" },
+      { route: "fileattr", ico: "file-info", labelKey: "nav.fs.fileattr" },
     ],
   },
   {
@@ -78,25 +79,25 @@ export const NAV_TREE = [
     // kept apart from the real-probing groups so the sidebar states the project's
     // value proposition at a glance. Amber-styled via app.css [data-group="sim"].
     key: "sim",
-    ico: "◐",
+    ico: "flask-2",
     labelKey: "nav.sim",
     children: [
-      { route: "classicipc", ico: "⊚", labelKey: "nav.pt.classic", sim: true },
-      { route: "pagereplace", ico: "⇌", labelKey: "nav.mm.pagereplace", sim: true },
-      { route: "memalloc", ico: "▦", labelKey: "nav.mm.memalloc", sim: true },
+      { route: "classicipc", ico: "message-2", labelKey: "nav.pt.classic", sim: true },
+      { route: "pagereplace", ico: "replace", labelKey: "nav.mm.pagereplace", sim: true },
+      { route: "memalloc", ico: "blocks", labelKey: "nav.mm.memalloc", sim: true },
     ],
   },
   {
     key: "settings",
-    ico: "⚙",
+    ico: "settings",
     labelKey: "nav.settings",
     children: [
-      { route: "settings", ico: "🖧", labelKey: "nav.set.server" },
-      { route: "appearance", ico: "✦", labelKey: "nav.set.appearance" },
+      { route: "settings", ico: "server-2", labelKey: "nav.set.server" },
+      { route: "appearance", ico: "palette", labelKey: "nav.set.appearance" },
     ],
   },
   // Append future feature groups or leaf entries here:
-  // { key: "tools", ico: "⚡", labelKey: "nav.tools", children: [...] },
+  // { key: "tools", ico: "cpu", labelKey: "nav.tools", children: [...] },
 ];
 
 /* Groups always start collapsed on launch (in-memory only, no persistence);
@@ -169,7 +170,7 @@ export function buildNav(navEl) {
       btn.className = "nav-group-btn";
       btn.style.setProperty("--ui-index", index++);
       btn.innerHTML =
-        `<span class="ico">${item.ico}</span>` +
+        `<span class="ico">${icon(item.ico)}</span>` +
         `<span data-i18n-key="${item.labelKey}"></span>` +
         `<span class="handoff-dot" aria-hidden="true"></span>` +
         `<span class="chev" aria-hidden="true"></span>`;
@@ -192,7 +193,7 @@ export function buildNav(navEl) {
           a.classList.add("sim");
           a.title = translate("纯模拟功能，不访问操作系统");
         }
-        a.innerHTML = `<span class="ico">${child.ico}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
+        a.innerHTML = `<span class="ico">${icon(child.ico)}</span><span data-i18n-key="${child.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
         inner.appendChild(a);
       }
       sub.appendChild(inner);
@@ -202,7 +203,7 @@ export function buildNav(navEl) {
       a.href = `#/${item.route}`;
       a.dataset.route = item.route;
       a.style.setProperty("--ui-index", index++);
-      a.innerHTML = `<span class="ico">${item.ico}</span><span data-i18n-key="${item.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
+      a.innerHTML = `<span class="ico">${icon(item.ico)}</span><span data-i18n-key="${item.labelKey}"></span><span class="handoff-dot" aria-hidden="true"></span>`;
       wrap.appendChild(a);
     }
     navEl.appendChild(wrap);
