@@ -879,15 +879,26 @@ ole32.CoCreateInstance.restype = ctypes.HRESULT
 ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
 
 
+def _flatten_hr(fn, *args):
+    """ctypes auto-raises OSError when a call returns a failing HRESULT;
+    flatten it back to the raw integer so callers can branch on the value."""
+    try:
+        return fn(*args)
+    except OSError as e:
+        return e.winerror if e.winerror is not None else -1
+
+
 def _vfunc(obj: int, index: int, restype, *argtypes):
     """COM vtable dispatch: slot `index` of the object's vtable as a callable
-    (self passed first by the caller)."""
+    (self passed first by the caller). Failing HRESULTs come back as integers
+    instead of ctypes' auto-raised OSError."""
     vtbl = ctypes.cast(ctypes.c_void_p(obj), ctypes.POINTER(ctypes.c_void_p)).contents.value
     slot = ctypes.cast(
         ctypes.c_void_p(vtbl + index * ctypes.sizeof(ctypes.c_void_p)),
         ctypes.POINTER(ctypes.c_void_p),
     ).contents.value
-    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(slot)
+    fn = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(slot)
+    return lambda *args: _flatten_hr(fn, *args)
 
 
 _picker_lock = threading.Lock()
@@ -900,11 +911,12 @@ def pick(kind: str = "file") -> dict:
     if not _picker_lock.acquire(blocking=False):
         raise MoslabError("dialog_busy", "A picker dialog is already open")
     try:
-        hr = ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+        hr = _flatten_hr(ole32.CoInitializeEx, None, COINIT_APARTMENTTHREADED)
         com_inited = hr >= 0
         try:
             dialog = ctypes.c_void_p()
-            hr = ole32.CoCreateInstance(
+            hr = _flatten_hr(
+                ole32.CoCreateInstance,
                 ctypes.byref(CLSID_FILE_OPEN_DIALOG), None, CLSCTX_INPROC_SERVER,
                 ctypes.byref(IID_IFILE_OPEN_DIALOG), ctypes.byref(dialog),
             )
@@ -918,7 +930,8 @@ def pick(kind: str = "file") -> dict:
                 flags = options.value | FOS_FORCEFILESYSTEM
                 flags |= FOS_PICKFOLDERS if kind == "folder" else FOS_FILEMUSTEXIST
                 _vfunc(dialog.value, 9, ctypes.HRESULT, wintypes.DWORD)(dialog.value, flags)
-                hr = _vfunc(dialog.value, 3, ctypes.HRESULT)(dialog.value)   # Show(0)
+                hr = _vfunc(dialog.value, 3, ctypes.HRESULT,
+                            wintypes.HWND)(dialog.value, None)   # Show(NULL): no owner window
                 if hr != HRESULT_S_OK:
                     # cancellation or an environment refusal both mean "no path"
                     return {"kind": kind, "path": None}
