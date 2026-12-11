@@ -27,11 +27,11 @@ bootlog.mark("FastAPI stack imports")
 # phase (the bulk of boot time) then streams into the boot splash phase by phase
 # with a known total, instead of one lump "API route module imports" mark.
 _ROUTE_MODULES = [
-    ("addrspace", "addrspace_api"), ("app", "app_api"), ("procs", "procs_api"),
-    ("sched", "sched_api"), ("sharedmem", "sharedmem_api"), ("shell", "shell_api"),
-    ("sync", "sync_api"), ("syscalls", "syscalls_api"), ("system", "system"),
-    ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"), ("wslab", "wslab_api"),
-    ("wsview", "wsview_api"),
+    ("addrspace", "addrspace_api"), ("app", "app_api"), ("fs", "fs_api"),
+    ("procs", "procs_api"), ("sched", "sched_api"), ("sharedmem", "sharedmem_api"),
+    ("shell", "shell_api"), ("sync", "sync_api"), ("syscalls", "syscalls_api"),
+    ("system", "system"), ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"),
+    ("wslab", "wslab_api"), ("wsview", "wsview_api"),
 ]
 # +7: client dependency imports, FastAPI stack, app skeleton, core routes,
 # static assets, server thread ready, backend ready
@@ -54,6 +54,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router, prefix="/api/system", tags=["system"])
     app.include_router(syscalls_api.router, prefix="/api/syscalls", tags=["syscalls"])
     app.include_router(app_api.router, prefix="/api/app", tags=["app"])
+    app.include_router(fs_api.router, prefix="/api/fs", tags=["fs"])
     app.include_router(shell_api.router)
     app.include_router(winapi_api.router, prefix="/api/winapi", tags=["winapi"])
     app.include_router(addrspace_api.router, prefix="/api/addrspace", tags=["addrspace"])

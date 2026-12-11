@@ -64,6 +64,16 @@ export const NAV_TREE = [
     ],
   },
   {
+    // File system group (MOS chapter 4): real-probing pages (the allocation
+    // sims of this chapter live in the sim group)
+    key: "fs",
+    ico: "⌗",
+    labelKey: "nav.fs",
+    children: [
+      { route: "fileattr", ico: "❐", labelKey: "nav.fs.fileattr" },
+    ],
+  },
+  {
     // Dedicated group for pure-simulation entries (no real system interaction):
     // kept apart from the real-probing groups so the sidebar states the project's
     // value proposition at a glance. Amber-styled via app.css [data-group="sim"].

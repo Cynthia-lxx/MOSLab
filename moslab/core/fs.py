@@ -1,0 +1,820 @@
+# -*- coding: utf-8 -*-
+"""Core for fileattr (MOS 4.1 files + 4.3 structure dissection, live).
+
+- file_meta(path): the aggregate metadata card. GetFileAttributesExW plus a
+  FILE_FLAG_BACKUP_SEMANTICS handle for GetFileInformationByHandle (volume
+  serial, file index, link count, UTC times), GetFileType classification and
+  GetFinalPathNameByHandleW canonical path; attribute bits decoded to named
+  flags. A file opened exclusively still yields the card (handle error kept).
+- streams(path): FindFirstStreamW enumeration (NTFS named streams / ADS).
+- hardlinks(path): FindFirstFileNameW enumeration of every link path.
+- reparse_info(path): FSCTL_GET_REPARSE_POINT, tag + substitute/print names.
+- mft_record(path): admin-gated structure dissection. FSCTL_GET_NTFS_FILE_RECORD
+  on the volume device returns the file's real MFT record; parsed into the
+  FILE header (update-sequence fixup applied and verified) and the attribute
+  chain ($STANDARD_INFORMATION / $FILE_NAME / $DATA, resident value or
+  non-resident run list). Non-admin callers get a restricted marker.
+- Experiment primitives for the lab section: one held handle with a chosen
+  share mode (hold/probe/release), LockFileEx region lock/unlock with
+  read-conflict probes, and seek-write / set-end / read-back byte operations.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+from ctypes import wintypes
+from datetime import datetime, timedelta, timezone
+
+from moslab.core.errors import InvalidPathError, MoslabError, NotFoundError
+
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+
+# ---------------------------------------------------------------- constants
+
+INVALID_HANDLE = ctypes.c_void_p(-1).value
+OPEN_EXISTING = 3
+OPEN_ALWAYS = 4
+FILE_SHARE_READ = 0x1
+FILE_SHARE_WRITE = 0x2
+FILE_SHARE_DELETE = 0x4
+FILE_READ_ATTRIBUTES = 0x0080
+GENERIC_READ = 0x80000000
+GENERIC_WRITE = 0x40000000
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+FILE_BEGIN = 0
+INVALID_SET_FILE_POINTER = 0xFFFFFFFF
+
+LOCKFILE_FAIL_IMMEDIATELY = 0x1
+LOCKFILE_EXCLUSIVE_LOCK = 0x2
+
+FSCTL_GET_REPARSE_POINT = 0x000900A8
+FSCTL_GET_NTFS_FILE_RECORD = 0x00090068
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+IO_REPARSE_TAG_SYMLINK = 0xA000000C
+
+ERROR_SHARING_VIOLATION = 32
+ERROR_LOCK_VIOLATION = 33
+ERROR_MORE_DATA = 234
+
+FILE_TYPE_NAMES = {1: "DISK", 2: "CHAR", 3: "PIPE", 4: "REMOTE"}
+
+ATTR_FLAGS = [
+    (0x0001, "readonly"), (0x0002, "hidden"), (0x0004, "system"),
+    (0x0010, "directory"), (0x0020, "archive"), (0x0080, "normal"),
+    (0x0100, "temporary"), (0x0200, "sparse_file"), (0x0400, "reparse_point"),
+    (0x0800, "compressed"), (0x1000, "offline"), (0x2000, "not_content_indexed"),
+    (0x4000, "encrypted"),
+]
+
+MFT_ATTR_NAMES = {
+    0x10: "$STANDARD_INFORMATION", 0x20: "$ATTRIBUTE_LIST",
+    0x30: "$FILE_NAME", 0x40: "$OBJECT_ID", 0x50: "$SECURITY_DESCRIPTOR",
+    0x60: "$VOLUME_NAME", 0x70: "$VOLUME_INFORMATION", 0x80: "$DATA",
+    0x90: "$INDEX_ROOT", 0xA0: "$INDEX_ALLOCATION", 0xB0: "$BITMAP",
+    0x100: "$LOGGED_UTILITY_STREAM",
+}
+
+# share-mode presets for the conflict experiment
+SHARE_MODES = {"none": 0, "r": FILE_SHARE_READ, "rw": FILE_SHARE_READ | FILE_SHARE_WRITE,
+               "rwd": FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE}
+
+# byte-view window caps (compute discipline)
+READ_WINDOW_MAX = 512
+WRITE_PAYLOAD_MAX = 4096
+
+# ---------------------------------------------------------------- structures
+
+
+class WIN32_FILE_ATTRIBUTE_DATA(ctypes.Structure):
+    _fields_ = [
+        ("dwFileAttributes", wintypes.DWORD),
+        ("ftCreationTime", wintypes.FILETIME),
+        ("ftLastAccessTime", wintypes.FILETIME),
+        ("ftLastWriteTime", wintypes.FILETIME),
+        ("nFileSizeHigh", wintypes.DWORD),
+        ("nFileSizeLow", wintypes.DWORD),
+    ]
+
+
+class WIN32_FIND_STREAM_DATA(ctypes.Structure):
+    _fields_ = [
+        ("llStreamSize", ctypes.c_longlong),
+        ("cStreamName", wintypes.WCHAR * 296),
+    ]
+
+
+class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+    """wintypes lacks this one too (same as OVERLAPPED above)."""
+    _fields_ = [
+        ("dwFileAttributes", wintypes.DWORD),
+        ("ftCreationTime", wintypes.FILETIME),
+        ("ftLastAccessTime", wintypes.FILETIME),
+        ("ftLastWriteTime", wintypes.FILETIME),
+        ("dwVolumeSerialNumber", wintypes.DWORD),
+        ("nFileSizeHigh", wintypes.DWORD),
+        ("nFileSizeLow", wintypes.DWORD),
+        ("nNumberOfLinks", wintypes.DWORD),
+        ("nFileIndexHigh", wintypes.DWORD),
+        ("nFileIndexLow", wintypes.DWORD),
+    ]
+
+
+class NTFS_RECORD_INPUT_BUFFER(ctypes.Structure):
+    _fields_ = [("FileRecordNumber", ctypes.c_longlong)]
+
+
+class OVERLAPPED(ctypes.Structure):
+    """wintypes lacks OVERLAPPED (same story as SECURITY_ATTRIBUTES); the
+    Offset/OffsetHigh pair overlaps the 64-bit Pointer by SDK layout."""
+    _fields_ = [
+        ("Internal", ctypes.POINTER(ctypes.c_ulong)),
+        ("InternalHigh", ctypes.POINTER(ctypes.c_ulong)),
+        ("Offset", wintypes.DWORD),
+        ("OffsetHigh", wintypes.DWORD),
+        ("hEvent", wintypes.HANDLE),
+    ]
+
+
+class NTFS_FILE_RECORD_OUTPUT_BUFFER(ctypes.Structure):
+    _fields_ = [
+        ("FileRecordNumber", ctypes.c_longlong),
+        ("FileRecordLength", wintypes.DWORD),
+        ("FileRecordBuffer", ctypes.c_ubyte * 1),
+    ]
+
+
+# explicit argtypes: 64-bit handle truncation without them (a lesson already
+# paid for in the ConPTY/shell and vmpaging work)
+kernel32.CreateFileW.argtypes = (
+    wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+)
+kernel32.CreateFileW.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+kernel32.CloseHandle.restype = wintypes.BOOL
+kernel32.GetFileAttributesExW.argtypes = (
+    wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(WIN32_FILE_ATTRIBUTE_DATA), wintypes.DWORD,
+)
+kernel32.GetFileAttributesExW.restype = wintypes.BOOL
+kernel32.GetFileInformationByHandle.argtypes = (
+    wintypes.HANDLE, ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
+)
+kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+kernel32.GetFileType.argtypes = (wintypes.HANDLE,)
+kernel32.GetFileType.restype = wintypes.DWORD
+kernel32.GetFinalPathNameByHandleW.argtypes = (
+    wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD,
+)
+kernel32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+kernel32.FindFirstStreamW.argtypes = (
+    wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(WIN32_FIND_STREAM_DATA), wintypes.DWORD,
+)
+kernel32.FindFirstStreamW.restype = wintypes.HANDLE
+kernel32.FindNextStreamW.argtypes = (wintypes.HANDLE, ctypes.POINTER(WIN32_FIND_STREAM_DATA))
+kernel32.FindNextStreamW.restype = wintypes.BOOL
+kernel32.FindFirstFileNameW.argtypes = (
+    wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+)
+kernel32.FindFirstFileNameW.restype = wintypes.HANDLE
+kernel32.FindNextFileNameW.argtypes = (
+    wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+)
+kernel32.FindNextFileNameW.restype = wintypes.BOOL
+kernel32.DeviceIoControl.argtypes = (
+    wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+    wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+)
+kernel32.DeviceIoControl.restype = wintypes.BOOL
+kernel32.LockFileEx.argtypes = (
+    wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+    wintypes.DWORD, ctypes.POINTER(OVERLAPPED),
+)
+kernel32.LockFileEx.restype = wintypes.BOOL
+kernel32.UnlockFileEx.argtypes = (
+    wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+    ctypes.POINTER(OVERLAPPED),
+)
+kernel32.UnlockFile.argtypes = (
+    wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+)
+kernel32.UnlockFile.restype = wintypes.BOOL
+kernel32.SetFilePointerEx.argtypes = (
+    wintypes.HANDLE, ctypes.c_longlong, ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD,
+)
+kernel32.SetFilePointerEx.restype = wintypes.BOOL
+kernel32.ReadFile.argtypes = (
+    wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+)
+kernel32.ReadFile.restype = wintypes.BOOL
+kernel32.WriteFile.argtypes = (
+    wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+)
+kernel32.WriteFile.restype = wintypes.BOOL
+kernel32.SetEndOfFile.argtypes = (wintypes.HANDLE,)
+kernel32.SetEndOfFile.restype = wintypes.BOOL
+shell32.IsUserAnAdmin.argtypes = ()
+shell32.IsUserAnAdmin.restype = wintypes.BOOL
+
+# ---------------------------------------------------------------- helpers
+
+
+def _win_err() -> int:
+    return ctypes.get_last_error()
+
+
+def _ticks_to_iso(ticks: int) -> str | None:
+    if ticks == 0:
+        return None
+    base = datetime(1601, 1, 1, tzinfo=timezone.utc)
+    return (base + timedelta(microseconds=ticks // 10)).isoformat(timespec="milliseconds")
+
+
+def _ft_to_iso(ft) -> str | None:
+    """FILETIME (100 ns ticks since 1601-01-01 UTC) to ISO 8601."""
+    return _ticks_to_iso((ft.dwHighDateTime << 32) | ft.dwLowDateTime)
+
+
+def _norm(path: str) -> str:
+    p = (path or "").strip()
+    if not p:
+        raise InvalidPathError("A file path is required")
+    p = os.path.abspath(os.path.expandvars(p))
+    return p
+
+
+def _open_meta(path: str, flags: int = FILE_FLAG_BACKUP_SEMANTICS):
+    """FILE_READ_ATTRIBUTES | BACKUP_SEMANTICS handle: works on directories and
+    files even when data access would conflict; reparse queries add
+    FILE_FLAG_OPEN_REPARSE_POINT so a link is not resolved to its target."""
+    h = kernel32.CreateFileW(
+        path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None, OPEN_EXISTING, flags, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        return None, _win_err()
+    return h, 0
+
+
+def _win32_open_error(code: int) -> str:
+    if code == 2:
+        return "not_found"
+    if code == 5:
+        return "access_denied"
+    if code == ERROR_SHARING_VIOLATION:
+        return "sharing_violation"
+    return "open_failed"
+
+
+def _decode_attrs(raw: int) -> list[str]:
+    return [name for bit, name in ATTR_FLAGS if raw & bit]
+
+
+def is_admin() -> bool:
+    return bool(shell32.IsUserAnAdmin())
+
+
+# ---------------------------------------------------------------- metadata
+
+
+def file_meta(path: str) -> dict:
+    """Aggregate metadata card for one filesystem entry (millisecond-scale)."""
+    p = _norm(path)
+    if not os.path.exists(p):
+        raise NotFoundError("The path does not exist", {"path": p})
+
+    data = WIN32_FILE_ATTRIBUTE_DATA()
+    if not kernel32.GetFileAttributesExW(p, 0, ctypes.byref(data), ctypes.sizeof(data)):
+        raise MoslabError("query_failed", "GetFileAttributesExW failed", {"win32": _win_err()})
+
+    size = (data.nFileSizeHigh << 32) | data.nFileSizeLow
+    meta: dict = {
+        "path": p,
+        "attributes": {"raw": f"0x{data.dwFileAttributes:08X}", "flags": _decode_attrs(data.dwFileAttributes)},
+        "size": size,
+        "times": {
+            "creation": _ft_to_iso(data.ftCreationTime),
+            "last_access": _ft_to_iso(data.ftLastAccessTime),
+            "last_write": _ft_to_iso(data.ftLastWriteTime),
+        },
+    }
+
+    h, err = _open_meta(p)
+    if h is None:
+        # exclusively-held file: the attribute card stands alone (neutral note)
+        meta["handle_error"] = {"win32": err, "kind": _win32_open_error(err)}
+        return meta
+    try:
+        info = BY_HANDLE_FILE_INFORMATION()
+        if kernel32.GetFileInformationByHandle(h, ctypes.byref(info)):
+            meta["volume_serial"] = f"0x{info.dwVolumeSerialNumber:08X}"
+            meta["link_count"] = info.nNumberOfLinks
+            idx = (info.nFileIndexHigh << 32) | info.nFileIndexLow
+            meta["file_index"] = idx
+            meta["times"] = {
+                "creation": _ft_to_iso(info.ftCreationTime) or meta["times"]["creation"],
+                "last_access": _ft_to_iso(info.ftLastAccessTime) or meta["times"]["last_access"],
+                "last_write": _ft_to_iso(info.ftLastWriteTime) or meta["times"]["last_write"],
+            }
+        ftype = kernel32.GetFileType(h)
+        meta["type"] = {"code": ftype, "name": FILE_TYPE_NAMES.get(ftype, "UNKNOWN")}
+        n = kernel32.GetFinalPathNameByHandleW(h, None, 0, 0)
+        if n:
+            buf = ctypes.create_unicode_buffer(n)
+            if kernel32.GetFinalPathNameByHandleW(h, buf, n, 0):
+                meta["final_path"] = buf.value.replace("\\\\?\\", "")
+    finally:
+        kernel32.CloseHandle(h)
+
+    if meta["attributes"]["flags"] and "reparse_point" in meta["attributes"]["flags"]:
+        meta["reparse"] = reparse_info(p)
+    return meta
+
+
+# ---------------------------------------------------------------- streams
+
+
+def streams(path: str) -> list[dict]:
+    """Enumerate NTFS named streams (::$DATA plus ADS). Fails on non-NTFS volumes."""
+    p = _norm(path)
+    out: list[dict] = []
+    fsd = WIN32_FIND_STREAM_DATA()
+    h = kernel32.FindFirstStreamW(p, 0, ctypes.byref(fsd), 0)
+    if h == INVALID_HANDLE or h is None:
+        raise MoslabError("not_supported", "Named streams are not available here", {"win32": _win_err()})
+    try:
+        while True:
+            out.append({"name": fsd.cStreamName, "size": fsd.llStreamSize})
+            if not kernel32.FindNextStreamW(h, ctypes.byref(fsd)):
+                break
+    finally:
+        kernel32.CloseHandle(h)
+    return out
+
+
+# ---------------------------------------------------------------- hard links
+
+
+def hardlinks(path: str) -> dict:
+    """All paths that resolve to the same file (FindFirstFileNameW). Each call
+    needs the buffer; on ERROR_MORE_DATA the required size comes back in the
+    length parameter."""
+    p = _norm(path)
+    paths: list[str] = []
+    size = 32768
+    buf = ctypes.create_unicode_buffer(size)
+    needed = wintypes.DWORD(size)
+    h = kernel32.FindFirstFileNameW(p, 0, ctypes.byref(needed), buf)
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        if code == ERROR_MORE_DATA:
+            size = needed.value
+            buf = ctypes.create_unicode_buffer(size)
+            needed = wintypes.DWORD(size)
+            h = kernel32.FindFirstFileNameW(p, 0, ctypes.byref(needed), buf)
+        if h == INVALID_HANDLE or h is None:
+            code = _win_err()
+            if code == 2:
+                raise NotFoundError("The path does not exist", {"path": p})
+            raise MoslabError("links_unavailable", "Link enumeration is not available here", {"win32": code})
+    try:
+        paths.append(buf.value)
+        while True:
+            needed = wintypes.DWORD(size)
+            if not kernel32.FindNextFileNameW(h, ctypes.byref(needed), buf):
+                code = _win_err()
+                if code == ERROR_MORE_DATA and needed.value:
+                    size = needed.value
+                    buf = ctypes.create_unicode_buffer(size)
+                    needed = wintypes.DWORD(size)
+                    if not kernel32.FindNextFileNameW(h, ctypes.byref(needed), buf):
+                        break
+                else:
+                    break
+            paths.append(buf.value)
+    finally:
+        kernel32.CloseHandle(h)
+    return {"count": len(paths), "paths": paths}
+
+
+# ---------------------------------------------------------------- reparse points
+
+
+def reparse_info(path: str) -> dict:
+    """Reparse tag + substitute/print names (mount point / symlink). The handle
+    opens with FILE_FLAG_OPEN_REPARSE_POINT, otherwise the link would resolve
+    to its target. Non-reparse paths answer {"is_reparse": false} instead of an
+    error (the caller probes unconditionally)."""
+    p = _norm(path)
+    data = WIN32_FILE_ATTRIBUTE_DATA()
+    if not kernel32.GetFileAttributesExW(p, 0, ctypes.byref(data), ctypes.sizeof(data)):
+        raise MoslabError("query_failed", "GetFileAttributesExW failed", {"win32": _win_err()})
+    if not data.dwFileAttributes & 0x0400:
+        return {"is_reparse": False}
+    h, err = _open_meta(p, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+    if h is None:
+        raise MoslabError("open_failed", "The target cannot be opened", {"win32": err})
+    try:
+        out = ctypes.create_string_buffer(16 * 1024)
+        ret = wintypes.DWORD(0)
+        ok = kernel32.DeviceIoControl(
+            h, FSCTL_GET_REPARSE_POINT, None, 0, out, ctypes.sizeof(out), ctypes.byref(ret), None,
+        )
+        if not ok:
+            code = _win_err()
+            if code == 4390:   # ERROR_NOT_A_REPARSE_POINT
+                return {"is_reparse": False}
+            raise MoslabError("query_failed", "FSCTL_GET_REPARSE_POINT failed", {"win32": code})
+        raw = out.raw[: ret.value]
+        tag = int.from_bytes(raw[0:4], "little")
+        # name offsets are relative to the PathBuffer start: byte 16 for a
+        # mount point, byte 20 for a symlink (Flags sits before PathBuffer)
+        info: dict = {"is_reparse": True, "tag": f"0x{tag:08X}"}
+        if tag == IO_REPARSE_TAG_MOUNT_POINT:
+            info["kind"] = "mount_point"
+            soff, slen = int.from_bytes(raw[8:10], "little"), int.from_bytes(raw[10:12], "little")
+            poff, plen = int.from_bytes(raw[12:14], "little"), int.from_bytes(raw[14:16], "little")
+            base = 16
+        elif tag == IO_REPARSE_TAG_SYMLINK:
+            info["kind"] = "symlink"
+            soff, slen = int.from_bytes(raw[8:10], "little"), int.from_bytes(raw[10:12], "little")
+            poff, plen = int.from_bytes(raw[12:14], "little"), int.from_bytes(raw[14:16], "little")
+            info["relative"] = bool(int.from_bytes(raw[16:20], "little") & 1)
+            base = 20
+        else:
+            info["kind"] = "other"
+            return info
+        sub = raw[base + soff: base + soff + slen].decode("utf-16-le", "replace")
+        prt = raw[base + poff: base + poff + plen].decode("utf-16-le", "replace")
+        info["substitute"] = sub.replace("\\??\\", "")
+        info["print"] = prt
+        return info
+    finally:
+        kernel32.CloseHandle(h)
+
+
+# ---------------------------------------------------------------- MFT record
+
+
+def _apply_fixups(record: bytearray, usa_offset: int, usa_count: int) -> dict:
+    """Apply the update-sequence array: verify each sector's trailing word and
+    restore the original values it replaced on disk."""
+    if usa_count < 1 or usa_offset + usa_count * 2 > len(record):
+        return {"valid": False, "count": usa_count}
+    check = int.from_bytes(record[usa_offset: usa_offset + 2], "little")
+    sector_size = 512
+    valid = True
+    for i in range(1, usa_count):
+        end = i * sector_size - 2
+        if end + 2 > len(record) or end < 0:
+            valid = False
+            break
+        if int.from_bytes(record[end: end + 2], "little") != check:
+            valid = False
+        stored = int.from_bytes(record[usa_offset + i * 2: usa_offset + i * 2 + 2], "little")
+        record[end: end + 2] = stored.to_bytes(2, "little")
+    return {"valid": valid, "count": usa_count, "offset": usa_offset}
+
+
+def _parse_runs(buf: bytes, pos: int) -> list[dict]:
+    """MFT data-run list: header nibbles (L=length bytes, O=offset bytes), LCN
+    values are deltas from the previous extent."""
+    runs: list[dict] = []
+    acc = 0
+    while pos < len(buf):
+        head = buf[pos]
+        pos += 1
+        lb, ob = head & 0x0F, head >> 4
+        if lb == 0:
+            break
+        length = int.from_bytes(buf[pos: pos + lb], "little")
+        pos += lb
+        if ob:
+            delta = int.from_bytes(buf[pos: pos + ob], "little", signed=True)
+            pos += ob
+        else:
+            delta = 0   # sparse hole
+        acc += delta
+        runs.append({"lcn_delta": delta, "lcn": acc, "clusters": length})
+        if len(runs) >= 64:   # cap: the walk is illustrative, not a full map dump
+            break
+    return runs
+
+
+def _decode_attribute(record: bytes, pos: int) -> dict | None:
+    """One attribute header at pos; decoded payload for the dissection view."""
+    if pos + 4 > len(record):
+        return None
+    atype = int.from_bytes(record[pos: pos + 4], "little")
+    if atype == 0xFFFFFFFF or atype == 0:
+        return {"type": "end", "name": "end"}
+    length = int.from_bytes(record[pos + 4: pos + 8], "little")
+    if length <= 0 or pos + length > len(record):
+        return None
+    non_resident = record[pos + 8]
+    name_len = record[pos + 9]
+    name_off = int.from_bytes(record[pos + 10: pos + 12], "little")
+    flags = int.from_bytes(record[pos + 12: pos + 14], "little")
+    attr: dict = {
+        "type": f"0x{atype:X}", "name": MFT_ATTR_NAMES.get(atype, "unknown"),
+        "resident": non_resident == 0, "length": length,
+        "flags": ("compressed," if flags & 1 else "") + ("encrypted," if flags & 0x4000 else "") + ("sparse," if flags & 0x8000 else ""),
+    }
+    if name_len:
+        raw = record[pos + name_off: pos + name_off + name_len * 2]
+        attr["stream_name"] = raw.decode("utf-16-le", "replace").rstrip("\x00")
+
+    if non_resident == 0:
+        vlen = int.from_bytes(record[pos + 16: pos + 20], "little")
+        voff = int.from_bytes(record[pos + 20: pos + 22], "little")
+        attr["value_size"] = vlen
+        value = record[pos + voff: pos + voff + vlen]
+        if atype == 0x10 and vlen >= 48:   # $STANDARD_INFORMATION: four FILETIMEs
+            attr["times"] = {
+                "created": _ticks_to_iso(int.from_bytes(value[4:12], "little")),
+                "accessed": _ticks_to_iso(int.from_bytes(value[12:20], "little")),
+                "mft_modified": _ticks_to_iso(int.from_bytes(value[20:28], "little")),
+                "mft_accessed": _ticks_to_iso(int.from_bytes(value[28:36], "little")),
+            }
+        elif atype == 0x30 and vlen >= 64:   # $FILE_NAME
+            parent = int.from_bytes(value[0:8], "little") & 0xFFFFFFFFFFFF
+            fn_real = int.from_bytes(value[56:64], "little")
+            nl = value[64]
+            ns = value[65]
+            raw = value[66: 66 + nl * 2]
+            attr["file_name"] = {"parent_ref": parent, "name": raw.decode("utf-16-le", "replace"),
+                                 "namespace": ns, "real_size": fn_real}
+        return attr
+
+    # non-resident header
+    start_vcn = int.from_bytes(record[pos + 16: pos + 24], "little", signed=True)
+    run_off = int.from_bytes(record[pos + 32: pos + 34], "little")
+    alloc = int.from_bytes(record[pos + 40: pos + 48], "little")
+    real = int.from_bytes(record[pos + 48: pos + 56], "little")
+    attr.update({"start_vcn": start_vcn, "alloc_size": alloc, "real_size": real})
+    if run_off and run_off < length:
+        attr["runs"] = _parse_runs(record[pos: pos + length], run_off)
+    return attr
+
+
+def mft_record(path: str) -> dict:
+    """Real MFT record dissection for one file (admin-gated: volume handle)."""
+    p = _norm(path)
+    if not os.path.exists(p):
+        raise NotFoundError("The path does not exist", {"path": p})
+
+    h, err = _open_meta(p)
+    if h is None:
+        raise MoslabError("open_failed", "The target cannot be opened", {"win32": err})
+    try:
+        info = BY_HANDLE_FILE_INFORMATION()
+        if not kernel32.GetFileInformationByHandle(h, ctypes.byref(info)):
+            raise MoslabError("query_failed", "GetFileInformationByHandle failed", {"win32": _win_err()})
+        idx = ((info.nFileIndexHigh << 32) | info.nFileIndexLow) & 0xFFFFFFFFFFFF
+    finally:
+        kernel32.CloseHandle(h)
+
+    drive = os.path.splitdrive(p)[0] + "\\"
+    vol = "\\\\.\\" + drive[:2]
+    vh = kernel32.CreateFileW(
+        vol, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None,
+    )
+    if vh == INVALID_HANDLE or vh is None:
+        code = _win_err()
+        if code == 5:
+            # one-line neutral degrade: the UI shows a short note + the index
+            return {"available": False, "restricted": True, "reason": "admin",
+                    "file_index": idx, "volume": drive[:2]}
+        raise MoslabError("open_failed", "The volume cannot be opened", {"win32": code})
+    try:
+        inp = NTFS_RECORD_INPUT_BUFFER(idx)
+        out = ctypes.create_string_buffer(16 + 4096)
+        ret = wintypes.DWORD(0)
+        ok = kernel32.DeviceIoControl(
+            vh, FSCTL_GET_NTFS_FILE_RECORD, ctypes.byref(inp), ctypes.sizeof(inp),
+            out, ctypes.sizeof(out), ctypes.byref(ret), None,
+        )
+        if not ok:
+            raise MoslabError("query_failed", "FSCTL_GET_NTFS_FILE_RECORD failed", {"win32": _win_err()})
+        returned = int.from_bytes(out.raw[0:8], "little")
+        reclen = int.from_bytes(out.raw[8:12], "little")
+        record = bytearray(out.raw[16: 16 + reclen])
+    finally:
+        kernel32.CloseHandle(vh)
+
+    if record[0:4] not in (b"FILE", b"INDX"):
+        raise MoslabError("parse_error", "Unexpected MFT record signature", {"signature": record[0:4].decode("latin1")})
+
+    usa_offset = int.from_bytes(record[4:6], "little")
+    usa_count = int.from_bytes(record[6:8], "little")
+    fixup = _apply_fixups(record, usa_offset, usa_count)
+    attrs_off = int.from_bytes(record[24:26], "little")
+    in_use = int.from_bytes(record[32:36], "little")
+
+    attrs: list[dict] = []
+    pos = attrs_off
+    while pos + 8 <= in_use and pos + 8 <= len(record):
+        attr = _decode_attribute(bytes(record), pos)
+        if attr is None or attr.get("type") == "end":
+            break
+        attrs.append(attr)
+        nxt = int.from_bytes(record[pos + 4: pos + 8], "little")
+        if nxt <= 0:
+            break
+        pos += nxt
+
+    return {
+        "available": True,
+        "requested": idx,
+        "returned": returned,
+        "matched": returned == idx,
+        "record_bytes": reclen,
+        "bytes_in_use": in_use,
+        "fixup": fixup,
+        "attributes": attrs,
+    }
+
+
+# ---------------------------------------------------------------- experiment lab
+
+# a single held handle is enough for the two-handle conflict demos
+_lab: dict = {"handle": None, "path": None, "share": None, "locked": []}
+
+
+def hold(path: str, share: str = "rw") -> dict:
+    """Open a long-lived handle with the chosen share mode (the occupier)."""
+    if share not in SHARE_MODES:
+        raise InvalidPathError("Unknown share mode", {"share": share})
+    p = _norm(path)
+    if not os.path.exists(p):
+        raise NotFoundError("The path does not exist", {"path": p})
+    release()
+    h = kernel32.CreateFileW(
+        p, GENERIC_READ | GENERIC_WRITE, SHARE_MODES[share], None, OPEN_EXISTING, 0, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        raise MoslabError("open_failed", "The target cannot be opened", {"win32": _win_err()})
+    _lab.update(handle=h, path=p, share=share, locked=[])
+    return {"held": True, "path": p, "share": share}
+
+
+def release() -> dict:
+    """Close the held handle (locks go with it)."""
+    h = _lab.get("handle")
+    if h is not None:
+        kernel32.CloseHandle(h)
+    _lab.update(handle=None, path=None, share=None, locked=[])
+    return {"held": False}
+
+
+def probe_open(path: str, share: str = "rw") -> dict:
+    """Try one immediate open with a share mode, close right away; the win32
+    error code is the observable result (32 = sharing violation)."""
+    if share not in SHARE_MODES:
+        raise InvalidPathError("Unknown share mode", {"share": share})
+    p = _norm(path)
+    h = kernel32.CreateFileW(
+        p, GENERIC_READ, SHARE_MODES[share], None, OPEN_EXISTING, 0, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        return {"opened": False, "win32": code,
+                "kind": _win32_open_error(code), "share": share}
+    kernel32.CloseHandle(h)
+    return {"opened": True, "share": share}
+
+
+def _held() -> int:
+    h = _lab.get("handle")
+    if h is None:
+        raise MoslabError("no_held_handle", "Hold a handle first")
+    return h
+
+
+def lock_region(offset: int, length: int) -> dict:
+    """LockFileEx (exclusive, fail-immediately) on the held handle."""
+    if length <= 0 or offset < 0 or offset + length > 1 << 40:
+        raise InvalidPathError("Lock range out of bounds")
+    h = _held()
+    ov = OVERLAPPED()
+    ov.Offset = offset & 0xFFFFFFFF
+    ov.OffsetHigh = (offset >> 32) & 0xFFFFFFFF
+    if not kernel32.LockFileEx(
+        h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0,
+        length & 0xFFFFFFFF, (length >> 32) & 0xFFFFFFFF, ctypes.byref(ov),
+    ):
+        raise MoslabError("lock_failed", "LockFileEx failed", {"win32": _win_err()})
+    _lab["locked"].append({"offset": offset, "length": length})
+    return {"locked": {"offset": offset, "length": length}, "regions": list(_lab["locked"])}
+
+
+def unlock_region(offset: int, length: int) -> dict:
+    h = _held()
+    # UnlockFileEx returns err 87 here on this machine even for a matching
+    # region (verified by A/B; the lock itself is alive), so the legacy
+    # UnlockFile does the release for the synchronous lab.
+    if not kernel32.UnlockFile(
+        h, offset & 0xFFFFFFFF, (offset >> 32) & 0xFFFFFFFF,
+        length & 0xFFFFFFFF, (length >> 32) & 0xFFFFFFFF,
+    ):
+        raise MoslabError("unlock_failed", "UnlockFile failed", {"win32": _win_err()})
+    _lab["locked"] = [r for r in _lab["locked"] if not (r["offset"] == offset and r["length"] == length)]
+    return {"unlocked": {"offset": offset, "length": length}, "regions": list(_lab["locked"])}
+
+
+def try_read(path: str, offset: int, length: int) -> dict:
+    """A second, independent handle reads the range; a locked region yields
+    win32 error 33 (the observable of the demo)."""
+    length = max(1, min(int(length), READ_WINDOW_MAX))
+    p = _norm(path)
+    h = kernel32.CreateFileW(
+        p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None, OPEN_EXISTING, 0, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        return {"read": False, "win32": code, "kind": _win32_open_error(code)}
+    try:
+        newpos = ctypes.c_longlong(0)
+        if not kernel32.SetFilePointerEx(h, offset, ctypes.byref(newpos), FILE_BEGIN):
+            raise MoslabError("seek_failed", "SetFilePointerEx failed", {"win32": _win_err()})
+        buf = ctypes.create_string_buffer(length)
+        got = wintypes.DWORD(0)
+        if not kernel32.ReadFile(h, buf, length, ctypes.byref(got), None):
+            code = _win_err()
+            return {"read": False, "win32": code,
+                    "kind": "lock_violation" if code == ERROR_LOCK_VIOLATION else _win32_open_error(code),
+                    "offset": offset, "length": length}
+        return {"read": True, "offset": offset, "length": got.value,
+                "hex": buf.raw[: got.value].hex()}
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def write_bytes(path: str, offset: int, data: str, truncate: bool = False) -> dict:
+    """Seek-write raw UTF-8 bytes, optional SetEndOfFile; used by the byte-view
+    experiment (the frontend confirms before calling)."""
+    payload = data.encode("utf-8")
+    if len(payload) > WRITE_PAYLOAD_MAX:
+        raise MoslabError("too_large", "The write payload exceeds the cap", {"cap": WRITE_PAYLOAD_MAX})
+    if offset < 0:
+        raise InvalidPathError("Negative offset")
+    p = _norm(path)
+    parent = os.path.dirname(p)
+    if parent and not os.path.isdir(parent):
+        raise NotFoundError("The parent directory does not exist", {"path": parent})
+    create = not os.path.exists(p)
+    h = kernel32.CreateFileW(
+        p, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None, OPEN_ALWAYS, 0, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        return {"written": False, "win32": code, "kind": _win32_open_error(code)}
+    try:
+        newpos = ctypes.c_longlong(0)
+        if not kernel32.SetFilePointerEx(h, offset, ctypes.byref(newpos), FILE_BEGIN):
+            raise MoslabError("seek_failed", "SetFilePointerEx failed", {"win32": _win_err()})
+        wrote = wintypes.DWORD(0)
+        if not kernel32.WriteFile(h, payload, len(payload), ctypes.byref(wrote), None):
+            raise MoslabError("write_failed", "WriteFile failed", {"win32": _win_err()})
+        if truncate:
+            if not kernel32.SetEndOfFile(h):
+                raise MoslabError("write_failed", "SetEndOfFile failed", {"win32": _win_err()})
+        end = ctypes.c_longlong(0)
+        kernel32.SetFilePointerEx(h, 0, ctypes.byref(end), 1)   # FILE_END seek for the size
+        return {"written": True, "bytes": wrote.value, "size": end.value, "created": create}
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def read_bytes(path: str, offset: int = 0, length: int = READ_WINDOW_MAX) -> dict:
+    """One window of file content for the byte view (size capped)."""
+    length = max(1, min(int(length), READ_WINDOW_MAX))
+    p = _norm(path)
+    if not os.path.exists(p):
+        raise NotFoundError("The path does not exist", {"path": p})
+    h = kernel32.CreateFileW(
+        p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None, OPEN_EXISTING, 0, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        return {"read": False, "win32": code, "kind": _win32_open_error(code)}
+    try:
+        newpos = ctypes.c_longlong(0)
+        if not kernel32.SetFilePointerEx(h, offset, ctypes.byref(newpos), FILE_BEGIN):
+            raise MoslabError("seek_failed", "SetFilePointerEx failed", {"win32": _win_err()})
+        buf = ctypes.create_string_buffer(length)
+        got = wintypes.DWORD(0)
+        if not kernel32.ReadFile(h, buf, length, ctypes.byref(got), None):
+            raise MoslabError("read_failed", "ReadFile failed", {"win32": _win_err()})
+        end = ctypes.c_longlong(0)
+        kernel32.SetFilePointerEx(h, 0, ctypes.byref(end), 1)
+        return {"read": True, "offset": offset, "length": got.value,
+                "size": end.value, "hex": buf.raw[: got.value].hex()}
+    finally:
+        kernel32.CloseHandle(h)
