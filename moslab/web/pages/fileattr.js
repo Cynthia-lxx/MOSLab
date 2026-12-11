@@ -37,14 +37,20 @@ function fmtBytes(n) {
 
 function kvTable(rows) {
   /* Multi-field data renders as a key-value table, never as loose inline
-     chips (a standing user rule: tabulate or visualize, no card soup). */
-  return `<div class="fa-kv">` + rows.map(([k, v, tip = "", mono = false]) =>
-    `<div class="fa-kv-row"${tip ? ` title="${esc(tip)}"` : ""}><span class="k">${esc(k)}</span><span class="v${mono ? " mono" : ""}">${esc(v)}</span></div>`
+     chips (a standing user rule: tabulate or visualize, no card soup).
+     Optional 5th slot = data-inspect payload (quick-inspector pop). */
+  return `<div class="fa-kv">` + rows.map(([k, v, tip = "", mono = false, inspect = ""]) =>
+    `<div class="fa-kv-row"${tip ? ` title="${esc(tip)}"` : ""}><span class="k">${esc(k)}</span><span class="v${mono ? " mono" : ""}"${inspect ? ` data-inspect="${esc(inspect)}"` : ""}>${esc(v)}</span></div>`
   ).join("") + `</div>`;
 }
 
 function shortTime(iso) {
   return iso ? iso.replace("T", " ").replace(/\.\d+$/, "") : "—";
+}
+
+/* Quick-inspector payload for a server ISO timestamp ("" when absent) */
+function tInspect(iso) {
+  return iso ? `t:${iso}` : "";
 }
 
 /* Two-step armed confirm for mutating ops: first click arms (amber), the
@@ -250,9 +256,9 @@ export async function mount(el) {
       [translate("规范路径"), meta.final_path || meta.path, translate("GetFinalPathNameByHandle 的规范形式"), true],
       [translate("类型"), meta.type ? meta.type.name : "—", translate("GetFileType 的分类")],
       [translate("大小"), isDir ? "—" : fmtBytes(meta.size)],
-      [translate("创建时间"), shortTime(meta.times?.creation)],
-      [translate("访问时间"), shortTime(meta.times?.last_access)],
-      [translate("修改时间"), shortTime(meta.times?.last_write)],
+      [translate("创建时间"), shortTime(meta.times?.creation), "", false, tInspect(meta.times?.creation)],
+      [translate("访问时间"), shortTime(meta.times?.last_access), "", false, tInspect(meta.times?.last_access)],
+      [translate("修改时间"), shortTime(meta.times?.last_write), "", false, tInspect(meta.times?.last_write)],
       [translate("属性"), `${meta.attributes?.raw}（${flags}）`, "", true],
       [translate("卷序列号"), meta.volume_serial || "—", translate("来自 GetFileInformationByHandle"), true],
       [translate("文件索引"), meta.file_index !== undefined ? hex(meta.file_index, 14) : "—",
@@ -305,7 +311,7 @@ export async function mount(el) {
     const form = a.resident ? translate("常驻") : translate("非常驻");
     let sum = `—`;
     if (a.type === "0x10" && a.times) {
-      sum = `${translate("创建")} ${shortTime(a.times.created)}`;
+      sum = `${translate("创建")} <span data-inspect="${esc(tInspect(a.times.created))}">${shortTime(a.times.created)}</span>`;
     } else if (a.type === "0x30" && a.file_name) {
       sum = `${a.file_name.name}（${translate("父记录")} ${a.file_name.parent_ref}）`;
     } else if (a.type === "0x80") {

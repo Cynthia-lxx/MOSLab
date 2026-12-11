@@ -11,6 +11,7 @@
  *   data-inspect="c:100"           character (codepoint number): name, category, escape
  *   data-inspect="m:19644:0x7FFA1230000"  module: path/size/version + explorer reveal/download
  *   data-inspect="f:19644"         image file: process image path + os.stat metadata (single on-demand call)
+ *   data-inspect="t:2025-08-31T13:40:05.173+00:00"  timestamp (ISO): local time, Unix s/ms, FILETIME ticks, age
  *
  * Address locator hook: pages can register registerAddressLocator(fn(addr:number) → Promise);
  * once registered, a: cards asynchronously add region/module location info for the target
@@ -226,6 +227,37 @@ function renderChar(raw) {
   return rows;
 }
 
+function ageText(diff) {
+  if (diff < 0) diff = 0;   // clock skew clamps to "just now"
+  const s = Math.floor(diff / 1000);
+  if (s < 60) return translate("刚刚");
+  const m = Math.floor(s / 60);
+  if (m < 60) return translate("{n} 分钟前", { n: fmtInt(m) });
+  const h = Math.floor(m / 60);
+  if (h < 24) return translate("{n} 小时前", { n: fmtInt(h) });
+  const d = Math.floor(h / 24);
+  if (d < 365) return translate("{n} 天前", { n: fmtInt(d) });
+  return translate("约 {n} 年前", { n: Math.floor(d / 365) });
+}
+
+function renderTime(raw) {
+  // Accepts the server's UTC ISO (with +00:00) and any parseable datetime text
+  const ms = Date.parse(String(raw).trim().replace(" ", "T"));
+  if (!Number.isFinite(ms)) {
+    return `<div class="insp-empty">${translate("无法解析为时间")}</div>`;
+  }
+  const ticks = (BigInt(ms) + 116444736000n) * 10000n;
+  const tickHex = ticks.toString(16).toUpperCase().padStart(16, "0");
+  let rows = "";
+  rows += kvRow("本地时间", `<span class="insp-accent">${esc(fmtDate(ms))}</span>`, false);
+  rows += kvRow("Unix 时间戳（秒）", fmtInt(Math.floor(ms / 1000)));
+  rows += kvRow("Unix 时间戳（毫秒）", fmtInt(ms));
+  rows += kvRow("Windows FILETIME（1601 起 100ns）", `${ticks.toString(10)}<br><span class="dim">0x${tickHex}</span>`);
+  rows += kvRow("距今", esc(ageText(Date.now() - ms)), false);
+  rows += `<div class="insp-actions"><button type="button" class="as-btn" data-act="calc" data-val="0x${tickHex}">${translate("打开计算器")}</button></div>`;
+  return rows;
+}
+
 function renderAddressBase(raw) {
   const text = String(raw).replace(/[() ]/g, "");
   const n = parseInt(text, 16);
@@ -406,6 +438,7 @@ function openPop(anchor, type, value) {
   if (type === "n") rows.innerHTML = renderNumber(value);
   else if (type === "s") rows.innerHTML = renderSize(value);
   else if (type === "c") rows.innerHTML = renderChar(value);
+  else if (type === "t") rows.innerHTML = renderTime(value);
   else if (type === "a") {
     rows.innerHTML = renderAddressBase(value);
     fillAddress(rows, parseInt(String(value).replace(/[() ]/g, ""), 16));
