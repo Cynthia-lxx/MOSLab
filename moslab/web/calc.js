@@ -10,7 +10,9 @@
  * - Date tab: Unix seconds/milliseconds ↔ date-time (local/UTC/ISO) two-way
  *   conversion + date/time add and subtract.
  *
- * Open via openCalc(initialValue?) (initial value can be decimal or a 0x hex string).
+ * Open via openCalc(initialValue?, { tab?, dateInput? }?) — initialValue preloads the
+ * programmer panel (decimal or 0x hex); tab selects the starting panel ("prog"/"date")
+ * and dateInput seeds the date panel (ISO 8601 recommended, plain Unix numbers work too).
  * Form follows the NTLab resedit-imgedit overlay: new instance per call, closing
  * exit animation, closed by Esc/backdrop.
  */
@@ -416,7 +418,7 @@ function renderDate(body, state) {
   refresh();
 }
 
-export function openCalc(initialValue) {
+export function openCalc(initialValue, { tab = "prog", dateInput = "" } = {}) {
   if (overlay) return;
   const root = el("div", "calc-overlay");
   root.setAttribute("role", "dialog");
@@ -432,8 +434,8 @@ export function openCalc(initialValue) {
   const st = {
     value: 0n, bits: 64, signed: 0n, u: 0n,
     expr: "", error: "", history: [],
-    activeRadix: "DEC", tab: "prog",
-    dateInput: "", adjNum: "", adjUnit: "d", body: null,
+    activeRadix: "DEC", tab: tab === "date" ? "date" : "prog",
+    dateInput: dateInput ? String(dateInput) : "", adjNum: "", adjUnit: "d", body: null,
   };
   if (initialValue) {
     try {

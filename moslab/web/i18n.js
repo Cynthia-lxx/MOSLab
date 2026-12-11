@@ -1197,6 +1197,7 @@ const DICTS = {
     /* button tooltips (project-style data-tip migration) */
     "切换界面语言": "Switch UI language",
     "把当前数值预载进系统计算器": "Preloads the value into the system calculator",
+    "把当前时间预载进计算器": "Preloads the timestamp into the calculator",
     "在文件资源管理器中打开该路径": "Opens the path in File Explorer",
     "复制完整路径到剪贴板": "Copies the full path to the clipboard",
     "下载该模块文件": "Downloads the module file",

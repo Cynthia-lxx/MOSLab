@@ -148,18 +148,26 @@ function renderNumber(raw) {
   if (fits) rows += kvRow("可容纳类型", fits, false);
   rows += kvRow("置位 / 是否 2 的幂", `${popcount} / ${isPow2 ? translate("是") + (B > 1n ? `（2^${B.toString(2).length - 1}）` : "") : translate("否")}`);
 
-  // Timestamp readings (shown conditionally)
+  // Timestamp readings (shown conditionally); the first hit wins for the calculator seed
   const tsRows = [];
+  let tsMs = null;
   if (B >= 100000000n && B < 4102444800n) {
     tsRows.push(kvRow("Unix 时间戳（秒）", fmtDate(Number(B) * 1000), false));
+    tsMs ??= Number(B) * 1000;
   }
   if (B >= 1000000000000n && B < 4102444800000n) {
     tsRows.push(kvRow("Unix 时间戳（毫秒）", fmtDate(Number(B)), false));
+    tsMs ??= Number(B);
   }
   if (B > 0xffffffffn && B < 2650467744000000000n) {
     tsRows.push(kvRow("Windows FILETIME（1601 起 100ns）", fmtDate(Number(B / 10000n) - 116444736000), false));
+    tsMs ??= Number(B / 10000n - 116444736000n);
   }
-  tsRows.push(`<div class="insp-actions"><button type="button" class="as-btn" data-act="calc" data-val="0x${B.toString(16)}" data-tip="${translate("把当前数值预载进系统计算器")}">${translate("打开计算器")}</button></div>`);
+  const tsTip = tsMs !== null
+    ? translate("把当前时间预载进计算器")
+    : translate("把当前数值预载进系统计算器");
+  const tsDate = tsMs !== null ? ` data-date="${new Date(tsMs).toISOString()}"` : "";
+  tsRows.push(`<div class="insp-actions"><button type="button" class="as-btn" data-act="calc" data-val="0x${B.toString(16)}"${tsDate} data-tip="${tsTip}">${translate("打开计算器")}</button></div>`);
   return rows + tsRows.join("");
 }
 
@@ -254,7 +262,7 @@ function renderTime(raw) {
   rows += kvRow("Unix 时间戳（毫秒）", fmtInt(ms));
   rows += kvRow("Windows FILETIME（1601 起 100ns）", `${ticks.toString(10)}<br><span class="dim">0x${tickHex}</span>`);
   rows += kvRow("距今", esc(ageText(Date.now() - ms)), false);
-  rows += `<div class="insp-actions"><button type="button" class="as-btn" data-act="calc" data-val="0x${tickHex}" data-tip="${translate("把当前数值预载进系统计算器")}">${translate("打开计算器")}</button></div>`;
+  rows += `<div class="insp-actions"><button type="button" class="as-btn" data-act="calc" data-date="${new Date(ms).toISOString()}" data-tip="${translate("把当前时间预载进计算器")}">${translate("打开计算器")}</button></div>`;
   return rows;
 }
 
@@ -454,12 +462,15 @@ function openPop(anchor, type, value) {
   }
   pop.innerHTML = "";
   pop.appendChild(rows);
-  // Number card's calculator button: open the overlay calculator preloaded with the current value
+  // Calculator button: a data-date seed (timestamp readings) opens the date panel
+  // preloaded with that time; otherwise the numeric value preloads the programmer panel
   const calcBtn = rows.querySelector('button[data-act="calc"]');
   if (calcBtn) {
     calcBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      openCalc(e.currentTarget.dataset.val);
+      const dv = e.currentTarget.dataset.date;
+      if (dv) openCalc(null, { tab: "date", dateInput: dv });
+      else openCalc(e.currentTarget.dataset.val);
     });
   }
   pop.style.display = "block";
