@@ -122,6 +122,13 @@ export class UiSliderElement extends HTMLElement {
     this.addEventListener('keydown', this._onKeyDown);
     this.addEventListener('focus', this._onFocus);
     this.addEventListener('blur', this._onBlur);
+    // Pages mount inside display:none containers (the 0-width geometry sticks
+    // forever once the container becomes visible); re-sync on every real
+    // size change (container reveal, flex resize, window resize).
+    this._resizeRo = new ResizeObserver(() => {
+      if (this.isConnected) this._syncGeometry(true);
+    });
+    this._resizeRo.observe(this);
   }
 
   disconnectedCallback() {
@@ -135,6 +142,7 @@ export class UiSliderElement extends HTMLElement {
     this.removeEventListener('keydown', this._onKeyDown);
     this.removeEventListener('focus', this._onFocus);
     this.removeEventListener('blur', this._onBlur);
+    this._resizeRo?.disconnect();
   }
 
   attributeChangedCallback(name) {

@@ -29,7 +29,9 @@
   cursor: pointer;
 }
 
-/* 5px 圆角轨道：左箱 accent / 右箱 Background5，容器 mask 圆角 5 */
+/* 5px 圆角轨道：左箱 accent / 右箱对照底色，容器 mask 圆角 5。
+   右箱用 muted 文字色混合而非 surface-sunken——后者与面板底几乎同色，
+   轨道在实机主题下不可见（2026-12-11 用户实录），混合后任意主题都可读 */
 .bar-left, .bar-right {
   position: absolute;
   top: 50%;
@@ -39,7 +41,11 @@
   transition: width calc(var(--duration-fast, 120ms) * var(--motion-scale, 1)) var(--easing-out, ease-out);
 }
 .bar-left { left: 0; background: var(--ui-accent, #66ccff); transform-origin: left center; }
-.bar-right { right: 0; background: var(--ui-surface-sunken, #222); transform-origin: right center; }
+.bar-right {
+  right: 0;
+  background: color-mix(in srgb, var(--ui-text-muted, #888) 30%, transparent);
+  transform-origin: right center;
+}
 
 /* nub：永久 filled 态（slider 场景 Current 恒 true），50×15 圆角胶囊 */
 .nub {

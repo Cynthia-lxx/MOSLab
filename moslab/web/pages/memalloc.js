@@ -59,7 +59,7 @@ export async function mount(el) {
           <input type="number" class="ipc-term mono" value="200" min="10" max="10000" step="10"
                  title="${translate("满足步数后停止推进")}">
         </div>
-        <div class="ipc-params pr-params">
+        <div class="ipc-params pr-params cols-3">
           <label class="ipc-param" title="${translate("总内存按 2 的幂对齐（伙伴系统的要求）")}">
             <span>${translate("总内存")}</span>
             <ui-slider data-p="total" min="5" max="8" value="7"></ui-slider>

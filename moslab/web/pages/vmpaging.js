@@ -93,7 +93,7 @@ export async function mount(el) {
           <input type="number" class="ipc-term mono" value="400" min="10" max="10000" step="10"
                  title="${translate("满足步数后停止推进")}">
         </div>
-        <div class="ipc-params pr-params">
+        <div class="ipc-params pr-params cols-3">
           <label class="ipc-param" title="${translate("TLB 全相联条目数，超出即按 LRU 淘汰")}">
             <span>${translate("TLB 条数")}</span>
             <ui-slider data-p="tlb" min="1" max="64" value="16"></ui-slider>
