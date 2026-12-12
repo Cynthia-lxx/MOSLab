@@ -1,6 +1,6 @@
 /* dirtree — directory & path lab (MOS 4.2 directories + 4.3.4 shared files, live).
  *
- * Sections (exclusive accordion, collapsed sections don't fetch):
+ * Sections (independent toggles, several may stay open; collapsed sections don't fetch):
  * - Tree: lazy one-level expansion from the root the user picks. The server
  *   lists one level at a time with a hard cap (never a drive walk); rows carry
  *   badges (junction / symlink / reparse family / hard links > 1 / localized
@@ -353,17 +353,11 @@ export async function mount(el) {
   const errEl = $("dt-err");
   let curRoot = "";
 
-  /* ---- exclusive accordion ---- */
+  /* ---- accordion sections toggle independently; several may stay open ---- */
   const sections = { tree: $("dt-sec-tree"), resolve: $("dt-sec-resolve"), ops: $("dt-sec-ops"), share: $("dt-sec-share") };
-  function setSection(name, open) {
-    for (const [key, sec] of Object.entries(sections)) {
-      sec.classList.toggle("open", key === name ? open : false);
-    }
-  }
   for (const sec of Object.values(sections)) {
     sec.querySelector(".sync-sec-head").addEventListener("click", () => {
-      const open = !sec.classList.contains("open");
-      setSection(Object.keys(sections).find((k) => sections[k] === sec), open);
+      sec.classList.toggle("open");
     });
   }
 
