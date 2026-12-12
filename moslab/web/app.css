@@ -3651,8 +3651,13 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .ma-hole {
   font-size: 10px; padding: 1px 6px; border-radius: 3px;
   border: 1px solid var(--ui-border, #333); color: var(--ui-text-muted, #999);
-  animation: wlb-row-in calc(140ms * var(--motion-scale, 1)) ease-out both;
 }
+/* enter/exit animations are applied per node on diff, never on unchanged chips
+   (the chips move within the container as the free list shifts, so the base
+   class must stay animation-free to avoid replaying on every reorder) */
+.ma-hole.enter { animation: wlb-row-in calc(140ms * var(--motion-scale, 1)) ease-out both; }
+.ma-hole.out { animation: ma-hole-out calc(140ms * var(--motion-scale, 1)) ease-out both; }
+@keyframes ma-hole-out { to { opacity: 0; transform: translateY(-3px); } }
 .ma-hole.dim { opacity: 0.5; }
 .ma-curve-head { margin: 10px 0 6px; font-size: 12px; color: var(--ui-text, #ccc); }
 .wlb-log-row .c0 { color: #66ccff; } .wlb-log-row .c1 { color: #ffa94d; }

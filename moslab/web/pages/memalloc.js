@@ -325,24 +325,47 @@ export async function mount(el) {
   }
 
   function paintHoles(r, st) {
-    let html;
+    // keyed chip list, reconciled in place so unchanged chips never replay animation
+    const want = [];
     if (st.key === "buddy") {
-      const parts = [];
       for (let o = 0; o <= totalPow; o++) {
         if (st.free[o].length) {
-          parts.push(`<span class="ma-hole">2^${o} × ${st.free[o].length}</span>`);
+          want.push({ key: `b${o}`, cls: "ma-hole", label: `2^${o} × ${st.free[o].length}` });
         }
       }
-      html = parts.join("") || `<span class="ma-hole dim">${translate("无空闲块")}</span>`;
     } else {
-      html = st.holes.map((h) =>
-        `<span class="ma-hole">${h.start}×${h.size}</span>`).join("")
-        || `<span class="ma-hole dim">${translate("无空闲块")}</span>`;
+      for (const h of st.holes) {
+        want.push({ key: `h${h.start}x${h.size}`, cls: "ma-hole", label: `${h.start}×${h.size}` });
+      }
     }
-    r.holesEl.innerHTML = html;
-    r.holesEl.classList.remove("flash");
-    void r.holesEl.offsetWidth;
-    r.holesEl.classList.add("flash");
+    if (!want.length) want.push({ key: "none", cls: "ma-hole dim", label: translate("无空闲块") });
+
+    // live chips only; ones already animating out are treated as gone
+    const live = new Map();
+    for (const el of [...r.holesEl.children]) {
+      if (!el.classList.contains("out")) live.set(el.dataset.key, el);
+    }
+    const seen = new Set();
+    for (const w of want) {
+      seen.add(w.key);
+      let el = live.get(w.key);
+      if (!el) {
+        el = document.createElement("span");
+        el.className = `${w.cls} enter`;
+        el.dataset.key = w.key;
+        el.textContent = w.label;
+        setTimeout(() => el.classList.remove("enter"), 160);
+        r.holesEl.appendChild(el);
+      } else if (el.textContent !== w.label) {
+        el.textContent = w.label;
+      }
+      r.holesEl.appendChild(el); // keeps chips in address order
+    }
+    for (const el of live.values()) {
+      if (seen.has(el.dataset.key)) continue;
+      el.classList.add("out");
+      setTimeout(() => el.remove(), 150);
+    }
   }
 
   function paintRow(r, st) {
