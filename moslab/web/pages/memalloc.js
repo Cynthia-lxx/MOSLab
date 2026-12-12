@@ -357,8 +357,10 @@ export async function mount(el) {
     r.fragEl.dataset.inspect = `n:${frag}`;
     r.fragEl.classList.remove("wlb-changed"); void r.fragEl.offsetWidth; r.fragEl.classList.add("wlb-changed");
     const isBuddy = st.key === "buddy";
-    r.intLabel.style.display = isBuddy ? "" : "none";
-    r.intEl.style.display = isBuddy ? "" : "none";
+    // Internal-frag segment stays in place (visibility, not display) so all four
+    // stats groups are equal width and their columns line up across rows
+    r.intLabel.style.visibility = isBuddy ? "" : "hidden";
+    r.intEl.style.visibility = isBuddy ? "" : "hidden";
     if (isBuddy) {
       r.intEl.textContent = String(st.internal);
       r.intEl.dataset.inspect = `n:${st.internal}`;
