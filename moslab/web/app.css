@@ -3835,8 +3835,11 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .page--fslayout .sync-sec.open .sync-sec-body { flex: 1 1 auto; min-height: 0; }
 .page--fslayout .sync-sec.open .sync-sec-inner { overflow-y: auto; }
 .page--fslayout .sync-sec-inner > * { flex: 0 0 auto; }
-.page--fslayout .panel.wlb-sec { flex: 0 0 auto; }
-.page--fslayout #fl-log { height: 150px; overflow-y: auto; }
+.page--fslayout .panel.wlb-sec { flex: 0 1 auto; min-height: 80px; }
+/* the log grows with content up to a cap (never a tall fixed block); the open
+   section above takes basis 0, so it absorbs the log's growth smoothly and
+   still has room for all five rows */
+.page--fslayout #fl-log { max-height: 150px; overflow-y: auto; }
 .fl-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; min-height: 0; }
 .fl-chips { margin: 0 0 6px 150px; }
 /* fixed badge slot: long verdicts ellipsize (full text on hover) instead of
