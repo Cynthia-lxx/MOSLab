@@ -3,22 +3,6 @@
 # PLAY with your Windows
 **Whether you're someone interested in Windows, an OS researcher, or just a computer enthusiast, here you'll find most of the tools you need to work on Windows.**
 
-## Screenshots
-
-![Win32 API page, export list and a composed call sequence](/assets/win32api.png)
-![Free-memory allocator lab, four allocation policies and their fragmentation over time](/assets/memalloc.png)
-![Address space page, region table and a hex dump with the inspector card open](/assets/addressspace.png)
-
-<details>
-<summary><strong>More screenshots</strong></summary>
-
-![Inspector card over a displayed number, radix, bytes and bit patterns](/assets/inspector.png)
-![Priority lab, priority class, processor affinity and per-thread priorities](/assets/scheduling.png)
-![TLB speedup comparison, effective access time with and without TLB](/assets/vmpaging.png)
-![Working-set lab, fault rate before and after a trim](/assets/wslab.png)
-
-</details>
-
 ## Features
 
 MOSLab is a local lab for watching Windows work. Every page talks to the real operating
@@ -33,6 +17,8 @@ The basics apply to every page.
 - Right-click a process row, a file path or an address and send it to another page
 - Boot progress with per-phase timings
 
+![Inspector card over a displayed number, radix, bytes and bit patterns](/assets/inspector.png)
+
 ### Basics
 
 - The syscalls page enumerates the `ntdll` export table and offers a read-only bench
@@ -42,11 +28,16 @@ The basics apply to every page.
 - The address space page draws virtual-memory region and module maps per process
 - The Shell page is a real terminal driven by ConPTY
 
+![Win32 API page, export list and a composed call sequence](/assets/win32api.png)
+![Address space page, region table and a hex dump with the inspector card open](/assets/addressspace.png)
+
 ### Processes and threads
 
 - Enumerate processes, threads and jobs from NT system snapshots
 - Create and drive real semaphore, mutex and event objects in a workbench
 - Watch Windows priority levels and scheduling behavior live
+
+![Priority lab, priority class, processor affinity and per-thread priorities](/assets/scheduling.png)
 
 ### Memory management
 
@@ -56,6 +47,9 @@ The basics apply to every page.
 - Named shared segments and mapped files, with a resident peer process for
   cross-process experiments
 - A four-level page-table walk with a TLB speed-up comparison and real page sizes
+
+![Working-set lab, fault rate before and after a trim](/assets/wslab.png)
+![TLB speedup comparison, effective access time with and without TLB](/assets/vmpaging.png)
 
 ### File system
 
@@ -76,6 +70,8 @@ The basics apply to every page.
 - Page replacement algorithms racing on one reference string
 - Allocation strategies (first fit, best fit, worst fit and buddy) sharing one request
   stream
+
+![Free-memory allocator lab, four allocation policies and their fragmentation over time](/assets/memalloc.png)
 
 ### Technical details
 
