@@ -3,15 +3,20 @@
  * Sections (exclusive accordion, collapsed sections don't fetch):
  * - Tree: lazy one-level expansion from the root the user picks. The server
  *   lists one level at a time with a hard cap (never a drive walk); rows carry
- *   badges (junction / symlink / hard links > 1 / hidden / system) straight
- *   from the find data plus one attribute-only handle per entry.
+ *   badges (junction / symlink / reparse family / hard links > 1 / localized
+ *   desktop.ini name / hidden / system) straight from the find data plus one
+ *   attribute-only handle per entry. Rows sort in natural order (ported from
+ *   files-community NaturalStringComparer), a breadcrumb bar navigates the
+ *   root's prefixes and the filter input narrows the loaded rows in place.
  * - Path resolution (4.2.3): per-component walk of a relative path (dot stays,
  *   dotdot climbs, a junction/symlink component jumps to its substitute name,
  *   misses keep synthesizing), with the live GetFullPathNameW synthesis and
  *   GetFinalPathNameByHandle canonical form alongside.
  * - Directory ops (4.2.4): mkdir / rename / delete behind the armed two-step
- *   confirm; the affected tree level re-diffs in place (keyed by name, enter /
- *   exit classes only on changed rows, same pattern as the hole chips).
+ *   confirm; delete chooses recycle (shell move, whole tree allowed) or
+ *   permanent (empty directory / single link only); the affected tree level
+ *   re-diffs in place (keyed by name, enter / exit classes only on changed
+ *   rows, same pattern as the hole chips).
  * - Shared file (4.3.4): hard link + symlink + junction created side by side
  *   for one target, then a comparison table (FileIndex / link count / size /
  *   reparse form / final path per path). The FAT no-hardlink contrast lives in
@@ -37,6 +42,82 @@ function fmtBytes(n) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
   if (n < 1024 * 1024 * 1024) return `${(n / 1048576).toFixed(1)} MiB`;
   return `${(n / 1073741824).toFixed(2)} GiB`;
+}
+
+/* Natural order, ported from files-community NaturalStringComparer.cs:
+ * split on the last dot (extension compared after the name), digit runs
+ * compared by value with leading zeros, `-_` ignored between alphanumerics,
+ * CJK ordered after Latin. */
+const RE_ND = /\p{Nd}/u;
+const RE_ALNUM = /[\p{L}\p{N}]/u;
+
+function isCjkCh(c) {
+  const n = c.codePointAt(0);
+  return (n >= 0x3040 && n <= 0x312F) || (n >= 0x3400 && n <= 0x9FFF) || (n >= 0xAC00 && n <= 0xD7A3);
+}
+
+function extPos(s) {
+  for (let i = s.length - 1; i > 0; i--) if (s[i] === ".") return i;
+  return -1;
+}
+
+function isIgnorableSep(s, i) {
+  const c = s[i];
+  if (c !== "-" && c !== "_") return false;
+  if (i === 0) return s.length > 1 && RE_ALNUM.test(s[i + 1]);
+  if (i === s.length - 1) return s.length > 1 && RE_ALNUM.test(s[i - 1]);
+  return RE_ALNUM.test(s[i - 1]) && RE_ALNUM.test(s[i + 1]);
+}
+
+function compareNums(n1, n2) {
+  const t1 = n1.replace(/^0+/, "");
+  const t2 = n2.replace(/^0+/, "");
+  if (t1.length < t2.length) return -1;
+  if (t1.length > t2.length) return 1;
+  if (t1 !== t2) return t1 < t2 ? -1 : 1;
+  if (n2.length === n1.length) return 0;
+  return n2.length < n1.length ? -1 : 1;   // "033" sorts before "33"
+}
+
+function naturalCompareCore(x, y) {
+  let len = Math.min(x.length, y.length);
+  for (let i = 0; i < len; i++) {
+    while (i < x.length && i < y.length && isIgnorableSep(x, i) && isIgnorableSep(y, i)) i++;
+    if (i >= x.length || i >= y.length) break;
+    const cx = x[i], cy = y[i];
+    if (RE_ND.test(cx) && RE_ND.test(cy)) {
+      let xe = i, ye = i;
+      while (xe < x.length && RE_ND.test(x[xe])) xe++;
+      while (ye < y.length && RE_ND.test(y[ye])) ye++;
+      const cmp = compareNums(x.slice(i, xe), y.slice(i, ye));
+      if (cmp !== 0) return cmp;
+      x = x.slice(xe); y = y.slice(ye);
+      i = -1; len = Math.min(x.length, y.length);
+      continue;
+    }
+    if (cx === cy) continue;
+    const cjkX = isCjkCh(cx), cjkY = isCjkCh(cy);
+    if (cjkX !== cjkY) return cjkX ? 1 : -1;
+    const lx = cx.toLowerCase(), ly = cy.toLowerCase();
+    if (lx !== ly) return lx < ly ? -1 : 1;
+    /* case-equal keeps walking (CurrentCultureIgnoreCase behavior) */
+  }
+  return x.length - y.length;
+}
+
+function naturalCompare(x, y) {
+  const xe = extPos(x), ye = extPos(y);
+  if (xe >= 0 && ye >= 0) {
+    const name = naturalCompareCore(x.slice(0, xe), y.slice(0, ye));
+    if (name !== 0) return name;
+    return x.slice(xe).localeCompare(y.slice(ye), undefined, { sensitivity: "accent" });
+  }
+  return naturalCompareCore(x, y);
+}
+
+function naturalSort(entries) {
+  return [...entries].sort((a, b) =>
+    a.is_dir !== b.is_dir ? (a.is_dir ? -1 : 1) : naturalCompare(a.name, b.name));
 }
 
 function kvTable(rows) {
@@ -112,12 +193,18 @@ const STEP_TEXT = {
 };
 
 /* badges derived from one entry (find data + link count) */
+const REPARSE_FAMILY_TEXT = { cloud: "云文件", name_surrogate: "名字代理", regular: "" };
+
 function entryBadges(e) {
   const out = [];
   const rep = e.reparse;
   if (rep?.kind === "junction") out.push(["联接", "b-junction", translate("挂载点联接，指向另一个目录")]);
   else if (rep?.kind === "symlink") out.push(["符号链接", "b-symlink", translate("符号链接，指向任意路径")]);
-  else if (rep) out.push(["reparse", "b-reparse", `${rep.tag}`]);
+  else if (rep) {
+    const fam = translate(REPARSE_FAMILY_TEXT[rep.family] || "");
+    out.push(["reparse", "b-reparse", `${rep.tag}${fam ? `（${fam}）` : ""}`]);
+  }
+  if (e.localized) out.push([e.localized, "b-localized", translate("本地化名称（desktop.ini）")]);
   if (!e.is_dir && (e.link_count ?? 1) > 1) out.push([`${translate("链接")} ×${e.link_count}`, "b-links", translate("指向同一文件的硬链接计数")]);
   if (e.attributes?.flags?.includes("hidden")) out.push(["隐藏", "b-dim", ""]);
   if (e.attributes?.flags?.includes("system")) out.push(["系统", "b-dim", ""]);
@@ -155,6 +242,12 @@ export async function mount(el) {
             <span class="sync-scan-meta mono" id="dt-tree-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
+            <div class="dt-tree-top">
+              <div id="dt-crumbs" class="dt-crumbs" role="navigation"></div>
+              <input id="dt-filter" class="mono dt-filter" type="text" spellcheck="false"
+                     placeholder="${translate("过滤名称")}"
+                     title="${translate("对已加载的树行按名称即时过滤")}">
+            </div>
             <div id="dt-tree"></div>
           </div></div>
         </section>
@@ -216,8 +309,13 @@ export async function mount(el) {
               <div class="ipc-controls">
                 <span class="ipc-strat-label">${translate("路径")}</span>
                 <input id="dt-op-rm" class="mono ipc-term" type="text" spellcheck="false"
-                       title="${translate("空目录或单个链接；非空目录拒绝")}">
-                <button id="dt-op-rmdir" type="button" class="as-btn risk-high" data-tip="${translate("删除空目录或单个链接，二次确认后执行；目录非空时拒绝")}">${translate("删除")}</button>
+                       title="${translate("空目录或单个链接；回收站模式可整树移入")}">
+                <select id="dt-op-rm-mode" class="dt-mode"
+                        title="${translate("按所选方式删除；永久删除拒绝非空目录")}">
+                  <option value="recycle">${translate("移入回收站")}</option>
+                  <option value="permanent">${translate("永久删除")}</option>
+                </select>
+                <button id="dt-op-rmdir" type="button" class="as-btn risk-high" data-tip="${translate("按所选方式删除，二次确认后执行；永久删除拒绝非空目录")}">${translate("删除")}</button>
               </div>
             </div>
             <div id="dt-op-log" class="fa-log"></div>
@@ -339,7 +437,7 @@ export async function mount(el) {
     }
     const seen = new Set();
     let made = 0;
-    for (const e of dirData.entries) {
+    for (const e of naturalSort(dirData.entries)) {
       seen.add(e.name);
       const path = joinPath(dirData.path, e.name);
       let w = old.get(e.name);
@@ -372,6 +470,7 @@ export async function mount(el) {
       note.textContent = translate("已列出 {a} / 共 {b} 项").replace("{a}", dirData.entries.length).replace("{b}", dirData.scanned);
       host.appendChild(note);
     }
+    if ($("dt-filter").value.trim()) applyTreeFilter();
   }
 
   async function openRoot(path) {
@@ -396,7 +495,10 @@ export async function mount(el) {
     tree.innerHTML = "";
     renderLevel(tree, r, 0);
     const trunc = r.truncated ? `（${translate("已列出 {a} / 共 {b} 项").replace("{a}", r.entries.length).replace("{b}", r.scanned)}）` : "";
-    $("dt-tree-meta").textContent = `${r.path} · ${r.scanned}${translate(" 项")}${trunc}`;
+    const meta = `${r.path} · ${r.scanned}${translate(" 项")}${trunc}`;
+    $("dt-tree-meta").textContent = meta;
+    $("dt-tree").dataset.baseMeta = meta;
+    renderCrumbs(r.path);
   }
 
   /* re-fetch one already-expanded level and reconcile rows in place
@@ -419,6 +521,72 @@ export async function mount(el) {
       if (norm(c.dataset.path) === norm(parent)) refreshLevel(c);
     });
   }
+
+  /* ---- breadcrumbs + instant filter ---- */
+  function pathCrumbs(p) {
+    /* prefix chain, per files-community GetDirectoryPathComponents: each
+       fragment carries the path from the root up to its separator */
+    const out = [];
+    const unc = p.startsWith("\\\\");
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    let acc = "";
+    parts.forEach((seg, i) => {
+      if (i === 0 && unc) acc = "\\\\" + seg;
+      else if (i === 0) acc = /^[A-Za-z]:$/.test(seg) ? seg + "\\" : seg;
+      else acc = acc.endsWith("\\") ? acc + seg : acc + "\\" + seg;
+      out.push({ label: acc.length <= 3 && acc.endsWith("\\") ? acc : seg, path: acc });
+    });
+    return out;
+  }
+
+  function renderCrumbs(path) {
+    const host = $("dt-crumbs");
+    if (!path) { host.innerHTML = ""; return; }
+    const items = pathCrumbs(path);
+    host.innerHTML = items.map((c, i) =>
+      `<button type="button" class="as-btn dt-crumb" data-path="${esc(c.path)}" title="${esc(c.path)}">${esc(c.label)}</button>`
+      + (i < items.length - 1 ? `<span class="dt-crumb-sep" aria-hidden="true">›</span>` : "")
+    ).join("");
+  }
+
+  $("dt-crumbs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest(".dt-crumb");
+    if (btn && btn.dataset.path) openRoot(btn.dataset.path);
+  });
+
+  function applyTreeFilter() {
+    const q = $("dt-filter").value.trim().toLowerCase();
+    const tree = $("dt-tree");
+    const wraps = [...tree.querySelectorAll(".dt-row-wrap")];
+    const metaEl = $("dt-tree-meta");
+    if (!q) {
+      for (const w of wraps) w.classList.remove("f-hidden", "f-reveal");
+      metaEl.textContent = tree.dataset.baseMeta || "";
+      return;
+    }
+    const selfHit = wraps.map((w) => (w.dataset.key || "").toLowerCase().includes(q));
+    for (let i = wraps.length - 1; i >= 0; i--) {
+      /* bottom-up: a parent stays when any loaded descendant stays */
+      const w = wraps[i];
+      const childHit = [...w.querySelectorAll(":scope .dt-row-wrap")]
+        .some((c) => !c.classList.contains("f-hidden"));
+      if (!selfHit[i] && !childHit) {
+        w.classList.add("f-hidden");
+      } else if (w.classList.contains("f-hidden")) {
+        w.classList.remove("f-hidden");
+        w.classList.add("f-reveal");
+        setTimeout(() => w.classList.remove("f-reveal"), 160);
+      }
+    }
+    const matched = selfHit.filter(Boolean).length;
+    metaEl.textContent = translate("匹配 {n} / {m}").replace("{n}", matched).replace("{m}", wraps.length);
+  }
+
+  let filterTimer = 0;
+  $("dt-filter").addEventListener("input", () => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(applyTreeFilter, 250);
+  });
 
   /* ---- path resolution ---- */
   $("dt-res-go").addEventListener("click", async () => {
@@ -481,11 +649,12 @@ export async function mount(el) {
 
   $("dt-op-rmdir").addEventListener("click", () => armConfirm($("dt-op-rmdir"), async () => {
     const p = $("dt-op-rm").value.trim();
+    const mode = $("dt-op-rm-mode").value;
     if (!p) return;
     try {
-      const r = await apiPost("/api/fs/dirops/delete", { path: p });
-      log(`${translate("已删除")} ${r.removed}`);
-      $("dt-ops-meta").textContent = translate("已删除");
+      const r = await apiPost("/api/fs/dirops/delete", { path: p, mode });
+      log(mode === "recycle" ? `${translate("已移入回收站")} ${r.removed}` : `${translate("已删除")} ${r.removed}`);
+      $("dt-ops-meta").textContent = mode === "recycle" ? translate("已移入回收站") : translate("已删除");
       refreshByParent(parentOf(r.removed));
     } catch (e) { log(errText(e), "bad"); }
   }));

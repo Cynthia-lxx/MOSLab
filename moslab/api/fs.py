@@ -4,8 +4,10 @@ forwarding, same pattern as api/vmpaging.py). Meta/streams/links/mft are
 millisecond-scale reads. The experiment endpoints mutate files the user
 picked (the frontend confirms before calling) and keep exactly one held
 handle server-side. The dir/resolve/dirops/links endpoints serve the
-dirtree page (MOS 4.2 + 4.3.4): one-level listing, per-component path
-resolution, confirmed directory operations and the three sharing forms.
+dirtree page (MOS 4.2 + 4.3.4): one-level listing (with desktop.ini
+localized folder names), per-component path resolution, confirmed
+directory operations (delete carries a permanent/recycle mode) and the
+three sharing forms.
 """
 from typing import Optional
 
@@ -142,6 +144,11 @@ class _PathBody(BaseModel):
     path: str
 
 
+class _DeleteBody(BaseModel):
+    path: str
+    mode: str = "permanent"   # permanent | recycle
+
+
 @router.post("/dirops/mkdir")
 def post_mkdir(body: _PathBody):
     return fs.mkdir(body.path)
@@ -163,7 +170,9 @@ def post_rename(body: _RenameBody):
 
 
 @router.post("/dirops/delete")
-def post_delete(body: _PathBody):
+def post_delete(body: _DeleteBody):
+    if body.mode == "recycle":
+        return fs.recycle_entry(body.path)
     return fs.delete_entry(body.path)
 
 

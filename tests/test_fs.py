@@ -73,6 +73,51 @@ def test_reparse_symlink(tmp_path):
     info = fs.reparse_info(str(link))
     assert info["kind"] == "symlink"
     assert info["substitute"].endswith("probe.txt")
+    assert info["surrogate"] is True
+    assert info["family"] == "name_surrogate"
+    assert info["tag_name"] == "Symbolic Link"
+
+
+def test_recycle_entry_file(tmp_path):
+    p = tmp_path / "moslab_test_recycle.bin"
+    p.write_bytes(b"recycle me")
+    out = fs.recycle_entry(str(p))
+    assert out["kind"] == "recycle" and out["removed"].endswith("moslab_test_recycle.bin")
+    assert not p.exists()
+
+
+def test_recycle_entry_nonempty_dir(tmp_path):
+    d = tmp_path / "moslab_test_recycle_tree"
+    d.mkdir()
+    (d / "inner.txt").write_bytes(b"x")
+    out = fs.recycle_entry(str(d))
+    assert out["kind"] == "recycle"
+    assert not d.exists()
+
+
+def test_recycle_entry_missing(tmp_path):
+    with pytest.raises(NotFoundError):
+        fs.recycle_entry(str(tmp_path / "nope"))
+
+
+def test_list_dir_localized_name(tmp_path):
+    d = tmp_path / "loc"
+    d.mkdir()
+    # UTF-16LE with BOM so GetPrivateProfileStringW reads the localized name
+    (d / "desktop.ini").write_bytes(
+        b"\xff\xfe" + "[.ShellClassInfo]\nLocalizedResourceName=本地名 Probe\n".encode("utf-16-le"))
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    try:
+        assert fs.kernel32.SetFileAttributesW(str(d), 0x1 | 0x4)   # readonly | system
+        fs._localized_cache.clear()
+        out = fs.list_dir(str(tmp_path))
+        loc = next(e for e in out["entries"] if e["name"] == "loc")
+        assert loc["localized"] == "本地名 Probe"
+        p2 = next(e for e in out["entries"] if e["name"] == "plain")
+        assert "localized" not in p2
+    finally:
+        fs.kernel32.SetFileAttributesW(str(d), 0x80)   # back to normal so tmp cleanup works
 
 
 def test_mft_record(tmp_path):

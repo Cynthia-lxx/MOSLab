@@ -302,9 +302,13 @@ export async function mount(el) {
         return;
       }
       if (!r || !r.tag) return;
+      const famText = { cloud: "云文件", name_surrogate: "名字代理", regular: "常规" };
       $("fa-reparse").innerHTML = kvTable([
         ["Tag", r.tag, "", true],
+        ...(r.tag_name ? [[translate("含义"), r.tag_name, translate("reparse 标签的已知名称")]] : []),
         [translate("形态"), r.kind || "—"],
+        [translate("家族"), r.family ? translate(famText[r.family] || r.family) : "—",
+          translate("tag 的名字代理位与云家族判定")],
         [translate("替换名"), r.substitute || "—", "", true],
         [translate("显示名"), r.print || "—", "", true],
       ]);

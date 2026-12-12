@@ -19,10 +19,13 @@
   read-conflict probes, and seek-write / set-end / read-back byte operations.
 - Directory tree / path lab (MOS 4.2 + 4.3.4, live): one-level list_dir with
   badge inputs (reparse tag from the find data, link count via one
-  attribute-only handle per entry, single-level cap), per-component
+  attribute-only handle per entry, single-level cap, Explorer-style
+  localized folder names read from desktop.ini), per-component
   resolve_path with GetFullPathNameW / GetFinalPathNameByHandle contrast,
-  mkdir / rmdir / rename wrappers, and the three sharing forms
-  (CreateHardLinkW / CreateSymbolicLinkW / mount-point junction).
+  mkdir / rmdir / rename wrappers, the three sharing forms
+  (CreateHardLinkW / CreateSymbolicLinkW / mount-point junction), a
+  Recycle-Bin delete companion (SHFileOperationW + FOF_ALLOWUNDO) and
+  reparse tag classification (name-surrogate bit / cloud family).
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ from moslab.core.errors import InvalidPathError, MoslabError, NotFoundError
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+shlwapi = ctypes.WinDLL("shlwapi", use_last_error=True)
 
 # ---------------------------------------------------------------- constants
 
@@ -63,10 +67,41 @@ FSCTL_SET_REPARSE_POINT = 0x000900E8   # function 58 << 2, mirrors GET (42 << 2 
 IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 IO_REPARSE_TAG_SYMLINK = 0xA000000C
 
+# reparse tag classification (files-community FolderSearch.cs:668-673): the
+# name-surrogate bit marks tags that substitute a name (mount point / symlink
+# carry it, cloud filters do not); the 0x9000 high word marks the cloud family
+REPARSE_NAME_SURROGATE_BIT = 0x20000000
+REPARSE_CLOUD_FAMILY_MASK = 0xFFFF0000
+REPARSE_CLOUD_FAMILY_VALUE = 0x90000000
+# known reparse tags (Microsoft's published list, the ones a desktop system
+# actually carries; unknown tags render as the bare hex tag)
+REPARSE_TAG_NAMES = {
+    0xA0000003: "Mount Point",
+    0xA000000C: "Symbolic Link",
+    0x80000005: "Dedup",
+    0x80000006: "NFS Symlink",
+    0x80000007: "File Placeholder",
+    0x80000008: "WOF Overlay",
+    0x8000000A: "CSV",
+    0x8000001B: "App Exec Link",
+    0x80000020: "Windows Container",
+}
+
 INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+FILE_ATTRIBUTE_READONLY = 0x0001
+FILE_ATTRIBUTE_HIDDEN = 0x0002
+FILE_ATTRIBUTE_SYSTEM = 0x0004
 SYMBOLIC_LINK_FLAG_FILE = 0
 SYMBOLIC_LINK_FLAG_DIRECTORY = 0x1
 SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE = 0x2
+
+# recycle-bin delete via the shell (companion of the permanent delete below)
+FO_DELETE = 3
+FOF_SILENT = 0x0004
+FOF_NOCONFIRMATION = 0x0010
+FOF_ALLOWUNDO = 0x0040
+FOF_NOERRORUI = 0x0400
+FOF_NO_UI = 0x0614   # SILENT | NOCONFIRMATION | NOERRORUI | NOCONFIRMMKDIR
 
 ERROR_SHARING_VIOLATION = 32
 ERROR_LOCK_VIOLATION = 33
@@ -173,6 +208,21 @@ class NTFS_FILE_RECORD_OUTPUT_BUFFER(ctypes.Structure):
     ]
 
 
+class SHFILEOPSTRUCTW(ctypes.Structure):
+    """wintypes does not carry it (same as OVERLAPPED above); pFrom/pTo are
+    double-null-terminated multi-string pointers."""
+    _fields_ = [
+        ("hwnd", wintypes.HWND),
+        ("wFunc", wintypes.UINT),
+        ("pFrom", wintypes.LPCWSTR),
+        ("pTo", wintypes.LPCWSTR),
+        ("fFlags", ctypes.c_ushort),
+        ("fAnyOperationsAborted", wintypes.BOOL),
+        ("hNameMappings", wintypes.LPVOID),
+        ("lpszProgressTitle", wintypes.LPCWSTR),
+    ]
+
+
 # explicit argtypes: 64-bit handle truncation without them (a lesson already
 # paid for in the ConPTY/shell and vmpaging work)
 kernel32.CreateFileW.argtypes = (
@@ -246,6 +296,17 @@ kernel32.SetEndOfFile.argtypes = (wintypes.HANDLE,)
 kernel32.SetEndOfFile.restype = wintypes.BOOL
 shell32.IsUserAnAdmin.argtypes = ()
 shell32.IsUserAnAdmin.restype = wintypes.BOOL
+shell32.SHFileOperationW.argtypes = (ctypes.POINTER(SHFILEOPSTRUCTW),)
+shell32.SHFileOperationW.restype = ctypes.c_int
+shlwapi.SHLoadIndirectString.argtypes = (
+    wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID),
+)
+shlwapi.SHLoadIndirectString.restype = ctypes.HRESULT
+kernel32.GetPrivateProfileStringW.argtypes = (
+    wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+    wintypes.LPWSTR, wintypes.DWORD, wintypes.LPCWSTR,
+)
+kernel32.GetPrivateProfileStringW.restype = wintypes.DWORD
 kernel32.FindFirstFileW.argtypes = (
     wintypes.LPCWSTR, ctypes.POINTER(wintypes.WIN32_FIND_DATAW),
 )
@@ -504,6 +565,19 @@ def reparse_info(path: str) -> dict:
             base = 20
         else:
             info["kind"] = "other"
+        # tag classification (files-community FolderSearch.cs:668-673): the
+        # name-surrogate bit and the 0x9000 cloud-family high word
+        tag_name = REPARSE_TAG_NAMES.get(tag)
+        if tag_name:
+            info["tag_name"] = tag_name
+        info["surrogate"] = bool(tag & REPARSE_NAME_SURROGATE_BIT)
+        if (tag & REPARSE_CLOUD_FAMILY_MASK) == REPARSE_CLOUD_FAMILY_VALUE:
+            info["family"] = "cloud"
+        elif tag & REPARSE_NAME_SURROGATE_BIT:
+            info["family"] = "name_surrogate"
+        else:
+            info["family"] = "regular"
+        if info["kind"] == "other":
             return info
         sub = raw[base + soff: base + soff + slen].decode("utf-16-le", "replace")
         prt = raw[base + poff: base + poff + plen].decode("utf-16-le", "replace")
@@ -1031,6 +1105,39 @@ def _probe_attrs(path: str) -> int | None:
     return None if v == INVALID_FILE_ATTRIBUTES else v
 
 
+# Explorer-style localized folder names, cached for the session like Files'
+# StorageCacheService (bounded; the entries are cheap so a reset beats an LRU)
+_localized_cache: dict[str, str | None] = {}
+_LOCALIZED_CACHE_MAX = 4096
+
+
+def _localized_name(dirpath: str) -> str | None:
+    """Localized folder name from desktop.ini ([.ShellClassInfo]
+    LocalizedResourceName). The shell only honors it for directories carrying
+    ReadOnly|System without a reparse tag (the same gate Files uses, matching
+    Explorer); an @-prefixed value resolves through SHLoadIndirectString."""
+    if dirpath in _localized_cache:
+        return _localized_cache[dirpath]
+    name = None
+    ini = os.path.join(dirpath, "desktop.ini")
+    if os.path.isfile(ini):
+        buf = ctypes.create_unicode_buffer(520)
+        if kernel32.GetPrivateProfileStringW(
+            ".ShellClassInfo", "LocalizedResourceName", "", buf, 520, ini
+        ) and buf.value.strip():
+            raw = buf.value.strip()
+            if raw.startswith("@"):
+                out = ctypes.create_unicode_buffer(520)
+                if shlwapi.SHLoadIndirectString(raw, out, 520, None) == 0:
+                    name = out.value.strip() or None
+            else:
+                name = raw
+    if len(_localized_cache) >= _LOCALIZED_CACHE_MAX:
+        _localized_cache.clear()
+    _localized_cache[dirpath] = name
+    return name
+
+
 def _dir_entry(parent: str, data) -> dict:
     """Badge inputs for one find-data record: attributes, reparse tag (the
     find data carries it in dwReserved0, no extra call), link count via one
@@ -1054,6 +1161,10 @@ def _dir_entry(parent: str, data) -> dict:
                 IO_REPARSE_TAG_SYMLINK: "symlink"}.get(tag, "other")
         entry["reparse"] = {"tag": f"0x{tag:08X}", "kind": kind}
     full = os.path.join(parent, name)
+    if is_dir and (attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)) and not (attrs & 0x400):
+        localized = _localized_name(full)
+        if localized:
+            entry["localized"] = localized
     flags = FILE_FLAG_BACKUP_SEMANTICS | (FILE_FLAG_OPEN_REPARSE_POINT if attrs & 0x400 else 0)
     h, err = _open_meta(full, flags)
     if h is None:
@@ -1302,7 +1413,8 @@ def create_junction(link: str, target: str) -> dict:
 
 def delete_entry(path: str) -> dict:
     """Remove one link or empty directory (DeleteFileW / RemoveDirectoryW);
-    never recursive, so a non-empty directory refuses with dir_not_empty."""
+    never recursive, so a non-empty directory refuses with dir_not_empty.
+    For a Recycle-Bin delete see recycle_entry (the shell companion)."""
     p = _norm(path)
     if os.path.isdir(p):
         if not kernel32.RemoveDirectoryW(p):
@@ -1317,3 +1429,26 @@ def delete_entry(path: str) -> dict:
         raise MoslabError(_op_error(code), "DeleteFileW failed",
                           {"win32": code, "path": p})
     return {"removed": p, "kind": "file"}
+
+
+def recycle_entry(path: str) -> dict:
+    """Move one path into the Recycle Bin (SHFileOperationW with
+    FOF_ALLOWUNDO, no dialogs raised). Unlike the permanent delete_entry the
+    shell happily takes a non-empty directory tree; undo information stays in
+    the bin. Volumes without a recycle bin permanently delete instead (shell
+    behavior). The failure surface is the raw DE_ shell code, not GetLastError."""
+    p = _norm(path)
+    if not os.path.lexists(p):
+        raise NotFoundError("The path does not exist", {"path": p})
+    op = SHFILEOPSTRUCTW()
+    op.hwnd = None
+    op.wFunc = FO_DELETE
+    op.pFrom = p + "\x00"   # multi-string buffer: the caller adds one null, ctypes the second
+    op.pTo = None
+    op.fFlags = FOF_ALLOWUNDO | FOF_NO_UI
+    ret = shell32.SHFileOperationW(ctypes.byref(op))
+    if ret != 0 or op.fAnyOperationsAborted:
+        raise MoslabError("op_failed", "SHFileOperationW failed",
+                          {"shell": ret, "path": p,
+                           "aborted": bool(op.fAnyOperationsAborted)})
+    return {"removed": p, "kind": "recycle"}
