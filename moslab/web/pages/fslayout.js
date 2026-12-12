@@ -58,21 +58,21 @@ export async function mount(el) {
   /* ---- Page skeleton ---- */
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("文件分配结构实验室")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("五种文件实现消费同一文件操作流并排运行，块位图与指针结构逐帧可见；LFS 一区带清理器、写放大与崩溃恢复；i-node 一区按 V7 布局走表。"))}">?</span></h1>
+      <h1>${translate("文件分配结构实验室")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("文件实现消费同一操作流并排运行，块位图与指针结构逐帧可见；LFS 区带清理器、写放大与崩溃恢复；i-node 区按 V7 布局走表。"))}">?</span></h1>
     </div>
     <div class="wlb-wrap" style="display:none">
 
       <section class="sync-sec open" id="fl-sec-five">
         <div class="sync-sec-head" data-sec="five">
-          <h2>${translate("五形态并排")}</h2>
-          <span class="sync-sec-hint">${translate("同一操作流驱动五种文件实现")}</span>
+          <h2>${translate("文件实现对比")}</h2>
+          <span class="sync-sec-hint">${translate("同一操作流驱动全部文件实现")}</span>
           <span class="sync-chevron" aria-hidden="true"></span>
         </div>
         <div class="sync-sec-body"><div class="sync-sec-inner">
           <div class="ipc-controls">
             <button type="button" class="as-btn ipc-play" data-tip="${translate("推进或暂停模拟")}">${translate("开始")}</button>
             <button type="button" class="as-btn ipc-step" data-tip="${translate("推进一步（暂停时可用）")}">${translate("单步")}</button>
-            <button type="button" class="as-btn ipc-reset" data-tip="${translate("清空五种实现并重新生成操作流；磁盘块数等结构性参数在复位时应用")}">${translate("复位")}</button>
+            <button type="button" class="as-btn ipc-reset" data-tip="${translate("清空全部实现并重新生成操作流；磁盘块数等结构性参数在复位时应用")}">${translate("复位")}</button>
             <select class="ipc-speed" title="${translate("每步间隔")}">
               <option value="slow">${translate("慢")}</option>
               <option value="normal" selected>${translate("中")}</option>
