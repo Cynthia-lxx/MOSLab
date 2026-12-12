@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- MOSLab brand mark: Tabler "stack-2" (layered planes = the OS abstraction stack)
+       on the theme-blue rounded tile; same artwork as resources/app.ico -->
+  <rect width="24" height="24" rx="5.5" fill="#66ccff"/>
+  <g fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(-1.2 -1.2) scale(1.1)">
+    <path d="M12 4l-8 4l8 4l8 -4l-8 -4"/>
+    <path d="M4 12l8 4l8 -4"/>
+    <path d="M4 16l8 4l8 -4"/>
+  </g>
+</svg>

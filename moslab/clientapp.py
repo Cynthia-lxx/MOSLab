@@ -398,9 +398,10 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   .brand { display: flex; align-items: center; gap: 10px; }
   .mark {
     display: grid; place-items: center; width: 34px; height: 34px;
-    border-radius: 8px; font-weight: 800; font-size: 13px; color: #141414;
+    border-radius: 8px; color: #141414;
     background: #66ccff;
   }
+  .mark svg { width: 19px; height: 19px; }
   .name { font-size: 19px; font-weight: 700; letter-spacing: 0.04em; }
   .bar { width: 280px; height: 4px; border-radius: 2px; background: #2a2a2a; overflow: hidden; }
   .fill { width: 0; height: 100%; border-radius: 2px; background: #66ccff; transition: width 150ms ease-out; }
@@ -411,7 +412,7 @@ _SPLASH_HTML = r"""<!DOCTYPE html>
   .ms { color: #66ccff; opacity: 0.75; }
 </style></head>
 <body>
-  <div class="brand"><span class="mark">MO</span><span class="name">MOSLab</span></div>
+  <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-8 4l8 4l8 -4l-8 -4"/><path d="M4 12l8 4l8 -4"/><path d="M4 16l8 4l8 -4"/></g></svg></span><span class="name">MOSLab</span></div>
   <div class="bar"><div class="fill" id="fill"></div></div>
   <div class="meta"><span id="st">…</span><span id="tm">0.000s</span></div>
   <div class="items" id="items"></div>

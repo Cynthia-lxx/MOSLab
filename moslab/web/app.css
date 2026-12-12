@@ -74,12 +74,12 @@ html, body {
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  font-weight: 800;
-  font-size: 13px;
   color: var(--ui-surface-sunken, #0a0a0a);
   background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-strong));
   box-shadow: 0 0 14px color-mix(in srgb, var(--ui-accent) 45%, transparent);
 }
+/* brand glyph: the stack-2 layers artwork (same as resources/app.ico / favicon.svg) */
+.brand-mark svg { width: 19px; height: 19px; }
 
 .brand-name {
   font-size: 19px;
