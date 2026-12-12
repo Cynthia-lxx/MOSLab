@@ -1233,10 +1233,10 @@ export async function mount(el) {
 
   v7El.innerHTML = `
     <div class="fl-v7-strip">
-      <span class="fl-v7-part boot" style="flex:1" title="${translate("引导块")}">${translate("引导块")}</span>
-      <span class="fl-v7-part super" style="flex:1" title="${translate("超级块，登记空闲块与空闲 i-node")}">${translate("超级块")}</span>
-      <span class="fl-v7-part inodes" style="flex:${INODE_BLOCKS}" title="${translate("i-node 区")}">${translate("i-node 区")}</span>
-      <span class="fl-v7-part data" style="flex:24" title="${translate("数据区")}">${translate("数据区")}</span>
+      <span class="fl-v7-part boot" style="flex:1" title="${translate("引导块")}"><span class="fl-v7-lb">${translate("引导")}</span></span>
+      <span class="fl-v7-part super" style="flex:1" title="${translate("超级块，登记空闲块与空闲 i-node")}"><span class="fl-v7-lb">${translate("超级")}</span></span>
+      <span class="fl-v7-part inodes" style="flex:${INODE_BLOCKS}" title="${translate("i-node 区")}"><span class="fl-v7-lb">${translate("i-node 区")}</span></span>
+      <span class="fl-v7-part data" style="flex:24" title="${translate("数据区")}"><span class="fl-v7-lb">${translate("数据区")}</span></span>
     </div>
     <span class="fl-v7-meta mono">${translate("块 1KB · 间接块")} ${IND} ${translate("项 · i-node")} ×${INODES}</span>`;
 

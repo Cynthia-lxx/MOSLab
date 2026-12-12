@@ -3966,13 +3966,21 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   display: flex; align-items: center; justify-content: center;
   font-size: 9.5px; letter-spacing: 0.2px; color: #fff; white-space: nowrap; overflow: hidden;
 }
+/* narrow partitions (boot/super are 1/30 of the strip) carry short labels;
+   anything longer still ellipsizes instead of hard-clipping mid-word */
+.fl-v7-lb { overflow: hidden; text-overflow: ellipsis; }
 .fl-v7-part.boot { background: color-mix(in srgb, #8b949e 80%, transparent); }
 .fl-v7-part.super { background: color-mix(in srgb, #d2a8ff 70%, transparent); }
 .fl-v7-part.inodes { background: color-mix(in srgb, #ffa657 70%, transparent); }
 .fl-v7-part.data { background: color-mix(in srgb, var(--ui-accent, #66ccff) 45%, transparent); }
 .fl-v7-meta { font-size: 10.5px; color: var(--ui-text-muted, #888); display: block; margin-top: 4px; }
 .fl-walk-inputs { margin-top: 10px; }
-.fl-inum, .fl-off { width: 110px; }
+.fl-inum, .fl-off {
+  width: 110px; padding: 4px 8px; background: var(--ui-surface, #1c1c1c);
+  color: var(--ui-text, #ddd); border: 1px solid var(--ui-border, #333); border-radius: 5px;
+  font-family: var(--moslab-font-mono, monospace); font-size: 12px;
+}
+.fl-inum:focus, .fl-off:focus { border-color: var(--ui-accent); outline: none; }
 .fl-walk-err { color: #e5534b; font-size: 12px; }
 .fl-walk { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .fl-walk-row {
