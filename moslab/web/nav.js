@@ -86,6 +86,7 @@ export const NAV_TREE = [
       { route: "classicipc", ico: "message-2", labelKey: "nav.pt.classic", sim: true },
       { route: "pagereplace", ico: "replace", labelKey: "nav.mm.pagereplace", sim: true },
       { route: "memalloc", ico: "blocks", labelKey: "nav.mm.memalloc", sim: true },
+      { route: "fslayout", ico: "blocks", labelKey: "nav.fs.fslayout", sim: true },
     ],
   },
   {

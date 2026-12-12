@@ -52,6 +52,7 @@ register("sharedmem", () => import("./pages/sharedmem.js"));
 register("vmpaging", () => import("./pages/vmpaging.js"));
 register("fileattr", () => import("./pages/fileattr.js"));
 register("dirtree", () => import("./pages/dirtree.js"));
+register("fslayout", () => import("./pages/fslayout.js"));
 register("home", () => import("./pages/home.js"));   // start screen, no nav entry
 
 /* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */
