@@ -139,7 +139,7 @@ function renderDetail(el) {
     out.textContent = t("执行中…");
     try {
       const r = await apiPost("/api/syscalls/invoke", { name: c.name, args });
-      el.querySelector("#sc-elapsed").textContent = `${r.elapsed_us} µs`;
+      el.querySelector("#sc-elapsed").innerHTML = `<span data-inspect="n:${r.elapsed_us}">${r.elapsed_us} µs</span>`;
       const entries = Object.entries(r.result ?? {});
       if (entries.length && entries.every(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))) {
         out.innerHTML = `
@@ -149,7 +149,9 @@ function renderDetail(el) {
                 const numLike = v !== null && v !== "" && Number.isFinite(Number(v)) && typeof v === "number";
                 const valHtml = numLike
                   ? `<span data-inspect="n:${Number(v)}">${esc(String(v))}</span>`
-                  : esc(String(v));
+                  : typeof v === "string" && v !== ""
+                    ? `<span data-inspect="b:${esc(v)}">${esc(v)}</span>`
+                    : esc(String(v));
                 return `
                 <tr style="--i:${Math.min(i, 16)}"><td class="k">${esc(k)}</td><td class="v">${valHtml}</td></tr>`;
               }).join("")}
@@ -207,8 +209,8 @@ async function renderExports(root) {
               <td>${esc(it.name || "—")}</td>
               <td><span class="lyr ${it.category === "nt" ? "l-nt" : it.category === "zw" ? "l-zw" : "l-ot"}">${esc(CAT_ICON[it.category] || t("其他"))}</span></td>
               <td class="num">${it.ordinal}</td>
-              <td class="num">${it.rva}</td>
-              <td class="fwd">${it.forwarder ? esc(it.forwarder) : ""}</td>
+              <td class="num"><span data-inspect="a:0x${Number(it.rva).toString(16).toUpperCase()}">${it.rva}</span></td>
+              <td class="fwd">${it.forwarder ? `<span data-inspect="b:${esc(it.forwarder)}">${esc(it.forwarder)}</span>` : ""}</td>
             </tr>`).join("")}
         </tbody>
       </table>`;

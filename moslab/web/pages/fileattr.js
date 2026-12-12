@@ -253,18 +253,22 @@ export async function mount(el) {
     const isDir = (meta.attributes?.flags || []).includes("directory");
     const reparse = meta.reparse;
     $("fa-ov").innerHTML = kvTable([
-      [translate("规范路径"), meta.final_path || meta.path, translate("GetFinalPathNameByHandle 的规范形式"), true],
+      [translate("规范路径"), meta.final_path || meta.path, translate("GetFinalPathNameByHandle 的规范形式"), true,
+        `p:${meta.final_path || meta.path}`],
       [translate("类型"), meta.type ? meta.type.name : "—", translate("GetFileType 的分类")],
-      [translate("大小"), isDir ? "—" : fmtBytes(meta.size)],
+      [translate("大小"), isDir ? "—" : fmtBytes(meta.size), "", !isDir, !isDir ? `s:${meta.size}` : ""],
       [translate("创建时间"), shortTime(meta.times?.creation), "", false, tInspect(meta.times?.creation)],
       [translate("访问时间"), shortTime(meta.times?.last_access), "", false, tInspect(meta.times?.last_access)],
       [translate("修改时间"), shortTime(meta.times?.last_write), "", false, tInspect(meta.times?.last_write)],
-      [translate("属性"), `${meta.attributes?.raw}（${flags}）`, "", true],
-      [translate("卷序列号"), meta.volume_serial || "—", translate("来自 GetFileInformationByHandle"), true],
+      [translate("属性"), `${meta.attributes?.raw}（${flags}）`, "", true, `n:${meta.attributes?.raw}`],
+      [translate("卷序列号"), meta.volume_serial || "—", translate("来自 GetFileInformationByHandle"), true,
+        meta.volume_serial ? `n:${meta.volume_serial}` : ""],
       [translate("文件索引"), meta.file_index !== undefined ? hex(meta.file_index, 14) : "—",
-        translate("低 48 位即 MFT 记录号，NTFS 的 i-node 对应物"), true],
+        translate("低 48 位即 MFT 记录号，NTFS 的 i-node 对应物"), true,
+        meta.file_index !== undefined ? `n:${meta.file_index}` : ""],
       [translate("链接数"), meta.link_count !== undefined ? String(meta.link_count) : "—",
-        translate("指向同一文件的硬链接计数")],
+        translate("指向同一文件的硬链接计数"), false,
+        meta.link_count !== undefined ? `n:${meta.link_count}` : ""],
       ...(meta.handle_error
         ? [[translate("句柄"), `${translate("受限")}（win32 ${meta.handle_error.win32}）`,
           translate("文件被独占打开，索引与链接数不可得")]]
@@ -281,12 +285,12 @@ export async function mount(el) {
     $("fa-reparse").innerHTML = "";
     apiGet("/api/fs/streams", { path: curPath }).then((r) => {
       $("fa-streams").innerHTML = r.streams.length
-        ? r.streams.map((s) => `<div class="fa-row-line mono"><b>${esc(s.name)}</b><span>${fmtBytes(s.size)}</span></div>`).join("")
+        ? r.streams.map((s) => `<div class="fa-row-line mono"><b>${esc(s.name)}</b><span data-inspect="s:${s.size}">${fmtBytes(s.size)}</span></div>`).join("")
         : `<span class="fa-dim">${translate("无命名流")}</span>`;
     }).catch((e) => { $("fa-streams").innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`; });
     apiGet("/api/fs/links", { path: curPath }).then((r) => {
       $("fa-links").innerHTML = r.paths.length
-        ? r.paths.map((p) => `<div class="fa-row-line mono">${esc(p)}</div>`).join("")
+        ? r.paths.map((p) => `<div class="fa-row-line mono"><span data-inspect="p:${esc(p)}">${esc(p)}</span></div>`).join("")
         : `<span class="fa-dim">${translate("无")}</span>`;
     }).catch((e) => { $("fa-links").innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`; });
     apiGet("/api/fs/reparse", { path: curPath }).then((r) => {
@@ -313,21 +317,21 @@ export async function mount(el) {
     if (a.type === "0x10" && a.times) {
       sum = `${translate("创建")} <span data-inspect="${esc(tInspect(a.times.created))}">${shortTime(a.times.created)}</span>`;
     } else if (a.type === "0x30" && a.file_name) {
-      sum = `${a.file_name.name}（${translate("父记录")} ${a.file_name.parent_ref}）`;
+      sum = `${esc(a.file_name.name)}（${translate("父记录")} <span data-inspect="n:${a.file_name.parent_ref}">${a.file_name.parent_ref}</span>）`;
     } else if (a.type === "0x80") {
       sum = a.resident
-        ? `${translate("值")} ${a.value_size} B`
-        : `${translate("实际")} ${fmtBytes(a.real_size)} / ${translate("分配")} ${fmtBytes(a.alloc_size)}`;
+        ? `${translate("值")} <span data-inspect="s:${a.value_size}">${a.value_size} B</span>`
+        : `${translate("实际")} <span data-inspect="s:${a.real_size}">${fmtBytes(a.real_size)}</span> / ${translate("分配")} <span data-inspect="s:${a.alloc_size}">${fmtBytes(a.alloc_size)}</span>`;
     }
     return `<div class="fa-tr mono">`
-      + `<span>${esc(a.type)}</span><span>${esc(a.name)}${a.stream_name && a.stream_name !== "" ? esc(":" + a.stream_name) : ""}</span>`
-      + `<span>${form}</span><span>${a.length}</span><span>${esc(sum)}</span></div>`;
+      + `<span data-inspect="n:${a.type}">${esc(a.type)}</span><span>${esc(a.name)}${a.stream_name && a.stream_name !== "" ? esc(":" + a.stream_name) : ""}</span>`
+      + `<span>${form}</span><span data-inspect="n:${a.length}">${a.length}</span><span>${sum}</span></div>`;
   }
 
   function renderMft(r) {
     const head = kvTable([
       [translate("记录号"), `${translate("请求")} ${r.requested} / ${translate("返回")} ${r.returned}`,
-        translate("请求的记录号若不在使用，卷驱动会返回下一个在用记录"), true],
+        translate("请求的记录号若不在使用，卷驱动会返回下一个在用记录"), true, `n:${r.returned}`],
       [translate("签名"), "FILE", translate("记录头 4 字节魔数"), true],
       [translate("记录字节"), `${r.record_bytes} / ${r.bytes_in_use}`,
         translate("分配大小与在用字节"), true],
@@ -340,7 +344,7 @@ export async function mount(el) {
       <div class="fa-sub">
         <h4>${translate("簇链")} ${esc(a.stream_name ? ":" + a.stream_name : "")}</h4>
         <div class="fa-thead cols4 mono"><span>${translate("序")}</span><span>ΔLCN</span><span>${translate("起始 LCN")}</span><span>${translate("簇数")}</span></div>
-        ${a.runs.map((run, i) => `<div class="fa-tr cols4 mono"><span>${i + 1}</span><span>${run.lcn_delta}</span><span>${run.lcn}</span><span>${run.clusters}</span></div>`).join("")}
+        ${a.runs.map((run, i) => `<div class="fa-tr cols4 mono"><span>${i + 1}</span><span data-inspect="n:${run.lcn_delta}">${run.lcn_delta}</span><span data-inspect="a:${run.lcn}">${run.lcn}</span><span data-inspect="n:${run.clusters}">${run.clusters}</span></div>`).join("")}
       </div>`).join("");
     $("fa-mft").innerHTML = `
       ${head}
@@ -364,7 +368,8 @@ export async function mount(el) {
           <div class="fa-note">${esc(translate("管理员权限不可用，功能受限"))}</div>`
           + kvTable([
             [translate("文件索引"), hex(r.file_index, 14),
-              translate("FileIndex 低 48 位即 MFT 记录号；卷设备句柄需要管理员权限才能取出记录本体"), true],
+              translate("FileIndex 低 48 位即 MFT 记录号；卷设备句柄需要管理员权限才能取出记录本体"), true,
+              `n:${r.file_index}`],
             [translate("卷"), r.volume, "", true],
           ]);
         $("fa-mft-meta").textContent = "";
@@ -446,7 +451,9 @@ export async function mount(el) {
       const off = base + i / 2;
       const slice = hexstr.slice(i, i + 32);
       const pairs = (slice.match(/../g) || []).join(" ");
-      rows.push(`${off.toString(16).padStart(8, "0")}  ${pairs}`);
+      const offHex = `0x${off.toString(16).padStart(8, "0")}`;
+      rows.push(`<span data-inspect="a:${offHex}">${off.toString(16).padStart(8, "0")}</span>  `
+        + `<span data-inspect="x:${slice}">${pairs}</span>`);
     }
     return rows.join("\n");
   }
@@ -456,7 +463,7 @@ export async function mount(el) {
       const r = await apiGet("/api/fs/experiment/read", { path: curPath, offset, length: 512 });
       const hx = $("fa-hex");
       hx.hidden = false;
-      hx.textContent = r.read ? hexdump(r.hex, offset)
+      hx.innerHTML = r.read ? hexdump(r.hex, offset)
         : `${translate("读取失败")} win32 ${r.win32}`;
       $("fa-exp-meta").textContent = `${translate("窗口")} [${offset}, +${r.length}]`;
     } catch (e) { log(errText(e), "bad"); }

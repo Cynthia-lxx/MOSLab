@@ -105,22 +105,24 @@ export async function mount(el) {
   });
 
   /* ---- Quick panel rendering ---- */
-  function kvRow(label, val, tip = "") {
+  function kvRow(label, val, tip = "", inspect = "") {
     /* Standing user rule: multi-field data renders as a key-value table,
        never as loose inline chips. */
+    const attr = inspect ? ` data-inspect="${inspect}:${esc(val)}"` : "";
     return `<div class="kv-row"${tip ? ` title="${esc(tip)}"` : ""}>`
-      + `<span class="k">${esc(label)}</span><span class="v mono"><b>${esc(val)}</b></span></div>`;
+      + `<span class="k">${esc(label)}</span><span class="v mono"${attr}><b>${esc(val)}</b></span></div>`;
   }
 
   function renderStats(o) {
     statsEl.innerHTML = [
-      kvRow(translate("工作集页数"), String(o.pages)),
-      kvRow(translate("驻留页"), String(o.resident)),
+      kvRow(translate("工作集页数"), String(o.pages), "", "n"),
+      kvRow(translate("驻留页"), String(o.resident), "", "n"),
       kvRow(translate("过渡页"), String(o.transition ?? "—"),
-        o.transition ? translate("已解除映射，内容仍可从后备存储恢复") : ""),
-      kvRow(translate("锁定页"), String(o.locked ?? "—")),
-      kvRow(translate("大页"), String(o.large ?? "—")),
-      kvRow(translate("总量"), o.ws_bytes_h),
+        o.transition ? translate("已解除映射，内容仍可从后备存储恢复") : "",
+        o.transition != null ? "n" : ""),
+      kvRow(translate("锁定页"), String(o.locked ?? "—"), "", o.locked != null ? "n" : ""),
+      kvRow(translate("大页"), String(o.large ?? "—"), "", o.large != null ? "n" : ""),
+      kvRow(translate("总量"), o.ws_bytes_h, "", "s"),
     ].join("");
   }
 
@@ -132,8 +134,8 @@ export async function mount(el) {
         <span class="wsv-split-private" style="width:${pp}%"></span>
       </div>
       <div class="wsv-split-legend">
-        <span><i class="sw sw-shared"></i>${translate("共享 {n} 页", { n: o.shared })} · ${sp}%</span>
-        <span><i class="sw sw-private"></i>${translate("独占 {n} 页", { n: o.private })} · ${pp}%</span>
+        <span><i class="sw sw-shared"></i>${translate("共享 {n} 页", { n: `<span data-inspect="n:${o.shared}">${o.shared}</span>` })} · <span data-inspect="n:${sp}">${sp}</span>%</span>
+        <span><i class="sw sw-private"></i>${translate("独占 {n} 页", { n: `<span data-inspect="n:${o.private}">${o.private}</span>` })} · <span data-inspect="n:${pp}">${pp}</span>%</span>
       </div>`;
   }
 
@@ -145,7 +147,7 @@ export async function mount(el) {
       const n = hist[b] || 0;
       const h = Math.round((n / max) * 100);
       return `<span class="wsv-hbar" style="--h:${h}%; --d:${i * 20}ms" title="${esc(translate("由 {n} 个进程共享的页数", { n: b }))}">`
-        + `<span class="wsv-hfill"></span><b>${n}</b><i>${b}</i></span>`;
+        + `<span class="wsv-hfill"></span><b data-inspect="n:${n}">${n}</b><i>${b}</i></span>`;
     }).join("");
     const noShare = !buckets.some((b) => hist[b]);
     histEl.innerHTML = `
@@ -165,9 +167,9 @@ export async function mount(el) {
   /* ---- Deep panel rendering ---- */
   function markerChips(a) {
     let out = "";
-    if (a.transition) out += `<span class="wsv-mark tr" title="${esc(translate("已解除映射，内容仍可从后备存储恢复"))}">${translate("过渡")} ${a.transition}</span>`;
-    if (a.locked) out += `<span class="wsv-mark lk" title="${esc(translate("锁定在物理内存，不会被换出"))}">${translate("锁定")} ${a.locked}</span>`;
-    if (a.large) out += `<span class="wsv-mark lg" title="${esc(translate("大页（大于 4KB）"))}">${translate("大页")} ${a.large}</span>`;
+    if (a.transition) out += `<span class="wsv-mark tr" title="${esc(translate("已解除映射，内容仍可从后备存储恢复"))}">${translate("过渡")} <span data-inspect="n:${a.transition}">${a.transition}</span></span>`;
+    if (a.locked) out += `<span class="wsv-mark lk" title="${esc(translate("锁定在物理内存，不会被换出"))}">${translate("锁定")} <span data-inspect="n:${a.locked}">${a.locked}</span></span>`;
+    if (a.large) out += `<span class="wsv-mark lg" title="${esc(translate("大页（大于 4KB）"))}">${translate("大页")} <span data-inspect="n:${a.large}">${a.large}</span></span>`;
     return out;
   }
 
@@ -181,10 +183,10 @@ export async function mount(el) {
     const sendAttr = esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: m.name, path: m.path } }));
     return `
       <tr data-handoff="${sendAttr}" data-mod="${esc(m.name)}">
-        <td class="mono mod" title="${esc(m.path)}">${esc(m.name)}</td>
-        <td class="num">${m.pages}</td>
-        <td class="num sh">${m.shared}</td>
-        <td class="num">${m.private}</td>
+        <td class="mono mod" title="${esc(m.path)}"><span data-inspect="p:${esc(m.path || m.name)}">${esc(m.name)}</span></td>
+        <td class="num" data-inspect="n:${m.pages}">${m.pages}</td>
+        <td class="num sh" data-inspect="n:${m.shared}">${m.shared}</td>
+        <td class="num" data-inspect="n:${m.private}">${m.private}</td>
         <td>${markerChips(m) || "—"}</td>
         <td><span class="wsv-minibars"${max > 1 ? "" : " data-flat"}>${mini}</span></td>
         <td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
@@ -211,13 +213,13 @@ export async function mount(el) {
       : "";
     return `
       <tr${modSend}>
-        <td class="mono" data-handoff="${esc(JSON.stringify({ type: "vaddr", payload: { addr: r.base } }))}">${esc(r.base)}</td>
-        <td>${esc(r.size_h)}</td>
+        <td class="mono" data-handoff="${esc(JSON.stringify({ type: "vaddr", payload: { addr: r.base } }))}" data-inspect="a:${esc(r.base)}">${esc(r.base)}</td>
+        <td data-inspect="s:${esc(r.size_h)}">${esc(r.size_h)}</td>
         <td><span class="as-tag">${esc(r.type)}</span></td>
         <td><span class="as-tag">${esc(r.protect)}</span></td>
-        <td class="mono mod" title="${esc(r.module)}">${esc(r.module) || "—"}</td>
-        <td class="num">${r.pages}</td>
-        <td class="num sh">${r.shared}</td>
+        <td class="mono mod" title="${esc(r.module)}">${r.module ? `<span data-inspect="p:${esc(r.module)}">${esc(r.module)}</span>` : "—"}</td>
+        <td class="num" data-inspect="n:${r.pages}">${r.pages}</td>
+        <td class="num sh" data-inspect="n:${r.shared}">${r.shared}</td>
         <td>${markerChips(r) || "—"}</td>
       </tr>`;
   }

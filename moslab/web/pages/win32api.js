@@ -1416,7 +1416,7 @@ export async function mount(el) {
     const d = document.createElement("div");
     d.className = "pg-step-card";
     const head = `<h4>#${idx + 1} ${esc(step.module ?? "")}!${esc(step.api ?? "?")}`
-      + `<span class="dur">${[step.where, step.duration_ms != null ? `${step.duration_ms} ms` : ""]
+      + `<span class="dur">${[step.where, step.duration_ms != null ? `<span data-inspect="d:${step.duration_ms}">${step.duration_ms} ms</span>` : ""]
         .filter(Boolean).join(" · ")}</span></h4>`;
     if (step.error) {
       d.innerHTML = head + `<div class="err">${esc(step.error)}</div>`;
@@ -1429,7 +1429,13 @@ export async function mount(el) {
     rows.push(`<tr><td class="k">${translate("返回值")}</td><td class="v">${renderRet(step.ret)}</td></tr>`);
     for (const [k, fields] of Object.entries(step.out ?? {})) {
       for (const [fk, fv] of Object.entries(fields)) {
-        rows.push(`<tr><td class="k">${esc(k)}.${esc(fk)}</td><td class="v">${esc(String(fv))}</td></tr>`);
+        // out values get a matching card: sizes as s, other numbers as n, text as b
+        const t = String(fv ?? "").trim();
+        const ins = fv == null || t === "" ? ""
+          : Number.isFinite(Number(t))
+            ? ` data-inspect="${/size|len|bytes|cb/i.test(fk) ? "s" : "n"}:${t}"`
+            : ` data-inspect="b:${esc(t)}"`;
+        rows.push(`<tr><td class="k">${esc(k)}.${esc(fk)}</td><td class="v"${ins}>${esc(String(fv))}</td></tr>`);
       }
     }
     d.innerHTML = head + `<table>${rows.join("")}</table>`;

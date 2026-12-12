@@ -43,11 +43,12 @@ function hex(n, w) {
   return "0x" + n.toString(16).toUpperCase().padStart(w, "0");
 }
 
-function kvRow(label, val, tip = "", mono = false) {
+function kvRow(label, val, tip = "", mono = false, inspect = "") {
   /* Standing user rule: multi-field data renders as a key-value table,
      never as loose inline chips. */
+  const attr = inspect ? ` data-inspect="${inspect}"` : "";
   return `<div class="kv-row"${tip ? ` title="${esc(tip)}"` : ""}>`
-    + `<span class="k">${esc(label)}</span><span class="v${mono ? " mono" : ""}"><b>${esc(val)}</b></span></div>`;
+    + `<span class="k">${esc(label)}</span><span class="v${mono ? " mono" : ""}"${attr}><b>${esc(val)}</b></span></div>`;
 }
 
 export async function mount(el) {
@@ -198,7 +199,7 @@ export async function mount(el) {
     bitsEl.innerHTML = segs.map((s) => `
       <div class="vmp-bit" style="--w:${(s.bits / 48) * 100}%">
         <span class="vmp-bit-name">${esc(s.label)}</span>
-        <b class="mono">${s.val}</b>
+        <b class="mono" data-inspect="n:${s.val}">${s.val}</b>
         <span class="vmp-bit-range mono">[${s.range}]</span>
       </div>`).join("");
   }
@@ -225,14 +226,14 @@ export async function mount(el) {
     walkEl.innerHTML = rows.map((r) => `
       <div class="vmp-walk-row">
         <span class="vmp-lvl">${esc(r.label)}[${r.range ?? r.hi + ":" + r.lo}]</span>
-        <span class="mono vmp-idx">${translate("索引")} ${r.idx} (${hex(r.idx, 3)})</span>
-        <span class="mono vmp-tb">${translate("表基址")} ${r.tableBase}</span>
-        <span class="mono vmp-ent">${r.i < 3 ? translate("表项指向") + " " + r.nextBase : translate("页表项")} ${r.entry}</span>
+        <span class="mono vmp-idx" data-inspect="n:${r.idx}">${translate("索引")} ${r.idx} (${hex(r.idx, 3)})</span>
+        <span class="mono vmp-tb" data-inspect="a:${r.tableBase}">${translate("表基址")} ${r.tableBase}</span>
+        <span class="mono vmp-ent">${r.i < 3 ? translate("表项指向") + ` <span data-inspect="a:${r.nextBase}">${r.nextBase}</span>` : `${translate("页表项")} <span data-inspect="a:${r.entry}">${r.entry}</span>`}</span>
       </div>`).join("") + `
       <div class="vmp-walk-row vmp-final">
         <span class="vmp-lvl">${translate("物理地址")}</span>
-        <span class="mono vmp-phys">${hex(Number(phys), 12)}</span>
-        <span class="mono vmp-attr">${translate("页帧")} ${hex(Number(finalFrame), 6)} · 4KB · ${attrs.rw ? "RW" : "RO"} · ${attrs.nx ? "NX" : "X"}</span>
+        <span class="mono vmp-phys" data-inspect="a:${hex(Number(phys), 12)}">${hex(Number(phys), 12)}</span>
+        <span class="mono vmp-attr">${translate("页帧")} <span data-inspect="a:${hex(Number(finalFrame), 6)}">${hex(Number(finalFrame), 6)}</span> · 4KB · ${attrs.rw ? "RW" : "RO"} · ${attrs.nx ? "NX" : "X"}</span>
       </div>`;
 
     // step-by-step reveal (Animate Everything, motion-scale aware)
@@ -301,20 +302,29 @@ export async function mount(el) {
   }
 
   function renderStats() {
-    const hr = steps ? (hits / steps * 100).toFixed(1) + "%" : "—";
-    const eatOn = steps ? (sumOn / steps).toFixed(0) + "ns" : "—";
-    const eatOff = steps ? (sumOff / steps).toFixed(0) + "ns" : "—";
+    const hrRaw = steps ? (hits / steps * 100).toFixed(1) : "";
+    const hr = steps ? hrRaw + "%" : "—";
+    const eatOnRaw = steps ? (sumOn / steps).toFixed(0) : "";
+    const eatOn = steps ? eatOnRaw + "ns" : "—";
+    const eatOffRaw = steps ? (sumOff / steps).toFixed(0) : "";
+    const eatOff = steps ? eatOffRaw + "ns" : "—";
+    const spdRaw = steps && sumOn ? (sumOff / sumOn).toFixed(2) : "";
     statsEl.innerHTML = [
-      kvRow(translate("访问数"), String(steps)),
-      kvRow(translate("命中率"), hr, translate("TLB 命中的访问占比，随热点集中度上升"), true),
-      kvRow(translate("有效访存（有 TLB）"), eatOn, "", true),
-      kvRow(translate("有效访存（无 TLB）"), eatOff, "", true),
-      kvRow(translate("加速比"), steps && sumOn ? (sumOff / sumOn).toFixed(2) + "×" : "—",
-        translate("无 TLB 与有 TLB 的平均有效访存时间之比"), true),
+      kvRow(translate("访问数"), String(steps), "", false, steps ? `n:${steps}` : ""),
+      kvRow(translate("命中率"), hr, translate("TLB 命中的访问占比，随热点集中度上升"), true, hrRaw ? `d:${hrRaw}` : ""),
+      kvRow(translate("有效访存（有 TLB）"), eatOn, "", true, eatOnRaw ? `d:${eatOnRaw}` : ""),
+      kvRow(translate("有效访存（无 TLB）"), eatOff, "", true, eatOffRaw ? `d:${eatOffRaw}` : ""),
+      kvRow(translate("加速比"), spdRaw ? spdRaw + "×" : "—",
+        translate("无 TLB 与有 TLB 的平均有效访存时间之比"), true, spdRaw ? `d:${spdRaw}` : ""),
     ].join("");
     el.querySelector("[data-hr]").textContent = hr;
     el.querySelector("[data-eat]").textContent = eatOn;
     el.querySelector("[data-eat-off]").textContent = eatOff;
+    if (steps) {
+      el.querySelector("[data-hr]").dataset.inspect = `d:${hrRaw}`;
+      el.querySelector("[data-eat]").dataset.inspect = `d:${eatOnRaw}`;
+      el.querySelector("[data-eat-off]").dataset.inspect = `d:${eatOffRaw}`;
+    }
     el.querySelectorAll("#vmp-tlb-stats b").forEach((b) => {
       b.classList.remove("wlb-changed"); void b.offsetWidth; b.classList.add("wlb-changed");
     });
@@ -445,6 +455,9 @@ export async function mount(el) {
     el.querySelector("[data-tlb]").textContent = String(tlbN);
     el.querySelector("[data-ws]").textContent = String(wsPages);
     el.querySelector("[data-hot]").textContent = hotPct + "%";
+    el.querySelector("[data-tlb]").dataset.inspect = `n:${tlbN}`;
+    el.querySelector("[data-ws]").dataset.inspect = `n:${wsPages}`;
+    el.querySelector("[data-hot]").dataset.inspect = `n:${hotPct}`;
   }
   el.querySelectorAll(".ipc-param ui-slider").forEach((sl) => {
     sl.addEventListener("ui-change", () => { applyParams(); resetSim(); });
@@ -460,11 +473,11 @@ export async function mount(el) {
       const d = await apiGet("/api/mm/vmpaging/pagesizes");
       const lp = d.lock_privilege || {};
       psEl.innerHTML = [
-        kvRow(translate("页大小"), `${d.page_size} B`, translate("GetSystemInfo dwPageSize，页粒度数据的基本单位"), true),
-        kvRow(translate("分配粒度"), `${d.alloc_granularity} B`, translate("VirtualAlloc 区域对齐的最小单位"), true),
-        kvRow(translate("大页最小值"), d.large_page_min ? `${d.large_page_min} B (${d.large_page_min_pages} ${translate("页")})` : "—", "", true),
+        kvRow(translate("页大小"), `${d.page_size} B`, translate("GetSystemInfo dwPageSize，页粒度数据的基本单位"), true, `s:${d.page_size}`),
+        kvRow(translate("分配粒度"), `${d.alloc_granularity} B`, translate("VirtualAlloc 区域对齐的最小单位"), true, `s:${d.alloc_granularity}`),
+        kvRow(translate("大页最小值"), d.large_page_min ? `${d.large_page_min} B (${d.large_page_min_pages} ${translate("页")})` : "—", "", true, d.large_page_min ? `s:${d.large_page_min}` : ""),
         kvRow(translate("用户空间范围"), `0x10000 … ${d.max_app_addr.replace(/^0x0+/, "0x")}`,
-          `${translate("GetSystemInfo 应用地址范围")} ${d.min_app_addr} – ${d.max_app_addr}`, true),
+          `${translate("GetSystemInfo 应用地址范围")} ${d.min_app_addr} – ${d.max_app_addr}`, true, `a:${d.max_app_addr}`),
         kvRow(translate("大页特权"), lp.present ? (lp.enabled ? translate("已启用") : translate("已持有未启用")) : translate("未持有"),
           translate("SeLockMemoryPrivilege 的中性探测，本页不做任何提权操作")),
       ].join("");
@@ -485,17 +498,20 @@ export async function mount(el) {
             <th>${translate("基址")}</th><th>${translate("界限")}</th><th>${translate("粒度")}</th>
             <th>${translate("DPL")}</th><th>${translate("类型")}</th>
           </tr></thead>
-          <tbody>${d.items.map((s) => `
+          <tbody>${d.items.map((s) => {
+            const ins = (t, v) => (s.queried && v != null ? ` data-inspect="${t}:${v}"` : "");
+            return `
             <tr>
               <td><b>${esc(s.name)}</b></td>
-              <td class="mono">${s.sel}</td>
+              <td class="mono"${ins("n", s.sel)}>${s.sel}</td>
               <td>${s.queried ? (s.present ? "✓" : "✕") : `<span class="dim">${translate("不可查询")}</span>`}</td>
-              <td class="mono">${s.base}</td>
-              <td class="mono">${s.limit}</td>
+              <td class="mono"${ins("a", s.base)}>${s.base}</td>
+              <td class="mono"${ins("s", s.limit)}>${s.limit}</td>
               <td>${s.queried ? (s.granularity ? "4KB" : "1B") : "—"}</td>
-              <td class="mono">${s.queried ? s.dpl : "—"}</td>
-              <td class="mono">${s.queried ? "0x" + s.type.toString(16) : "—"}</td>
-            </tr>`).join("")}</tbody>
+              <td class="mono"${ins("n", s.dpl)}>${s.queried ? s.dpl : "—"}</td>
+              <td class="mono"${ins("n", `0x${s.type.toString(16)}`)}>${s.queried ? "0x" + s.type.toString(16) : "—"}</td>
+            </tr>`;
+          }).join("")}</tbody>
         </table>
         <div class="wsv-split-legend">${translate("CS 与 SS/DS/ES 为 32 位平铺段，基址 0 界限 4GB，FS 指向 32 位 TEB；GS 的 32 位视图不可见")}</div>`;
       wowBtn.textContent = translate("重新扫描");

@@ -170,8 +170,14 @@ export async function mount(el) {
   }
 
   function setRows(hostEl, pairs) {
-    hostEl.innerHTML = pairs.map(([label, key, val]) =>
-      `<div class="kv-row"><span class="k">${esc(translate(label))}</span><span class="v"><b data-k="${key}">${esc(val ?? "-")}</b></span></div>`).join("");
+    /* pairs: [label, key, display, inspectType?, inspectRawValue?] — inspect
+       payload defaults to the displayed text, raw overrides it (e.g. bytes) */
+    hostEl.innerHTML = pairs.map(([label, key, val, insp, raw]) => {
+      const payload = raw ?? val;
+      const attr = insp && payload != null && payload !== "-"
+        ? ` data-inspect="${insp}:${esc(payload)}"` : "";
+      return `<div class="kv-row"><span class="k">${esc(translate(label))}</span><span class="v"${attr}><b data-k="${key}">${esc(val ?? "-")}</b></span></div>`;
+    }).join("");
   }
 
   async function safe(path, fn) {
@@ -212,9 +218,10 @@ export async function mount(el) {
 
   function renderSecInfo(info) {
     setRows(secChips, [
-      ["视图基址", "base", info.base],
-      ["容量", "size", `${mb(info.size)} MB (${info.size_pages} ${translate("页")})`],
-      ["属主进程", "pid", info.pid],
+      ["视图基址", "base", info.base, "a"],
+      ["容量", "size", `${mb(info.size)} MB`, "s", info.size],
+      ["页数", "pages", info.size_pages, "n"],
+      ["属主进程", "pid", info.pid, "n"],
     ]);
     const flags = new Map(info.pages.map((p) => [p.pg, p]));
     const maxShow = Math.min(info.size_pages, 64);
@@ -227,10 +234,10 @@ export async function mount(el) {
     pagemapEl.innerHTML = chips.join("") +
       (info.size_pages > maxShow ? `<span class="smm-pg dim">+${info.size_pages - maxShow}</span>` : "");
     setRows(evEl, [
-      ["触碰页", "touched", info.pages_touched],
-      ["有效页", "valid", info.pages_valid],
-      ["共享页", "shared", info.pages_shared],
-      ["最大共享计数", "maxshare", info.max_share],
+      ["触碰页", "touched", info.pages_touched, "n"],
+      ["有效页", "valid", info.pages_valid, "n"],
+      ["共享页", "shared", info.pages_shared, "n"],
+      ["最大共享计数", "maxshare", info.max_share, "n"],
     ]);
     textEl.value = info.text ?? "";
     renderPeer(info.peer);
@@ -245,11 +252,11 @@ export async function mount(el) {
     peerBtn.classList.toggle("risk-high", peerAlive);
     peerBtn.dataset.tip = peerAlive ? translate("终止对端进程") : translate("启动对端子进程");
     setRows(peerChips, [
-      ["对端 PID", "ppid", peer.pid ?? "-"],
-      ["心跳", "beat", peer.beat ?? "-"],
+      ["对端 PID", "ppid", peer.pid ?? "-", peer.pid != null ? "n" : ""],
+      ["心跳", "beat", peer.beat ?? "-", peer.beat != null ? "n" : ""],
       ["状态", "state", peerAlive ? translate("存活") : (peer.error ? translate("已退出") : translate("未启动"))],
-      ["对端有效页", "pvalid", peer.wsex_valid ?? "-"],
-      ["对端共享计数", "pshare", peer.wsex_share ?? "-"],
+      ["对端有效页", "pvalid", peer.wsex_valid ?? "-", peer.wsex_valid != null ? "n" : ""],
+      ["对端共享计数", "pshare", peer.wsex_share ?? "-", peer.wsex_share != null ? "n" : ""],
     ]);
     if (peer.beat && peerBeat && peer.beat !== peerBeat) {
       const b = peerChips.querySelector('[data-k="beat"]');
@@ -331,10 +338,10 @@ export async function mount(el) {
 
   function renderFile(info) {
     setRows(fileChips, [
-      ["路径", "path", info.path],
-      ["大小", "size", mb(info.size) + " MB"],
-      ["视图基址", "base", info.base],
-      ["映射名", "mname", info.mapped_name || translate("无")],
+      ["路径", "path", info.path, "p"],
+      ["大小", "size", mb(info.size) + " MB", "s", info.size],
+      ["视图基址", "base", info.base, "a"],
+      ["映射名", "mname", info.mapped_name || translate("无"), info.mapped_name ? "b" : ""],
     ]);
     fileText.value = info.text ?? "";
   }
@@ -402,10 +409,10 @@ export async function mount(el) {
     const sendAttr = esc(JSON.stringify({ type: "module", payload: { pid: pid0, name: modBase(row.module) } }));
     const cells = pidsHeader.map((pid) => {
       const v = row.procs[pid];
-      return `<td class="mono">${v ? `${pid}, ${v.shared} / ${v.pages}` : "-"}</td>`;
+      return `<td class="mono">${v ? `${pid}, <span data-inspect="n:${v.shared}">${v.shared}</span> / <span data-inspect="n:${v.pages}">${v.pages}</span>` : "-"}</td>`;
     }).join("");
     const total = Object.values(row.procs).reduce((a, v) => a + v.shared, 0);
-    return `<tr data-handoff="${sendAttr}" data-mod="${esc(modBase(row.module))}"><td>${esc(row.module)}</td><td class="mono"><b>${total}</b></td>${cells}<td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
+    return `<tr data-handoff="${sendAttr}" data-mod="${esc(modBase(row.module))}"><td><span data-inspect="p:${esc(row.module)}">${esc(row.module)}</span></td><td class="mono"><b data-inspect="n:${total}">${total}</b></td>${cells}<td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
             data-tip="${translate("发送到其他功能")}">⇒</button></td></tr>`;
   }
 
@@ -478,14 +485,17 @@ export async function mount(el) {
         </tr></thead>
         <tbody>${r.modules.map((m) => {
           const sendAttr = esc(JSON.stringify({ type: "module", payload: { pid: r.pid, name: m.name, path: m.path } }));
-          return `<tr data-handoff="${sendAttr}" data-mod="${esc(m.name)}"><td title="${esc(m.path)}">${esc(m.name)}</td>
-           <td class="mono"><b>${m.exec}</b></td><td class="mono">${m.readonly}</td>
-           <td class="mono">${m.readwrite}</td><td class="mono">${m.shared}</td><td class="mono">${m.private}</td>
+          return `<tr data-handoff="${sendAttr}" data-mod="${esc(m.name)}"><td title="${esc(m.path)}"><span data-inspect="p:${esc(m.path || m.name)}">${esc(m.name)}</span></td>
+           <td class="mono"><b data-inspect="n:${m.exec}">${m.exec}</b></td><td class="mono" data-inspect="n:${m.readonly}">${m.readonly}</td>
+           <td class="mono" data-inspect="n:${m.readwrite}">${m.readwrite}</td><td class="mono" data-inspect="n:${m.shared}">${m.shared}</td><td class="mono" data-inspect="n:${m.private}">${m.private}</td>
            <td class="handoff-td"><button type="button" class="handoff-btn inline" data-send="${sendAttr}"
                    data-tip="${translate("发送到其他功能")}">⇒</button></td></tr>`;
         }).join("")}</tbody>
       </table>`;
-    const set = (k, v) => { const b = iddOut.querySelector(`[data-k="${k}"]`); if (b) b.textContent = v; };
+    const set = (k, v) => {
+      const b = iddOut.querySelector(`[data-k="${k}"]`);
+      if (b) { b.textContent = v; b.dataset.inspect = `n:${v}`; }
+    };
     set("e", tot.exec); set("ro", tot.readonly); set("rw", tot.readwrite);
     set("sh", tot.shared); set("pv", tot.private);
     applyModuleHit(iddOut);

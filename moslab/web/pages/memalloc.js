@@ -352,12 +352,17 @@ export async function mount(el) {
     for (const [, b] of st.live) usedUnits += b.size;
     const frag = Math.round(fragOf(st) * 100);
     r.allocEl.textContent = String(usedUnits);
+    r.allocEl.dataset.inspect = `n:${usedUnits}`;
     r.fragEl.textContent = frag + "%";
+    r.fragEl.dataset.inspect = `n:${frag}`;
     r.fragEl.classList.remove("wlb-changed"); void r.fragEl.offsetWidth; r.fragEl.classList.add("wlb-changed");
     const isBuddy = st.key === "buddy";
     r.intLabel.style.display = isBuddy ? "" : "none";
     r.intEl.style.display = isBuddy ? "" : "none";
-    if (isBuddy) r.intEl.textContent = String(st.internal);
+    if (isBuddy) {
+      r.intEl.textContent = String(st.internal);
+      r.intEl.dataset.inspect = `n:${st.internal}`;
+    }
     r.badge.textContent = st.badge;
     r.badge.className = `pr-badge ${st.badgeCls || ""}`;
   }
@@ -596,7 +601,9 @@ export async function mount(el) {
     total = 1 << totalPow;
     cap = Number(el.querySelector('ui-slider[data-p="cap"]').value);
     el.querySelector("[data-total]").textContent = `${total} ${translate("单元")}`;
+    el.querySelector("[data-total]").dataset.inspect = `n:${total}`;
     el.querySelector("[data-cap]").textContent = `${cap} ${translate("单元")}`;
+    el.querySelector("[data-cap]").dataset.inspect = `n:${cap}`;
   }
   el.querySelectorAll(".ipc-param ui-slider").forEach((sl) => {
     sl.addEventListener("ui-change", () => { applyParams(); resetAll(); });

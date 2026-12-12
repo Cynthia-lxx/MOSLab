@@ -116,7 +116,7 @@ export async function mount(el) {
           <label class="ipc-param" title="${esc(p.tip ?? "")}">
             <span>${p.label}</span>
             <ui-slider data-p="${p.key}" min="${p.min}" max="${p.max}" value="${p.val}"></ui-slider>
-            <b class="mono">${p.fmt ? p.fmt(p.val) : p.val}</b>
+            <b class="mono" data-inspect="n:${p.val}">${p.fmt ? p.fmt(p.val) : p.val}</b>
           </label>`).join("")}
       </div>` : ""}
       <div class="pr-stage-wrap"></div>`;
@@ -172,7 +172,9 @@ export async function mount(el) {
     host.querySelectorAll(".ipc-param ui-slider").forEach((sl) => {
       sl.addEventListener("ui-change", () => {
         const p = params.find((x) => x.key === sl.dataset.p);
-        sl.parentElement.querySelector("b").textContent = p.fmt ? p.fmt(Number(sl.value)) : sl.value;
+        const b = sl.parentElement.querySelector("b");
+        b.textContent = p.fmt ? p.fmt(Number(sl.value)) : sl.value;
+        b.dataset.inspect = `n:${sl.value}`;
       });
     });
     host.querySelector(".ipc-step").addEventListener("click", () => {
@@ -587,7 +589,9 @@ export async function mount(el) {
         node.badge.className = "pr-badge" + (st.badge ? " " + st.badge : "");
         node.badge.textContent = st.badge === "fault" ? translate("缺页") : st.badge === "hit" ? translate("命中") : "";
         node.faultsEl.textContent = String(st.faults);
+        node.faultsEl.dataset.inspect = `n:${st.faults}`;
         node.rateEl.textContent = Math.round((st.faults / Math.max(1, consumed)) * 100) + "%";
+        node.rateEl.dataset.inspect = `n:${Math.round((st.faults / Math.max(1, consumed)) * 100)}`;
         setLineTarget(ALGOS.indexOf(r.def), st.hist.map((f, i) => [
           ((i + 1) / refs.length) * 600,
           115 - (f / (i + 1)) * 105,
@@ -747,7 +751,9 @@ export async function mount(el) {
         node.badge.className = "pr-badge" + (st.badge ? " " + st.badge : "");
         node.badge.textContent = st.badge === "fault" ? translate("缺页") : st.badge === "hit" ? translate("命中") : "";
         node.faultsEl.textContent = String(st.faults);
+        node.faultsEl.dataset.inspect = `n:${st.faults}`;
         node.rateEl.textContent = Math.round((st.faults / Math.max(1, Math.min(cursor, BELADY_STRING.length))) * 100) + "%";
+        node.rateEl.dataset.inspect = `n:${Math.round((st.faults / Math.max(1, Math.min(cursor, BELADY_STRING.length))) * 100)}`;
       });
       ctl.meta(cursor === 0 ? "" : `${cursor} / ${BELADY_STRING.length}`);
     }

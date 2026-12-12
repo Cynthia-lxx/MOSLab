@@ -153,10 +153,10 @@ export async function mount(el) {
            data-pid="${it.pid}" data-handoff="${sendAttr}" style="--depth:${depth}">
         <span class="nm mono"><span data-inspect="f:${it.pid}">${esc(it.name)}</span></span>
         <span class="pid mono"><span data-inspect="n:${it.pid}">${it.pid}</span></span>
-        <span class="ppid mono">${it.ppid || ""}</span>
-        <span class="th mono">${it.threadsCount}</span>
+        <span class="ppid mono">${it.ppid ? `<span data-inspect="n:${it.ppid}">${it.ppid}</span>` : ""}</span>
+        <span class="th mono"><span data-inspect="n:${it.threadsCount}">${it.threadsCount}</span></span>
         <span class="ws mono"><span data-inspect="s:${it.workingSet}">${fmtBytes(it.workingSet)}</span></span>
-        <span class="cpu mono">${pct === null ? "—" : pct.toFixed(1) + "%"}</span>
+        <span class="cpu mono">${pct === null ? "—" : `<span data-inspect="d:${pct.toFixed(1)}">${pct.toFixed(1)}%</span>`}</span>
         <button type="button" class="handoff-btn" data-send="${sendAttr}"
                 data-tip="${translate("发送到其他功能")}">⇒</button>
       </div>`;
@@ -238,12 +238,12 @@ export async function mount(el) {
           <td class="mono">${th.waitReason === null || th.waitReason === undefined
             ? "—" : (WAIT_REASONS[th.waitReason] ?? `#${th.waitReason}`)}</td>
           <td class="mono num"><span data-inspect="n:${th.priority}">${th.priority}</span></td>
-          <td class="mono num">${th.basePriority}</td>
+          <td class="mono num"><span data-inspect="n:${th.basePriority}">${th.basePriority}</span></td>
           <td class="mono num"><span data-inspect="n:${th.contextSwitches}">${th.contextSwitches.toLocaleString()}</span></td>
           <td class="mono"><span data-inspect="a:${th.startAddress}">${th.startAddress}</span></td>
           <td class="mono">${th.module
             ? `${esc(th.module)} <span class="mod-off">+${th.offset}</span>` : "—"}</td>
-          <td class="mono num"><span data-inspect="n:${th.kernelTime + th.userTime}">${(th.kernelTime + th.userTime).toFixed(3)}</span></td>
+          <td class="mono num"><span data-inspect="d:${th.kernelTime + th.userTime}">${(th.kernelTime + th.userTime).toFixed(3)}</span></td>
         </tr>`).join("");
       overlayEl.querySelector("h3").innerHTML =
         `${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span>`;
@@ -251,7 +251,7 @@ export async function mount(el) {
       pathEl.textContent = d.path || "—";
       if (d.path) pathEl.title = d.path;
       overlayEl.querySelector(".proc-ov-meta").innerHTML = `
-        ${translate("基本优先级")} <b class="mono">${d.basePriority}</b>
+        ${translate("基本优先级")} <b class="mono"><span data-inspect="n:${d.basePriority}">${d.basePriority}</span></b>
         · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
         · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
         · ${translate("线程")} <b class="mono">${d.threads.length}</b>`;

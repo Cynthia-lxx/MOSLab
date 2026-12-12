@@ -12,6 +12,11 @@
  *   data-inspect="m:19644:0x7FFA1230000"  module: path/size/version + explorer reveal/download
  *   data-inspect="f:19644"         image file: process image path + os.stat metadata (single on-demand call)
  *   data-inspect="t:2025-08-31T13:40:05.173+00:00"  timestamp (ISO): local time, Unix s/ms, FILETIME ticks, age
+ *   data-inspect="d:3.14159"      float: decimal, scientific notation, IEEE-754 bit patterns (binary64/32)
+ *   data-inspect="r:12345.6"      per-second rate: per-minute total, mean per-item latency
+ *   data-inspect="b:hello"        string: codepoint count, UTF-8/UTF-16 bytes, hex, codepoint list
+ *   data-inspect="x:4D5A9000"     hex byte run: byte count, grouping, ASCII, UTF-8 decode, decimal bytes
+ *   data-inspect="p:C:\path\file" filesystem path: async /api/fs/meta stat card + explorer reveal/copy
  *
  * Address locator hook: pages can register registerAddressLocator(fn(addr:number) → Promise);
  * once registered, a: cards asynchronously add region/module location info for the target
@@ -171,8 +176,26 @@ function renderNumber(raw) {
   return rows + tsRows.join("");
 }
 
+// Byte count from: decimal (with optional separators), 0x literal, or a
+// human-readable string the page rendered itself ("643.5 MB"), 1024-based.
+function parseSizeBytes(raw) {
+  const t = String(raw).trim();
+  if (/^0x[0-9a-f]+$/i.test(t)) {
+    const B = BigInt(t);
+    return B >= 0n && B <= 9007199254740992n ? Number(B) : NaN;
+  }
+  const hm = t.replace(/,/g, "").match(/^([\d.]+)\s*(B|KB|MB|GB|TB)$/i);
+  if (hm) {
+    const mult = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 }[hm[2].toUpperCase()];
+    const v = parseFloat(hm[1]);
+    return Number.isFinite(v) && v >= 0 ? Math.round(v * mult) : NaN;
+  }
+  const n = parseInt(t.replace(/[() ]/g, ""), 10);
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
+}
+
 function renderSize(raw) {
-  const n = parseInt(String(raw).replace(/[() ]/g, ""), 10);
+  const n = parseSizeBytes(raw);
   if (!Number.isFinite(n) || n < 0) {
     return `<div class="insp-empty">${translate("无法解析为字节数")}</div>`;
   }
@@ -266,15 +289,112 @@ function renderTime(raw) {
   return rows;
 }
 
-function renderAddressBase(raw) {
-  const text = String(raw).replace(/[() ]/g, "");
-  const n = parseInt(text, 16);
-  if (!Number.isFinite(n) || n < 0) {
-    return `<div class="insp-empty">${translate("无法解析为十六进制地址")}</div>`;
+/* ---- float / rate / string / hex-run card renderers ---- */
+
+function floatBitsHex(x, nbytes) {
+  const dv = new DataView(new ArrayBuffer(nbytes));
+  if (nbytes === 8) dv.setFloat64(0, x, true); else dv.setFloat32(0, x, true);
+  return [...new Uint8Array(dv.buffer)]
+    .map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+}
+
+function renderFloat(raw) {
+  const t = String(raw).trim();
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t) || !Number.isFinite(Number(t))) {
+    return `<div class="insp-empty">${translate("无法解析为有限小数")}</div>`;
   }
+  const x = Number(t);
   let rows = "";
-  rows += kvRow("十六进制", `0x${n.toString(16).toUpperCase().padStart(12, "0")}`);
-  rows += kvRow("十进制", fmtInt(n));
+  rows += kvRow("十进制", `<span class="insp-accent">${esc(t)}</span>`);
+  rows += kvRow("科学计数法", x.toExponential(6));
+  rows += kvRow("IEEE-754 位型（64 位，小端）", floatBitsHex(x, 8));
+  rows += kvRow("IEEE-754 位型（32 位，fround，小端）", floatBitsHex(Math.fround(x), 4));
+  return rows;
+}
+
+// Compact number formatting for rate rows: grouped above 1000 (1 decimal kept),
+// 4 significant digits below that, scientific past a million.
+function fmtRate(x) {
+  const a = Math.abs(x);
+  if (a >= 1e6) return x.toExponential(3);
+  if (a >= 1000) return x.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  return String(Number(x.toPrecision(4)));
+}
+
+function renderRate(raw) {
+  const x = Number(String(raw).replace(/[() ]/g, ""));
+  if (!Number.isFinite(x) || x <= 0) {
+    return `<div class="insp-empty">${translate("无法解析为每秒速率")}</div>`;
+  }
+  const per = 1000 / x;
+  const perStr = per >= 1000 ? `${fmtRate(per / 1000)} s`
+    : per >= 1 ? `${fmtRate(per)} ms` : `${fmtRate(per * 1000)} µs`;
+  let rows = "";
+  rows += kvRow("每秒", `<span class="insp-accent">${fmtRate(x)}</span>`);
+  rows += kvRow("每分钟", fmtRate(x * 60));
+  rows += kvRow("平均每项耗时", perStr);
+  return rows;
+}
+
+function renderString(raw) {
+  const s = String(raw);
+  if (!s) {
+    return `<div class="insp-empty">${translate("空字符串")}</div>`;
+  }
+  const cps = [...s];
+  const utf8 = new TextEncoder().encode(s);
+  const hexList = [...utf8].map((b) => b.toString(16).padStart(2, "0").toUpperCase());
+  const hexShown = hexList.length > 48
+    ? `${hexList.slice(0, 48).join(" ")} <span class="dim">… +${hexList.length - 48}</span>`
+    : hexList.join(" ");
+  const cpShown = cps.length > 16
+    ? `${cps.slice(0, 16).map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`).join(" ")} <span class="dim">… +${cps.length - 16}</span>`
+    : cps.map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`).join(" ");
+  let rows = "";
+  rows += kvRow("字符数（码点）", `${cps.length}`);
+  rows += kvRow("UTF-8 字节数", `${utf8.length}`);
+  rows += kvRow("UTF-16 字节数", `${s.length * 2}`);
+  rows += `<div class="insp-row col"><span class="k">${translate("UTF-8 十六进制")}</span><span class="v mono">${hexShown}</span></div>`;
+  rows += `<div class="insp-row col"><span class="k">${translate("码点序列")}</span><span class="v mono">${cpShown}</span></div>`;
+  return rows;
+}
+
+function renderHexBytes(raw) {
+  const clean = String(raw).replace(/[\s:]/g, "");
+  if (!/^[0-9a-fA-F]+$/.test(clean) || clean.length % 2) {
+    return `<div class="insp-empty">${translate("无法解析为十六进制字节序列")}</div>`;
+  }
+  const bytes = (clean.match(/../g) || []).map((h) => parseInt(h, 16));
+  const shown = bytes.length > 48 ? bytes.slice(0, 48) : bytes;
+  const rest = bytes.length - shown.length;
+  const suffix = rest > 0 ? ` <span class="dim">… +${rest}</span>` : "";
+  const grouped = shown.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+  const ascii = shown.map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : "·")).join("");
+  let utf8Text = "";
+  try {
+    utf8Text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+  } catch { /* not a valid UTF-8 sequence */ }
+  let rows = "";
+  rows += kvRow("字节数", `${bytes.length}`);
+  rows += `<div class="insp-row col"><span class="k">${translate("规范分组")}</span><span class="v mono">${grouped}${suffix}</span></div>`;
+  rows += kvRow("ASCII", esc(ascii) + (rest > 0 ? suffix : ""), false);
+  rows += kvRow("UTF-8 解码", utf8Text ? esc(utf8Text) + (rest > 0 ? suffix : "") : translate("非 UTF-8 序列"), false);
+  rows += kvRow("十进制", `${shown.join(", ")}${suffix}`, false);
+  return rows;
+}
+
+function renderAddressBase(raw) {
+  // 0x prefix (or any hex letter) reads as hex; plain digits read as decimal,
+  // so on-disk offsets / LBA numbers displayed in decimal work the same way.
+  const text = String(raw).replace(/[() ]/g, "");
+  const B = parseBig(/0x/i.test(text) || /[a-f]/i.test(text) ? (/^0x/i.test(text) ? text : `0x${text}`) : text);
+  if (B === null || B < 0n) {
+    return `<div class="insp-empty">${translate("无法解析为地址")}</div>`;
+  }
+  const n = Number(B);
+  let rows = "";
+  rows += kvRow("十六进制", `0x${B.toString(16).toUpperCase().padStart(12, "0")}`);
+  rows += kvRow("十进制", fmtBig(B));
   rows += kvRow("4KB 页 / 页内偏移", `#${fmtInt(n >> 12)} + 0x${(n & 0xfff).toString(16).toUpperCase()}`);
   return rows;
 }
@@ -319,6 +439,22 @@ async function fillAddress(rowsEl, addr) {
   }
 }
 
+// Explorer reveal + clipboard copy, shared by every path-bearing card
+function addPathActions(rowsEl, path) {
+  rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
+    try {
+      await apiPost("/api/system/explore", { path });
+    } catch { /* explorer reveal failure, stay silent */ }
+  });
+  rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
+    try {
+      await navigator.clipboard.writeText(path);
+      e.target.textContent = translate("已复制");
+      setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
+    } catch { /* clipboard unavailable, stay silent */ }
+  });
+}
+
 async function fillModule(rowsEl, pid, base) {
   try {
     const info = await apiGet("/api/addrspace/module", { pid, base });
@@ -338,18 +474,7 @@ async function fillModule(rowsEl, pid, base) {
         <button type="button" class="as-btn" data-act="copy" data-tip="${translate("复制完整路径到剪贴板")}">${translate("复制路径")}</button>
         <a class="as-btn" href="/api/addrspace/module-file?pid=${pid}&base=${base}" download data-tip="${translate("下载该模块文件")}">${translate("下载")}</a>
       </div>`;
-    rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
-      try {
-        await apiPost("/api/system/explore", { path: info.path });
-      } catch { /* explorer reveal failure, stay silent */ }
-    });
-    rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
-      try {
-        await navigator.clipboard.writeText(info.path);
-        e.target.textContent = translate("已复制");
-        setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
-      } catch { /* clipboard unavailable, stay silent */ }
-    });
+    addPathActions(rowsEl, info.path);
   } catch (err) {
     if (rowsEl.isConnected) {
       rowsEl.innerHTML = `<div class="insp-empty">${esc(err.message || translate("加载失败"))}</div>`;
@@ -375,21 +500,38 @@ async function fillImage(rowsEl, pid) {
         <button type="button" class="as-btn" data-act="explore" data-tip="${translate("在文件资源管理器中打开该路径")}">${translate("在资源管理器中显示")}</button>
         <button type="button" class="as-btn" data-act="copy" data-tip="${translate("复制完整路径到剪贴板")}">${translate("复制路径")}</button>
       </div>`;
-    rowsEl.querySelector('[data-act="explore"]').addEventListener("click", async () => {
-      try {
-        await apiPost("/api/system/explore", { path: info.path });
-      } catch { /* explorer reveal failure, stay silent */ }
-    });
-    rowsEl.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
-      try {
-        await navigator.clipboard.writeText(info.path);
-        e.target.textContent = translate("已复制");
-        setTimeout(() => { if (e.target.isConnected) e.target.textContent = translate("复制路径"); }, 1200);
-      } catch { /* clipboard unavailable, stay silent */ }
-    });
+    addPathActions(rowsEl, info.path);
   } catch (err) {
     if (rowsEl.isConnected) {
       rowsEl.innerHTML = `<div class="insp-empty">${esc(err.message || translate("加载失败"))}</div>`;
+    }
+  }
+}
+
+// p: filesystem path card, one millisecond-scale /api/fs/meta stat on demand
+async function fillPath(rowsEl, rawPath) {
+  try {
+    const info = await apiGet("/api/fs/meta", { path: rawPath });
+    if (!rowsEl.isConnected) return;
+    const isDir = (info.attributes?.flags || []).includes("DIRECTORY");
+    rowsEl.innerHTML = `
+      <div class="insp-path mono">${esc(info.path)}</div>
+      <div class="insp-sep"></div>
+      ${kvRow("种类", isDir ? translate("目录") : esc(info.type?.name || translate("文件")), false)}
+      ${!isDir ? kvRow("文件大小", info.size ? humanSize(info.size) : "0 B") : ""}
+      ${kvRow("创建时间", info.times?.creation ? esc(fmtDate(Date.parse(info.times.creation))) : "—", false)}
+      ${kvRow("修改时间", info.times?.last_write ? esc(fmtDate(Date.parse(info.times.last_write))) : "—", false)}
+      ${info.link_count !== undefined ? kvRow("链接数", `${info.link_count}`) : ""}
+      ${info.volume_serial ? kvRow("卷序列号", info.volume_serial) : ""}
+      ${info.file_index !== undefined ? kvRow("文件索引", fmtBig(BigInt(info.file_index))) : ""}
+      <div class="insp-actions">
+        <button type="button" class="as-btn" data-act="explore" data-tip="${translate("在文件资源管理器中打开该路径")}">${translate("在资源管理器中显示")}</button>
+        <button type="button" class="as-btn" data-act="copy" data-tip="${translate("复制完整路径到剪贴板")}">${translate("复制路径")}</button>
+      </div>`;
+    addPathActions(rowsEl, info.path);
+  } catch (err) {
+    if (rowsEl.isConnected) {
+      rowsEl.innerHTML = `<div class="insp-empty">${esc(err.message || translate("无法读取路径信息"))}</div>`;
     }
   }
 }
@@ -447,9 +589,14 @@ function openPop(anchor, type, value) {
   else if (type === "s") rows.innerHTML = renderSize(value);
   else if (type === "c") rows.innerHTML = renderChar(value);
   else if (type === "t") rows.innerHTML = renderTime(value);
+  else if (type === "d") rows.innerHTML = renderFloat(value);
+  else if (type === "r") rows.innerHTML = renderRate(value);
+  else if (type === "b") rows.innerHTML = renderString(value);
+  else if (type === "x") rows.innerHTML = renderHexBytes(value);
   else if (type === "a") {
     rows.innerHTML = renderAddressBase(value);
-    fillAddress(rows, parseInt(String(value).replace(/[() ]/g, ""), 16));
+    const B = parseBig(String(value).replace(/[() ]/g, ""));
+    if (B !== null && B >= 0n) fillAddress(rows, Number(B));
   } else if (type === "m") {
     const [pid, base] = String(value).split(":");
     rows.innerHTML = `<div class="insp-empty">${translate("加载中…")}</div>`;
@@ -457,6 +604,9 @@ function openPop(anchor, type, value) {
   } else if (type === "f") {
     rows.innerHTML = `<div class="insp-empty">${translate("加载中…")}</div>`;
     fillImage(rows, value);
+  } else if (type === "p") {
+    rows.innerHTML = `<div class="insp-empty">${translate("加载中…")}</div>`;
+    fillPath(rows, value);
   } else {
     rows.innerHTML = `<div class="insp-empty">${translate("未知检视类型")}</div>`;
   }

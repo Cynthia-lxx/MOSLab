@@ -130,7 +130,7 @@ export async function mount(el) {
           <label class="ipc-param" title="${esc(p.tip ?? "")}">
             <span>${p.label}</span>
             <ui-slider data-p="${p.key}" min="${p.min}" max="${p.max}" value="${p.val}"></ui-slider>
-            <b class="mono">${p.fmt ? p.fmt(p.val) : p.val}</b>
+            <b class="mono" data-inspect="n:${p.val}">${p.fmt ? p.fmt(p.val) : p.val}</b>
           </label>`).join("")}
       </div>` : ""}
       <div class="ipc-stage-wrap"></div>`;
@@ -187,7 +187,9 @@ export async function mount(el) {
     host.querySelectorAll(".ipc-param ui-slider").forEach((sl) => {
       sl.addEventListener("ui-change", () => {
         const p = params.find((x) => x.key === sl.dataset.p);
-        sl.parentElement.querySelector("b").textContent = p.fmt ? p.fmt(Number(sl.value)) : sl.value;
+        const b = sl.parentElement.querySelector("b");
+        b.textContent = p.fmt ? p.fmt(Number(sl.value)) : sl.value;
+        b.dataset.inspect = `n:${sl.value}`;
       });
     });
     host.querySelector(".ipc-step").addEventListener("click", () => {
@@ -480,6 +482,7 @@ export async function mount(el) {
         });
       }
       doneEl.textContent = String(done);
+      doneEl.dataset.inspect = `n:${done}`;
     }
     ctl.setHandlers(tick, reset);
     reset();
@@ -607,9 +610,13 @@ export async function mount(el) {
         }
       });
       arrEl.textContent = String(arrived);
+      arrEl.dataset.inspect = `n:${arrived}`;
       srvEl.textContent = String(served);
+      srvEl.dataset.inspect = `n:${served}`;
       leftEl.textContent = String(left);
+      leftEl.dataset.inspect = `n:${left}`;
       standEl.textContent = String(standing);
+      standEl.dataset.inspect = `n:${standing}`;
     }
     ctl.setHandlers(tick, reset);
     buildSeats();

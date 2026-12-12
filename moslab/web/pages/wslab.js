@@ -392,6 +392,16 @@ export async function mount(el) {
     tweenNumber(statsEl.querySelector('b[data-k="faults"]'), s.page_faults, (v) => String(Math.round(v)));
     tweenNumber(statsEl.querySelector('b[data-k="min"]'), s.limits.min_bytes / 1048576, mbFmt, { flash: true });
     tweenNumber(statsEl.querySelector('b[data-k="max"]'), s.limits.max_bytes / 1048576, mbFmt, { flash: true });
+    // inspect payloads track the rolled targets in raw bytes (s) / count (n)
+    const setK = (k, type, val) => {
+      const b = statsEl.querySelector(`b[data-k="${k}"]`);
+      if (b) b.dataset.inspect = `${type}:${val}`;
+    };
+    setK("ws", "s", Math.round(s.ws_bytes));
+    setK("peak", "s", Math.round(s.ws_peak_bytes));
+    setK("faults", "n", s.page_faults);
+    setK("min", "s", Math.round(s.limits.min_bytes));
+    setK("max", "s", Math.round(s.limits.max_bytes));
     if (document.activeElement !== minIn) minIn.value = String(Math.max(1, Math.round(s.limits.min_bytes / 1048576)));
     if (document.activeElement !== maxIn) maxIn.value = String(Math.max(1, Math.round(s.limits.max_bytes / 1048576)));
     const dis = !s.writable;
@@ -408,9 +418,9 @@ export async function mount(el) {
         <span class="wlb-commit-fill" style="width:${pct}%"></span>
       </div>
       <div class="wsv-split-legend">
-        <span>${translate("已提交 {a} / {b}", { a: sy.commit_total_h, b: sy.commit_limit_h })} · ${pct}%</span>
-        <span>${translate("峰值 {a}", { a: sy.commit_peak_h })}</span>
-        <span>${translate("物理可用 {a} / {b}", { a: sy.phys_avail_h, b: sy.phys_total_h })}</span>
+        <span>${translate("已提交 {a} / {b}", { a: `<span data-inspect="s:${sy.commit_total_h}">${sy.commit_total_h}</span>`, b: `<span data-inspect="s:${sy.commit_limit_h}">${sy.commit_limit_h}</span>` })} · <span data-inspect="n:${pct}">${pct}</span>%</span>
+        <span>${translate("峰值 {a}", { a: `<span data-inspect="s:${sy.commit_peak_h}">${sy.commit_peak_h}</span>` })}</span>
+        <span>${translate("物理可用 {a} / {b}", { a: `<span data-inspect="s:${sy.phys_avail_h}">${sy.phys_avail_h}</span>`, b: `<span data-inspect="s:${sy.phys_total_h}">${sy.phys_total_h}</span>` })}</span>
       </div>`;
     // pagefile rows: skeleton built once per name-set, cells roll to targets
     // (re-innerHTML on every poll would replay row entrance animations)
@@ -435,7 +445,7 @@ export async function mount(el) {
       pfRows.clear();
       for (const p of list) {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td class="mono">${esc(p.name)}</td>`
+        tr.innerHTML = `<td class="mono"><span data-inspect="p:${esc(p.name)}">${esc(p.name)}</span></td>`
           + `<td class="num"><b data-k="total"></b></td>`
           + `<td class="num"><b data-k="in_use"></b></td>`
           + `<td class="num"><b data-k="peak"></b></td>`;
@@ -453,6 +463,9 @@ export async function mount(el) {
       tweenNumber(cells.total, p.total / 1048576, mbFmt);
       tweenNumber(cells.in_use, p.in_use / 1048576, mbFmt, { flash: true });
       tweenNumber(cells.peak, p.peak / 1048576, mbFmt, { flash: true });
+      cells.total.dataset.inspect = `s:${p.total}`;
+      cells.in_use.dataset.inspect = `s:${p.in_use}`;
+      cells.peak.dataset.inspect = `s:${p.peak}`;
     }
   }
 
@@ -489,7 +502,7 @@ export async function mount(el) {
     const btn = lockBodyEl.querySelector("#wlb-lock-btn");
     if (!stateEl) return;
     if (st.active) {
-      stateEl.innerHTML = `${translate("锁定中 {p} 页", { p: st.pages })} · <span class="mono">${esc(st.base)}</span> · ${esc(st.size_h)}`
+      stateEl.innerHTML = `${translate("锁定中 {p} 页", { p: `<span data-inspect="n:${st.pages}">${st.pages}</span>` })} · <span class="mono" data-inspect="a:${esc(st.base)}">${esc(st.base)}</span> · <span data-inspect="s:${esc(st.size_h)}">${esc(st.size_h)}</span>`
         + ` · ${translate("在工作集检视运行深度扫描可见锁定标记")}`;
       btn.textContent = translate("解锁并释放");
       btn.dataset.tip = translate("解锁并释放已锁定的内存块");

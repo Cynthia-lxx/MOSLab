@@ -130,8 +130,10 @@ export async function mount(el) {
       row.disp = null;
       row.fill.style.height = "0%";
       row.label.textContent = "—";
+      delete row.label.dataset.inspect;
       return;
     }
+    row.label.dataset.inspect = `n:${target}`;
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale")) || 1;
     const from = row.disp;
     if (from === null || from === target || scale === 0) {
@@ -301,7 +303,7 @@ export async function mount(el) {
             <tr>
               <td>${esc(r.name)} <span class="dim">${r.pid}</span></td>
               <td class="mono"><span data-inspect="n:${r.tid}">${r.tid}</span></td>
-              <td class="mono num"><span data-inspect="n:${Math.round(r.cpuMs)}">${r.cpuMs.toFixed(1)} ms</span></td>
+              <td class="mono num"><span data-inspect="d:${r.cpuMs}">${r.cpuMs.toFixed(1)} ms</span></td>
               <td class="mono num">${r.share}%</td>
             </tr>`).join("") : `<tr><td colspan="4" class="sched-empty">${translate("无运行数据")}</td></tr>`}
           </tbody>

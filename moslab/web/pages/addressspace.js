@@ -102,38 +102,40 @@ export async function mount(el) {
   });
 
   /* ---- Summary: system macro stats laid out separately; process data in small tables ---- */
-  function statRow(label, val) {
-    return `<tr><td class="k">${esc(label)}</td><td class="v">${esc(val)}</td></tr>`;
+  function statRow(label, val, insp = "") {
+    const attr = insp ? ` data-inspect="${insp}"` : "";
+    return `<tr><td class="k">${esc(label)}</td><td class="v"${attr}>${esc(val)}</td></tr>`;
   }
 
   function renderSummary(s) {
     const sysHtml = `
       <div class="as-sys">
-        <span class="k">${translate("系统内存负载")}</span><span class="v">${s.memory_load}%</span>
-        <span class="k">${translate("可用物理内存")}</span><span class="v">${esc(s.avail_phys)} / ${esc(s.total_phys)}</span>
+        <span class="k">${translate("系统内存负载")}</span><span class="v"><span data-inspect="n:${s.memory_load}">${s.memory_load}</span>%</span>
+        <span class="k">${translate("可用物理内存")}</span><span class="v"><span data-inspect="s:${esc(s.avail_phys)}">${esc(s.avail_phys)}</span> / <span data-inspect="s:${esc(s.total_phys)}">${esc(s.total_phys)}</span></span>
       </div>`;
     const procHtml = `
       <div class="as-target">
         <h3>${esc(s.name)}</h3>
-        <span class="as-chip${s.self ? " self" : ""}">${s.self ? translate("本进程") : `PID ${s.pid}`}</span>
+        <span class="as-chip${s.self ? " self" : ""}">${s.self ? translate("本进程") : `PID <span data-inspect="n:${s.pid}">${s.pid}</span>`}</span>
       </div>
       <div class="as-mini">
         <table class="as-mini-table">
           <tbody>
-            ${statRow(translate("工作集"), s.working_set_mb === null ? "—" : `${s.working_set_mb} MB`)}
-            ${statRow(translate("模块"), String(s.modules))}
-            ${statRow(translate("区域总数"), String(s.regions_total))}
+            ${statRow(translate("工作集"), s.working_set_mb === null ? "—" : `${s.working_set_mb} MB`,
+              s.working_set_mb === null ? "" : `s:${Math.round(s.working_set_mb * 1048576)}`)}
+            ${statRow(translate("模块"), String(s.modules), `n:${s.modules}`)}
+            ${statRow(translate("区域总数"), String(s.regions_total), `n:${s.regions_total}`)}
           </tbody>
         </table>
       </div>
       <div class="as-twin">
         <table class="as-mini-table">
           <thead><tr><th colspan="2">${translate("按状态")}</th></tr></thead>
-          <tbody>${Object.entries(s.by_state).map(([k, v]) => statRow(translate("状态 {k}", { k }), v)).join("")}</tbody>
+          <tbody>${Object.entries(s.by_state).map(([k, v]) => statRow(translate("状态 {k}", { k }), v, `n:${v}`)).join("")}</tbody>
         </table>
         <table class="as-mini-table">
           <thead><tr><th colspan="2">${translate("按类型")}</th></tr></thead>
-          <tbody>${Object.entries(s.by_type).map(([k, v]) => statRow(translate("类型 {k}", { k }), v)).join("")}</tbody>
+          <tbody>${Object.entries(s.by_type).map(([k, v]) => statRow(translate("类型 {k}", { k }), v, `n:${v}`)).join("")}</tbody>
         </table>
       </div>`;
     summaryEl.innerHTML = sysHtml + procHtml;

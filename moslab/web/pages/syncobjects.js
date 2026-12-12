@@ -143,12 +143,12 @@ export async function mount(el) {
         : (it.available > 0 ? `<span class="sync-tag">${translate("可用")}</span>`
                             : `<span class="sync-tag off">${translate("被其他线程持有")}</span>`);
       return `
-        <div class="sync-big mono">${it.available}</div>
+        <div class="sync-big mono" data-inspect="n:${it.available}">${it.available}</div>
         <div class="sync-status">${translate("可用计数")} ${tag}</div>`;
     }
     if (it.kind === "Semaphore") {
       return `
-        <div class="sync-big mono">${it.current}<span class="sync-max">/${it.maximum}</span></div>
+        <div class="sync-big mono"><span data-inspect="n:${it.current}">${it.current}</span><span class="sync-max" data-inspect="n:${it.maximum}">/${it.maximum}</span></div>
         <div class="sync-status">${translate("当前计数")} · ${translate("上限")} ${it.maximum}</div>`;
     }
     const tag = it.signaled
@@ -164,7 +164,7 @@ export async function mount(el) {
       <div class="sync-card">
         <div class="sync-card-head">
           <span class="sync-kind mono k-${KIND_CLASS[it.kind] || "other"}">${it.kind}</span>
-          <span class="sync-name mono">${esc(it.name)}</span>
+          <span class="sync-name mono" data-inspect="b:${esc(it.name)}">${esc(it.name)}</span>
         </div>
         ${cardStatus(it)}
         <div class="sync-ops">${cardButtons(it)}</div>
@@ -262,9 +262,9 @@ export async function mount(el) {
       const sendAttr = esc(JSON.stringify({ type: "process", payload: { pid: p.pid, name: p.name } }));
       return `
       <div class="proc-row sync-prow${open ? " on" : ""}" data-pid="${p.pid}" data-handoff="${sendAttr}">
-        <span class="nm mono">${esc(p.name)} <span class="dim">${p.pid}</span></span>
-        <span class="mono num">${p.total.toLocaleString()}</span>
-        ${types.map((t) => `<span class="mono num${p.counts[t] ? "" : " dim"}">${(p.counts[t] ?? 0).toLocaleString()}</span>`).join("")}
+        <span class="nm mono"><span data-inspect="f:${p.pid}">${esc(p.name)}</span> <span class="dim" data-inspect="n:${p.pid}">${p.pid}</span></span>
+        <span class="mono num" data-inspect="n:${p.total}">${p.total.toLocaleString()}</span>
+        ${types.map((t) => `<span class="mono num${p.counts[t] ? "" : " dim"}" data-inspect="n:${p.counts[t] ?? 0}">${(p.counts[t] ?? 0).toLocaleString()}</span>`).join("")}
         <button type="button" class="handoff-btn" data-send="${sendAttr}"
                 data-tip="${translate("发送到其他功能")}">⇒</button>
       </div>
