@@ -149,13 +149,55 @@ confirmation step.
 
 This project is licensed under the [GPL-3.0 License](LICENSE).
 
+### The book
+
 Special thanks to Andrew S. Tanenbaum and Herbert Bos. *Modern Operating Systems* shaped
 every chapter of this lab, and watching the ideas in that book actually run on a real
 machine is what the project is about.
 
-This project contains or references code from the following projects:
+### Interface design
 
-- [xterm.js](https://github.com/xtermjs/xterm.js) (MIT) — vendored under `moslab/web/vendor/xterm/` with its license file preserved.
-- ConPTY session conventions follow the [Microsoft Terminal](https://github.com/microsoft/terminal) samples (MIT), used as a reference during development.
+- [osu!lazer](https://github.com/ppy/osu) (MIT) — the design language behind the interface.
+  The theme tokens, motion system and the `ui-*` custom-element kit vendored under
+  `moslab/web/vendor/` are derived from an MIT-licensed source snapshot of the game client
+  (see `moslab/web/vendor/manifest.json`); the osu!/ppy brands are not used
+- [ImHex](https://github.com/WerWolv/ImHex) (GPL-2.0) — reference for the interface layout
+  and the screenshot style, studied read-only
 
-> MIT-licensed components are compatible with GPL-3.0, and their copyright and license notices are preserved in the vendored directories.
+### Reference projects
+
+Studied read-only during development and kept in a local `Refs/` folder, not
+redistributed.
+
+- [Files](https://github.com/files-community/Files) (MIT / MPL-2.0) — natural-order
+  sorting, recycle-bin deletion, desktop.ini localized folder names, reparse-point
+  classification and instant filtering for the file-system pages
+- [Task Explorer](https://github.com/GameTechWorks/TaskExplorer) (GPL-3.0) — reference
+  for process, handle and memory inspection
+- [Windows Calculator](https://github.com/microsoft/calculator) (MIT) — UI reference
+- [gravedigger](https://github.com/Makeph/gravedigger) (MIT) — reference for x86-64
+  instruction decoding
+- [Windows Terminal](https://github.com/microsoft/terminal) (MIT) — ConPTY session
+  conventions, including the MiniTerm sample the Shell page grew out of
+
+### Libraries
+
+- Backend: [FastAPI](https://github.com/fastapi/fastapi),
+  [uvicorn](https://github.com/encode/uvicorn),
+  [pywebview](https://github.com/r0x0r/pywebview),
+  [pywinpty](https://github.com/spyoungtech/pywinpty),
+  [pefile](https://github.com/erocpe/pefile),
+  [Capstone](https://github.com/capstone-engine/capstone),
+  [Keystone](https://github.com/keystone-engine/keystone),
+  [pywin32](https://github.com/mhammond/pywin32)
+- Frontend: [xterm.js](https://github.com/xtermjs/xterm.js) (MIT) — vendored under
+  `moslab/web/vendor/xterm/` with its license file preserved
+
+### Icons
+
+- [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT) — every icon in the
+  interface and the brand mark, discovered through [Yesicon](https://yesicon.app)
+
+> MIT-licensed components are compatible with GPL-3.0, and their copyright and license
+> notices are preserved in the vendored directories. GPL-licensed projects above were
+> studied as reading material only; no GPL code enters this repository.
