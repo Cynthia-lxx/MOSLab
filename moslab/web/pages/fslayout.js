@@ -702,6 +702,7 @@ export async function mount(el) {
     r.ovEl.textContent = String(ov);
     r.ovEl.dataset.inspect = `n:${ov}`;
     r.badge.textContent = st.badge;
+    r.badge.title = st.badge;
     r.badge.className = `pr-badge ${st.badgeCls || ""}`;
   }
 

@@ -3829,13 +3829,19 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
    the log panel is capped so the page never overflows the viewport */
 .page--fslayout .wlb-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .page--fslayout .sync-sec { flex: 0 0 auto; }
-.page--fslayout .sync-sec.open { flex: 1 1 auto; min-height: 140px; }
+/* flex-basis 0: the open section keeps a constant height no matter how much
+   content it holds, so log growth never shifts the rows above */
+.page--fslayout .sync-sec.open { flex: 1 1 0; min-height: 140px; }
 .page--fslayout .sync-sec.open .sync-sec-body { flex: 1 1 auto; min-height: 0; }
 .page--fslayout .sync-sec.open .sync-sec-inner { overflow-y: auto; }
 .page--fslayout .sync-sec-inner > * { flex: 0 0 auto; }
-.page--fslayout #fl-log { max-height: 150px; overflow-y: auto; }
+.page--fslayout .panel.wlb-sec { flex: 0 0 auto; }
+.page--fslayout #fl-log { height: 150px; overflow-y: auto; }
 .fl-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; min-height: 0; }
 .fl-chips { margin: 0 0 6px 150px; }
+/* fixed badge slot: long verdicts ellipsize (full text on hover) instead of
+   squeezing the bitmap and rescaling every row each step */
+.fl-rows .pr-badge { flex: 0 0 104px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fl-ov { font-style: normal; color: var(--ui-text-muted, #888); }
 .ma-cell.alloc.meta { background: color-mix(in srgb, var(--ui-text-muted, #888) 70%, transparent); }
 .ma-cell.alloc.stale { background: color-mix(in srgb, var(--pc, #66ccff) 26%, transparent); filter: saturate(0.3); }
