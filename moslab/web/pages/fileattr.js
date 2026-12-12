@@ -327,7 +327,7 @@ export async function mount(el) {
       sum = `${esc(a.file_name.name)}（${translate("父记录")} <span data-inspect="n:${a.file_name.parent_ref}">${a.file_name.parent_ref}</span>）`;
     } else if (a.type === "0x80") {
       sum = a.resident
-        ? `${translate("值")} <span data-inspect="s:${a.value_size}">${a.value_size} B</span>`
+        ? `${translate("值")} <span data-inspect="s:${a.value_size}">${fmtBytes(a.value_size)}</span>`
         : `${translate("实际")} <span data-inspect="s:${a.real_size}">${fmtBytes(a.real_size)}</span> / ${translate("分配")} <span data-inspect="s:${a.alloc_size}">${fmtBytes(a.alloc_size)}</span>`;
     }
     return `<div class="fa-tr mono">`

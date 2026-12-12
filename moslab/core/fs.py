@@ -650,10 +650,11 @@ def _decode_attribute(record: bytes, pos: int) -> dict | None:
     name_len = record[pos + 9]
     name_off = int.from_bytes(record[pos + 10: pos + 12], "little")
     flags = int.from_bytes(record[pos + 12: pos + 14], "little")
+    flag_bits = [name for bit, name in ((1, "compressed"), (0x4000, "encrypted"), (0x8000, "sparse")) if flags & bit]
     attr: dict = {
         "type": f"0x{atype:X}", "name": MFT_ATTR_NAMES.get(atype, "unknown"),
         "resident": non_resident == 0, "length": length,
-        "flags": ("compressed," if flags & 1 else "") + ("encrypted," if flags & 0x4000 else "") + ("sparse," if flags & 0x8000 else ""),
+        "flags": ",".join(flag_bits),
     }
     if name_len:
         raw = record[pos + name_off: pos + name_off + name_len * 2]
@@ -671,21 +672,24 @@ def _decode_attribute(record: bytes, pos: int) -> dict | None:
                 "mft_modified": _ticks_to_iso(int.from_bytes(value[16:24], "little")),
                 "mft_accessed": _ticks_to_iso(int.from_bytes(value[24:32], "little")),
             }
-        elif atype == 0x30 and vlen >= 62:   # $FILE_NAME
+        elif atype == 0x30 and vlen >= 66:   # $FILE_NAME: name fields sit at value[64..] (after flags + reparse)
             parent = int.from_bytes(value[0:8], "little") & 0xFFFFFFFFFFFF
             fn_real = int.from_bytes(value[48:56], "little")
-            nl = value[60]
-            ns = value[61]
-            raw = value[62: 62 + nl * 2]
+            nl = value[64]
+            ns = value[65]
+            raw = value[66: 66 + nl * 2]
             attr["file_name"] = {"parent_ref": parent, "name": raw.decode("utf-16-le", "replace"),
                                  "namespace": ns, "real_size": fn_real}
         return attr
 
-    # non-resident header (run list offset at +32, sizes at +36/+44)
+    # non-resident header: start VCN +16, last VCN +24, run list offset +32,
+    # compression unit +34, 4 bytes padding, allocated size +40, real size +48
+    # (initialized size +56; the sizes sit after the padding, NOT at +36/+44 —
+    # reading there shifts both up by 4 bytes and multiplies them by 2^32)
     start_vcn = int.from_bytes(record[pos + 16: pos + 24], "little", signed=True)
     run_off = int.from_bytes(record[pos + 32: pos + 34], "little")
-    alloc = int.from_bytes(record[pos + 36: pos + 44], "little")
-    real = int.from_bytes(record[pos + 44: pos + 52], "little")
+    alloc = int.from_bytes(record[pos + 40: pos + 48], "little")
+    real = int.from_bytes(record[pos + 48: pos + 56], "little")
     attr.update({"start_vcn": start_vcn, "alloc_size": alloc, "real_size": real})
     if run_off and run_off < length:
         attr["runs"] = _parse_runs(record[pos: pos + length], run_off)

@@ -208,16 +208,34 @@ def _build_mft_record():
         + (130000000000000002).to_bytes(8, "little")
         + (130000000000000003).to_bytes(8, "little")
     )
+    def nonresident_data_attr():
+        """$DATA non-resident: 929 clusters x 4 KiB (a 3.6 MiB file), one run.
+        Regression for the header offsets: allocated/real sit at +40/+48,
+        after the 4 bytes of padding that follow the compression unit."""
+        runs = bytes([0x32, 0xA1, 0x03, 0x92, 0xA1, 0x34, 0x00])   # L=2 O=3: 929 clusters, delta +3449234
+        head = bytearray(64)
+        head[0:4] = (0x80).to_bytes(4, "little")
+        head[4:8] = (72).to_bytes(4, "little")      # 64 header + 7 run bytes, 8-aligned
+        head[8] = 1                                 # non-resident
+        head[10:12] = (64).to_bytes(2, "little")
+        head[24:32] = (928).to_bytes(8, "little")   # last VCN
+        head[32:34] = (64).to_bytes(2, "little")    # run list offset
+        head[40:48] = (929 * 4096).to_bytes(8, "little")            # allocated
+        head[48:56] = (929 * 4096 - 252).to_bytes(8, "little")      # real size
+        head[56:64] = (929 * 4096 - 252).to_bytes(8, "little")      # initialized size
+        return bytes(head) + runs + b"\x00"         # 72 bytes total
+
     fn_value = (
         (0xD9411).to_bytes(8, "little")        # parent reference
         + b"\x00" * 32                          # four FILETIMEs
         + (1024).to_bytes(8, "little")          # allocated
         + (64).to_bytes(8, "little")            # real size
         + (0).to_bytes(4, "little")             # flags
+        + (0).to_bytes(4, "little")             # reparse / effect field
         + bytes([5, 3])                         # name length, namespace (Win32)
         + "a.txt".encode("utf-16-le")
     )
-    attrs = resident_attr(0x10, si_value) + resident_attr(0x30, fn_value)
+    attrs = resident_attr(0x10, si_value) + resident_attr(0x30, fn_value) + nonresident_data_attr()
     rec[56:56 + len(attrs)] = attrs
     rec[24:28] = (56 + len(attrs)).to_bytes(4, "little")   # bytes in use @0x18
 
@@ -245,6 +263,11 @@ def test_parse_mft_record_offsets():
         assert fn["file_name"]["name"] == "a.txt"
         assert fn["file_name"]["parent_ref"] == 0xD9411
         assert fn["file_name"]["real_size"] == 64
+        data = next(a for a in r["attributes"] if a["type"] == "0x80")
+        assert data["resident"] is False
+        assert data["alloc_size"] == 929 * 4096
+        assert data["real_size"] == 929 * 4096 - 252
+        assert data["runs"][0]["lcn"] == 3449234 and data["runs"][0]["clusters"] == 929
 
 
 def test_parse_mft_record_no_signature():
