@@ -87,6 +87,7 @@ export const NAV_TREE = [
       { route: "pagereplace", ico: "replace", labelKey: "nav.mm.pagereplace", sim: true },
       { route: "memalloc", ico: "blocks", labelKey: "nav.mm.memalloc", sim: true },
       { route: "fslayout", ico: "database", labelKey: "nav.fs.fslayout", sim: true },
+      { route: "fatsim", ico: "arrows-exchange", labelKey: "nav.fs.fatsim", sim: true },
     ],
   },
   {
