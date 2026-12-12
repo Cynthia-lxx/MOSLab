@@ -5,15 +5,13 @@
 
 ## Features
 
-MOSLab is a local lab for watching Windows work. The pages follow the chapter order of an
-OS textbook, and every page talks to the real operating system through documented Win32
-and NT APIs, so what you see is what your machine is actually doing. Simulations live in
-their own group, set apart from the real-probing pages.
+MOSLab is a local lab for watching Windows work. Every page talks to the real operating
+system through documented Win32 and NT APIs, so what you see is what your machine is
+actually doing. Simulations live in their own group, set apart from the real-probing
+pages.
 
 The basics apply to every page.
 
-- Chinese and English interface, switchable at any time
-- Accent themes over a dark base
 - Click any displayed number, path or timestamp for a breakdown card, from radix and
   byte size to IEEE-754 bit patterns and file paths
 - Right-click a process row, a file path or an address and send it to another page
@@ -138,6 +136,10 @@ confirmation step.
 ## Credits & Special Thanks
 
 This project is licensed under the [GPL-3.0 License](LICENSE).
+
+Special thanks to Andrew S. Tanenbaum and Herbert Bos. *Modern Operating Systems* shaped
+every chapter of this lab, and watching the ideas in that book actually run on a real
+machine is what the project is about.
 
 This project contains or references code from the following projects:
 
