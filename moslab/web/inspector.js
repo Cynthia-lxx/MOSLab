@@ -147,7 +147,7 @@ function renderNumber(raw) {
   rows += kvRow("十六进制", `0x${B.toString(16).toUpperCase().padStart(bytes * 2, "0")}`);
   rows += kvRow("十进制", fmtBig(B));
   rows += kvRow("八进制", `0o${B.toString(8)}`);
-  rows += `<div class="insp-row col"><span class="k">${translate("二进制")}（${bits} 位）</span>`
+  rows += `<div class="insp-row col"><span class="k">${translate("二进制（{n} 位）", { n: bits })}</span>`
     + `<span class="insp-bin">${groupBin(B, bits)}</span></div>`;
   rows += kvRow(translate("字节序（小端 / {b} B）", { b: bytes }), le.slice(0, bytes).join(" "));
   if (fits) rows += kvRow("可容纳类型", fits, false);

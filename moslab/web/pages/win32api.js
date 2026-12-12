@@ -1421,7 +1421,7 @@ export async function mount(el) {
       + `<span class="dur">${[step.where, step.duration_ms != null ? `<span data-inspect="d:${step.duration_ms}">${step.duration_ms} ms</span>` : ""]
         .filter(Boolean).join(" · ")}</span></h4>`;
     if (step.error) {
-      d.innerHTML = head + `<div class="err">${esc(step.error)}</div>`;
+      d.innerHTML = head + `<div class="err">${esc(translate(step.error))}</div>`;
       return d;
     }
     const rows = [];
