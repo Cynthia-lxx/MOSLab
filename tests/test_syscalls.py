@@ -21,6 +21,22 @@ def test_export_census_search_and_category():
     assert all(it["category"] == "nt" for it in data["items"])
 
 
+def test_export_census_search_regex():
+    import re
+    pat = r"^Zw[A-Z]\w*File$"
+    data = syscalls.export_census(search=pat, category="zw")
+    assert data["matched"] >= 1
+    # server matches case-insensitively: ...Profile also ends in "file"
+    assert all(re.fullmatch(pat, it["name"], re.IGNORECASE) for it in data["items"])
+
+
+def test_export_census_search_invalid_regex_falls_back():
+    # "CreateFile[" is not a valid regex: falls back to a plain substring match,
+    # which no export name contains — and must not raise.
+    data = syscalls.export_census(search="CreateFile[")
+    assert data["matched"] == 0
+
+
 def test_catalog_has_layers():
     cat = syscalls.catalog()
     layers = {c["layer"] for c in cat["items"]}

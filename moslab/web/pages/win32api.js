@@ -2,6 +2,7 @@ import { apiGet, apiPost, apiSend } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { query } from "../router.js";
 import { createTabSwitcher, assembleOnce, motionScale, assignIndices } from "../motion.js";
+import { makeMatcher } from "../textfilter.js";
 // Custom elements this page depends on: imported at the page module's top level
 // (they carry their own registration side effects, per the lazy-loading convention)
 import "../vendor/components/ui-tabs/ui-tabs.js";
@@ -870,7 +871,7 @@ export async function mount(el) {
     </div>
     <div class="playground">
       <div class="pg-left panel">
-        <input class="filter-input" id="pg-search" placeholder="搜索 API / 模块…" data-i18n-ph="搜索 API / 模块…">
+        <input class="filter-input" id="pg-search" placeholder="搜索 API / 模块…" data-i18n-ph="搜索 API / 模块…" data-i18n-title="支持正则表达式，无效时按普通文本过滤">
         <div class="pg-catalog" id="pg-catalog"></div>
       </div>
       <div class="pg-right">
@@ -1157,7 +1158,8 @@ export async function mount(el) {
   function fillModule(wrap, m) {
     const inner = wrap.querySelector(".pg-group-inner");
     const key = wrap.dataset.key;
-    const q = searchEl.value.trim().toLowerCase();
+    const q = searchEl.value.trim();
+    const match = makeMatcher(q) ?? (() => true);
     let entry = moduleCache.get(m.name);
     if (!entry) {
       inner.replaceChildren(Object.assign(document.createElement("div"),
@@ -1169,7 +1171,7 @@ export async function mount(el) {
     }
     const items = [];
     for (const ex of entry.rows) {
-      if (q && !ex.name.toLowerCase().includes(q) && !m.name.includes(q)) continue;
+      if (q && !match(ex.name) && !match(m.name)) continue;
       items.push(exportItem(ex, m.name, q));
     }
     if (!entry.done) {
@@ -1214,14 +1216,15 @@ export async function mount(el) {
     return d;
   }
   function renderCatalog(filter = "") {
-    const q = filter.trim().toLowerCase();
+    const q = filter.trim();
+    const match = makeMatcher(q) ?? (() => true);
 
     // 1) Control-flow blocks
     catalogEl.replaceChildren(
       groupEl("control", translate("控制流"), translate("{n} 块", { n: CF_BLOCKS.length }), null, (inner) => {
         for (const [kind, label, desc] of CF_BLOCKS) {
           const lb = translate(label), ds = translate(desc);
-          if (q && !lb.includes(q) && !kind.includes(q)) continue;
+          if (q && !match(lb) && !match(kind)) continue;
           const d = document.createElement("div");
           d.className = `pg-item pg-cf pg-cf-${kind}`;
           d.innerHTML = `<span class="nm">${lb}</span><span class="mod">${ds}</span>`
@@ -1239,8 +1242,7 @@ export async function mount(el) {
     );
 
     // 2) Windows APIs with declared signatures
-    const curated = q ? apis.filter((a) =>
-      a.name.toLowerCase().includes(q) || a.module.toLowerCase().includes(q)) : apis;
+    const curated = q ? apis.filter((a) => match(a.name) || match(a.module)) : apis;
     catalogEl.appendChild(groupEl("curated", "Windows API", translate("{n} 个可执行", { n: curated.length }), null, (inner) => {
       for (const a of curated) {
         const d = document.createElement("div");

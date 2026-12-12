@@ -15,6 +15,7 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
+import { makeMatcher } from "../textfilter.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
@@ -64,6 +65,7 @@ export async function mount(el) {
     </div>
     <div class="proc-toolbar">
       <input id="proc-search" class="dbg-input" spellcheck="false"
+             title="${translate("支持正则表达式，无效时按普通文本过滤")}"
              placeholder="${translate("搜索进程名或 PID")}">
       <button id="proc-mode" type="button" class="as-btn" data-tip="${translate("切换进程列表的树状与平铺布局")}">${translate("树状")}</button>
       <button id="proc-auto" type="button" class="as-btn"
@@ -134,7 +136,8 @@ export async function mount(el) {
   function match(it) {
     if (!query) return true;
     if (/^\d+$/.test(query)) return String(it.pid).startsWith(query);
-    return it.name.toLowerCase().includes(query);
+    const m = makeMatcher(query);
+    return m ? m(it.name) : true;
   }
 
   function cpuPct(it) {
@@ -303,7 +306,7 @@ export async function mount(el) {
   }
 
   searchEl.addEventListener("input", () => {
-    query = searchEl.value.trim().toLowerCase();
+    query = searchEl.value.trim();
     renderList();
   });
   modeBtn.addEventListener("click", () => {

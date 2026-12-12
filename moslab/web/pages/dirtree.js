@@ -26,6 +26,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
+import { makeMatcher } from "../textfilter.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -246,7 +247,7 @@ export async function mount(el) {
               <div id="dt-crumbs" class="dt-crumbs" role="navigation"></div>
               <input id="dt-filter" class="mono dt-filter" type="text" spellcheck="false"
                      placeholder="${translate("过滤名称")}"
-                     title="${translate("对已加载的树行按名称即时过滤")}">
+                     title="${translate("对已加载的树行按名称即时过滤；支持正则，无效时按普通文本")}">
             </div>
             <div id="dt-tree"></div>
           </div></div>
@@ -549,7 +550,7 @@ export async function mount(el) {
   });
 
   function applyTreeFilter() {
-    const q = $("dt-filter").value.trim().toLowerCase();
+    const q = $("dt-filter").value.trim();
     const tree = $("dt-tree");
     const wraps = [...tree.querySelectorAll(".dt-row-wrap")];
     const metaEl = $("dt-tree-meta");
@@ -558,7 +559,8 @@ export async function mount(el) {
       metaEl.textContent = tree.dataset.baseMeta || "";
       return;
     }
-    const selfHit = wraps.map((w) => (w.dataset.key || "").toLowerCase().includes(q));
+    const match = makeMatcher(q);
+    const selfHit = wraps.map((w) => match(w.dataset.key || ""));
     for (let i = wraps.length - 1; i >= 0; i--) {
       /* bottom-up: a parent stays when any loaded descendant stays */
       const w = wraps[i];

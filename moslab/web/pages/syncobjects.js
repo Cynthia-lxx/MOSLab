@@ -15,6 +15,7 @@ import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
+import { makeMatcher } from "../textfilter.js";
 
 function appear(el) {
   el.classList.remove("sc-appear");
@@ -68,6 +69,7 @@ export async function mount(el) {
         <div class="sync-typebar">
           <div class="sync-chips" id="sync-chips"></div>
           <input id="sync-proc-search" class="dbg-input" spellcheck="false"
+                 title="${translate("支持正则表达式，无效时按普通文本过滤")}"
                  placeholder="${translate("搜索进程名或 PID")}">
         </div>
         <div class="sync-procs" id="sync-procs">
@@ -123,7 +125,7 @@ export async function mount(el) {
   if (handed?.type === "process" && handed.payload) {
     const q = String(handed.payload.name || handed.payload.pid || "");
     searchEl.value = q;
-    procQuery = q.trim().toLowerCase();
+    procQuery = q.trim();
   }
 
   /* ================= Lab bench ================= */
@@ -202,7 +204,7 @@ export async function mount(el) {
     if (typeFilter && !(p.counts[typeFilter] > 0)) return false;
     if (!procQuery) return true;
     if (/^\d+$/.test(procQuery)) return String(p.pid).startsWith(procQuery);
-    return p.name.toLowerCase().includes(procQuery);
+    return makeMatcher(procQuery)(p.name);
   }
 
   function renderChips() {
@@ -359,7 +361,7 @@ export async function mount(el) {
   scanBtn.addEventListener("click", doScan);
 
   searchEl.addEventListener("input", () => {
-    procQuery = searchEl.value.trim().toLowerCase();
+    procQuery = searchEl.value.trim();
     renderProcs();
   });
 

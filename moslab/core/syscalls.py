@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import time
 from ctypes import wintypes
 from pathlib import Path
@@ -54,6 +55,14 @@ def _category_of(name: str) -> str:
 _CATEGORIES = ["nt", "zw", "win32k", "rtl", "ldr", "other"]
 
 
+def _search_hit(search: str, name: str) -> bool:
+    """Regex when the term compiles (case-insensitive), substring otherwise."""
+    try:
+        return re.search(search, name, re.IGNORECASE) is not None
+    except re.error:
+        return search.lower() in name.lower()
+
+
 def export_census(search: str | None = None, category: str | None = None,
                   offset: int = 0, limit: int = 400) -> dict[str, Any]:
     """Parse the local ntdll.dll export table, tally by category, and return filtered entries."""
@@ -69,7 +78,7 @@ def export_census(search: str | None = None, category: str | None = None,
         name = it.get("name") or ""
         cat = _category_of(name)
         counts[cat] = counts.get(cat, 0) + 1
-        if search and search.lower() not in name.lower():
+        if search and not _search_hit(search, name):
             continue
         if category and category != cat:
             continue

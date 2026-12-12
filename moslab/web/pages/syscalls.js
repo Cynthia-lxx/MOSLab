@@ -172,7 +172,8 @@ function renderDetail(el) {
 async function renderExports(root) {
   root.innerHTML = `
     <div class="sc-x-head">
-      <input id="sc-x-search" class="dbg-input" placeholder="${t("按名称过滤…")}" spellcheck="false" value="${esc(censusSearch)}">
+      <input id="sc-x-search" class="dbg-input" placeholder="${t("按名称过滤…")}" spellcheck="false" value="${esc(censusSearch)}"
+             title="${t("支持正则表达式，无效时按普通文本过滤")}">
       <div class="sc-chips" id="sc-x-chips"></div>
     </div>
     <div class="sc-x-meta" id="sc-x-meta">${t("加载中…")}</div>
