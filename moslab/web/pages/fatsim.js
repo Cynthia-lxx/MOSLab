@@ -22,6 +22,7 @@
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { icon } from "../icons.js";
+import { apiPost, pickPath } from "../api.js";
 import "../vendor/components/ui-slider/ui-slider.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
@@ -175,6 +176,35 @@ export async function mount(el) {
             </div>
           </div>
           <div class="ft-vs-log"></div>
+        </div></div>
+      </section>
+
+      <section class="sync-sec" id="ft-sec-iso">
+        <div class="sync-sec-head" data-sec="iso">
+          <h2>${translate("ISO 9660 实况解析")}</h2>
+          <span class="sync-sec-hint">${translate("真实镜像的 PVD 与目录记录逐字段")}</span>
+          <span class="sync-chevron" aria-hidden="true"></span>
+        </div>
+        <div class="sync-sec-body"><div class="sync-sec-inner">
+          <div class="ipc-controls">
+            <button type="button" class="as-btn ft-iso-pick" data-tip="${translate("选择本地 .iso 文件，只读解析（上限 2GB）")}">${translate("选择 .iso")}</button>
+            <span class="ft-iso-name mono"></span>
+          </div>
+          <div class="ft-iso-err"></div>
+          <div class="ft-iso" hidden>
+            <div class="ft-iso-pvd">
+              <div class="ft-iso-sub">${translate("主卷描述符 PVD")} <span class="mono">${translate("扇区 16")}</span></div>
+              <div class="kv-table ft-iso-scalars"></div>
+              <div class="ft-iso-hex"></div>
+              <div class="ft-iso-legend"></div>
+            </div>
+            <div class="ft-iso-right">
+              <div class="ft-iso-sub">${translate("目录树")}</div>
+              <div class="ft-iso-tree"></div>
+              <div class="ft-iso-sub">${translate("目录记录剖析")}</div>
+              <div class="ft-iso-rec"></div>
+            </div>
+          </div>
         </div></div>
       </section>
 
@@ -594,12 +624,14 @@ export async function mount(el) {
     return b;
   }
   function paintHex(b, fields) {
-    /* 16 bytes per row, byte spans carry field class + tooltip */
+    /* 16 bytes per row, byte spans carry field class + tooltip; any length */
+    const rows = Math.ceil(b.length / 16);
     let out = "";
-    for (let r = 0; r < 2; r++) {
+    for (let r = 0; r < rows; r++) {
       out += `<span class="ft-hexoff mono">${hex(r * 16, 2)}</span>`;
       for (let i = 0; i < 16; i++) {
         const off = r * 16 + i;
+        if (off >= b.length) break;
         const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
         out += `<span class="ft-hexb ${fld ? "f-" + fld.cls : ""}"
           title="${fld ? esc(fld.name + " · " + fld.tip) : ""}">${hex(b[off], 2)}</span>`;
@@ -806,8 +838,131 @@ export async function mount(el) {
   $(".ft-vs-unlink").addEventListener("click", vsUnlink);
   $(".ft-vs-clear").addEventListener("click", vsReset);
 
+  /* =====================================================================
+   * Section 4 — ISO 9660 live parsing (MOS 4.5.3)
+   * ===================================================================== */
+  const isoNameEl = el.querySelector(".ft-iso-name");
+  const isoErrEl = el.querySelector(".ft-iso-err");
+  const isoWrapEl = el.querySelector(".ft-iso");
+  const isoTreeEl = el.querySelector(".ft-iso-tree");
+  const isoRecEl = el.querySelector(".ft-iso-rec");
+  const isoPickBtn = el.querySelector(".ft-iso-pick");
+  let isoPath = null, isoData = null;
+  const isoExpanded = new Map();      /* lbn -> entries */
+  let isoSelectedLbn = -1, isoSelectedName = "";
+
+  async function isoLoad(path) {
+    isoPickBtn.disabled = true;
+    isoErrEl.textContent = "";
+    try {
+      isoPath = path;
+      isoData = await apiPost("/api/fs/iso/parse", { path });
+      isoExpanded.clear();
+      isoExpanded.set(isoData.rootLbn, isoData.root);
+      isoNameEl.textContent = `${isoData.path.split(/[\\/]/).pop()} · ${isoData.block} B/${translate("块")}`;
+      renderIsoScalars();
+      renderIsoPvd();
+      renderIsoTree();
+      isoRecEl.innerHTML = `<span class="ft-dir-note">${esc(translate("点击树行查看其目录记录"))}</span>`;
+      isoWrapEl.hidden = false;
+      pushLog(`<span class="mono">${esc(translate("ISO 解析"))}</span> ${esc(path.split(/[\\/]/).pop())} · ${isoData.root.length - 2} ${esc(translate("项"))}`);
+    } catch (err) {
+      isoErrEl.textContent = String(err?.message ?? err);
+      isoWrapEl.hidden = true;
+    } finally {
+      isoPickBtn.disabled = false;
+    }
+  }
+
+  function renderIsoScalars() {
+    const d = isoData;
+    const quoted = (f) => (d.pvd.fields.find((x) => x.name === f)?.tip ?? "").match(/^'([^']*)'/)?.[1] ?? "";
+    const rows = [
+      [translate("镜像大小"), `${d.sizeBytes} B`],
+      [translate("逻辑块大小"), `${d.block} B`],
+      [translate("根目录 LBN"), d.rootLbn],
+      [translate("卷标识"), quoted("Volume Identifier")],
+      [translate("系统标识"), quoted("System Identifier")],
+    ];
+    el.querySelector(".ft-iso-scalars").innerHTML =
+      rows.map((r) => `<div class="kv-row"><span>${esc(r[0])}</span><span class="mono">${esc(String(r[1]))}</span></div>`).join("");
+  }
+
+  function renderIsoPvd() {
+    const p = isoData.pvd;
+    el.querySelector(".ft-iso-hex").innerHTML = paintHex(p.hexBytes, p.fields);
+    el.querySelector(".ft-iso-legend").innerHTML = fieldLegend(p.fields);
+  }
+
+  function isoRow(entry, level) {
+    const open = entry.isDir && isoExpanded.has(entry.lbn);
+    const caret = entry.isDir
+      ? `<span class="ft-iso-caret">${open ? "▾" : "▸"}</span>`
+      : `<span class="ft-iso-caret sp"></span>`;
+    const dotCls = entry.name === "." || entry.name === ".." ? "" : (entry.isDir ? "c3" : "c0");
+    return `<div class="ft-iso-row${entry.isDir ? " dir" : ""}${entry.name === "." || entry.name === ".." ? " special" : ""}${isoSelectedLbn === entry.lbn && isoSelectedName === entry.name ? " sel" : ""}"
+      data-lbn="${entry.lbn}" data-name="${esc(entry.name)}" data-dir="${entry.isDir ? 1 : 0}"
+      style="padding-left: ${8 + level * 18}px" title="${esc(entry.name)} · LBN ${entry.lbn}">
+      ${caret}<i class="ft-logdot ${dotCls}"></i>
+      <span class="ft-iso-nm">${esc(entry.name)}</span>
+      <span class="mono ft-iso-meta">${entry.isDir ? esc(translate("目录")) : `${entry.size} B`} · LBN ${entry.lbn}</span>
+    </div>`;
+  }
+
+  function renderIsoTree() {
+    /* depth-first over expanded directories; dot entries stay hidden */
+    let html = "";
+    const walk = (lbn, level) => {
+      for (const e of (isoExpanded.get(lbn) ?? [])) {
+        if (e.name === "." || e.name === "..") continue;
+        html += isoRow(e, level);
+        if (e.isDir && isoExpanded.has(e.lbn)) walk(e.lbn, level + 1);
+      }
+    };
+    if (isoData) walk(isoData.rootLbn, 0);
+    isoTreeEl.innerHTML = html || `<span class="ft-dir-note">${esc(translate("空目录"))}</span>`;
+  }
+
+  isoTreeEl.addEventListener("click", async (e) => {
+    const row = e.target.closest(".ft-iso-row");
+    if (!row || !isoData) return;
+    const lbn = Number(row.dataset.lbn);
+    const isDir = row.dataset.dir === "1";
+    const name = row.dataset.name;
+    isoSelectedLbn = lbn; isoSelectedName = name;
+    /* the clicked entry's dissected record comes from the cached list */
+    let entry = null;
+    const findIn = (l) => { for (const x of (isoExpanded.get(l) ?? [])) {
+      if (x.name === "." || x.name === "..") continue;   /* dot entries point back up the tree */
+      if (x.name === name && x.lbn === lbn) entry = x;
+      if (isoExpanded.has(x.lbn) && x.isDir) findIn(x.lbn);
+    } };
+    findIn(isoData.rootLbn);
+    if (isDir && !isoExpanded.has(lbn) && entry) {
+      try {
+        const sub = await apiPost("/api/fs/iso/ls", { path: isoPath, lbn });
+        isoExpanded.set(lbn, sub.entries);
+        pushLog(`<span class="mono">${esc(translate("目录展开"))}</span> ${esc(name)} · ${sub.entries.length - 2} ${esc(translate("项"))}`);
+      } catch (err) {
+        isoErrEl.textContent = String(err?.message ?? err);
+      }
+    } else if (isDir && isoExpanded.has(lbn)) {
+      isoExpanded.delete(lbn);      /* collapse */
+    }
+    renderIsoTree();
+    if (entry && entry.name !== "." && entry.name !== "..") {
+      isoRecEl.innerHTML = `<div class="ft-dirent-tag mono">LBN ${entry.lbn} · ${esc(entry.name)}</div>` +
+        paintHex(entry.recBytes, entry.recFields) + fieldLegend(entry.recFields);
+    }
+  });
+
+  isoPickBtn.addEventListener("click", async () => {
+    const p = await pickPath("file");
+    if (p) isoLoad(p);
+  });
+
   /* ---- exclusive-free accordion (sections are mid-height: independent) ---- */
-  const sections = { volume: $("#ft-sec-volume"), dirent: $("#ft-sec-dirent"), vs: $("#ft-sec-vs") };
+  const sections = { volume: $("#ft-sec-volume"), dirent: $("#ft-sec-dirent"), vs: $("#ft-sec-vs"), iso: $("#ft-sec-iso") };
   el.querySelectorAll(".sync-sec-head[data-sec]").forEach((head) => {
     head.addEventListener("click", () => {
       const key = head.dataset.sec;

@@ -194,3 +194,23 @@ def post_symlink(body: _LinkBody):
 @router.post("/links/junction")
 def post_junction(body: _LinkBody):
     return fs.create_junction(body.link, body.target)
+
+
+# ---------------------------------------------------------------- fatsim ISO 9660 (MOS 4.5.3)
+
+from moslab.core import iso9660   # noqa: E402  (thin forwarding module)
+
+
+class _IsoLsBody(BaseModel):
+    path: str
+    lbn: int
+
+
+@router.post("/iso/parse")
+def post_iso_parse(body: _PathBody):
+    return iso9660.parse(body.path)
+
+
+@router.post("/iso/ls")
+def post_iso_ls(body: _IsoLsBody):
+    return iso9660.ls(body.path, body.lbn)
