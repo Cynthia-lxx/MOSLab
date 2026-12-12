@@ -72,6 +72,7 @@ export const NAV_TREE = [
     labelKey: "nav.fs",
     children: [
       { route: "fileattr", ico: "file-info", labelKey: "nav.fs.fileattr" },
+      { route: "dirtree", ico: "route", labelKey: "nav.fs.dirtree" },
     ],
   },
   {

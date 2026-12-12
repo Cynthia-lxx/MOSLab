@@ -3,7 +3,9 @@
 forwarding, same pattern as api/vmpaging.py). Meta/streams/links/mft are
 millisecond-scale reads. The experiment endpoints mutate files the user
 picked (the frontend confirms before calling) and keep exactly one held
-handle server-side.
+handle server-side. The dir/resolve/dirops/links endpoints serve the
+dirtree page (MOS 4.2 + 4.3.4): one-level listing, per-component path
+resolution, confirmed directory operations and the three sharing forms.
 """
 from typing import Optional
 
@@ -117,3 +119,69 @@ def post_write(body: _WriteBody):
 @router.get("/experiment/read")
 def get_read(path: str = Query(...), offset: int = Query(0), length: int = Query(fs.READ_WINDOW_MAX)):
     return fs.read_bytes(path, offset, length)
+
+
+# ---------------------------------------------------------------- dirtree (MOS 4.2 + 4.3.4)
+
+@router.get("/dir")
+def get_dir(path: str = Query(...), limit: int = Query(fs.DIR_LIST_MAX)):
+    return fs.list_dir(path, limit)
+
+
+class _ResolveBody(BaseModel):
+    base: str
+    rel: str = ""
+
+
+@router.post("/resolve")
+def post_resolve(body: _ResolveBody):
+    return fs.resolve_path(body.base, body.rel)
+
+
+class _PathBody(BaseModel):
+    path: str
+
+
+@router.post("/dirops/mkdir")
+def post_mkdir(body: _PathBody):
+    return fs.mkdir(body.path)
+
+
+@router.post("/dirops/rmdir")
+def post_rmdir(body: _PathBody):
+    return fs.rmdir(body.path)
+
+
+class _RenameBody(BaseModel):
+    src: str
+    dst: str
+
+
+@router.post("/dirops/rename")
+def post_rename(body: _RenameBody):
+    return fs.rename(body.src, body.dst)
+
+
+@router.post("/dirops/delete")
+def post_delete(body: _PathBody):
+    return fs.delete_entry(body.path)
+
+
+class _LinkBody(BaseModel):
+    target: str
+    link: str
+
+
+@router.post("/links/hardlink")
+def post_hardlink(body: _LinkBody):
+    return fs.create_hardlink(body.target, body.link)
+
+
+@router.post("/links/symlink")
+def post_symlink(body: _LinkBody):
+    return fs.create_symlink(body.target, body.link)
+
+
+@router.post("/links/junction")
+def post_junction(body: _LinkBody):
+    return fs.create_junction(body.link, body.target)

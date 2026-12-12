@@ -17,11 +17,18 @@
 - Experiment primitives for the lab section: one held handle with a chosen
   share mode (hold/probe/release), LockFileEx region lock/unlock with
   read-conflict probes, and seek-write / set-end / read-back byte operations.
+- Directory tree / path lab (MOS 4.2 + 4.3.4, live): one-level list_dir with
+  badge inputs (reparse tag from the find data, link count via one
+  attribute-only handle per entry, single-level cap), per-component
+  resolve_path with GetFullPathNameW / GetFinalPathNameByHandle contrast,
+  mkdir / rmdir / rename wrappers, and the three sharing forms
+  (CreateHardLinkW / CreateSymbolicLinkW / mount-point junction).
 """
 from __future__ import annotations
 
 import ctypes
 import os
+import struct
 import threading
 from ctypes import wintypes
 from datetime import datetime, timedelta, timezone
@@ -52,12 +59,32 @@ LOCKFILE_EXCLUSIVE_LOCK = 0x2
 
 FSCTL_GET_REPARSE_POINT = 0x000900A8
 FSCTL_GET_NTFS_FILE_RECORD = 0x00090068
+FSCTL_SET_REPARSE_POINT = 0x000900E8   # function 58 << 2, mirrors GET (42 << 2 = 0x900A8)
 IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 IO_REPARSE_TAG_SYMLINK = 0xA000000C
+
+INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+SYMBOLIC_LINK_FLAG_FILE = 0
+SYMBOLIC_LINK_FLAG_DIRECTORY = 0x1
+SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE = 0x2
 
 ERROR_SHARING_VIOLATION = 32
 ERROR_LOCK_VIOLATION = 33
 ERROR_MORE_DATA = 234
+ERROR_NOT_SAME_DEVICE = 17
+ERROR_FILE_EXISTS = 80
+ERROR_ALREADY_EXISTS = 183
+ERROR_DIR_NOT_EMPTY = 145
+ERROR_PRIVILEGE_NOT_HELD = 1314
+
+# win32 code → machine-readable kind for the directory/link operations
+_OP_ERRORS = {
+    2: "not_found", 3: "not_found", 5: "access_denied",
+    ERROR_NOT_SAME_DEVICE: "not_same_volume",
+    ERROR_FILE_EXISTS: "already_exists", ERROR_ALREADY_EXISTS: "already_exists",
+    ERROR_DIR_NOT_EMPTY: "dir_not_empty", ERROR_PRIVILEGE_NOT_HELD: "privilege",
+    206: "name_too_long",
+}
 
 FILE_TYPE_NAMES = {1: "DISK", 2: "CHAR", 3: "PIPE", 4: "REMOTE"}
 
@@ -219,6 +246,32 @@ kernel32.SetEndOfFile.argtypes = (wintypes.HANDLE,)
 kernel32.SetEndOfFile.restype = wintypes.BOOL
 shell32.IsUserAnAdmin.argtypes = ()
 shell32.IsUserAnAdmin.restype = wintypes.BOOL
+kernel32.FindFirstFileW.argtypes = (
+    wintypes.LPCWSTR, ctypes.POINTER(wintypes.WIN32_FIND_DATAW),
+)
+kernel32.FindFirstFileW.restype = wintypes.HANDLE
+kernel32.FindNextFileW.argtypes = (
+    wintypes.HANDLE, ctypes.POINTER(wintypes.WIN32_FIND_DATAW),
+)
+kernel32.FindNextFileW.restype = wintypes.BOOL
+kernel32.FindClose.argtypes = (wintypes.HANDLE,)
+kernel32.FindClose.restype = wintypes.BOOL
+kernel32.GetFileAttributesW.argtypes = (wintypes.LPCWSTR,)
+kernel32.GetFileAttributesW.restype = wintypes.DWORD
+kernel32.CreateDirectoryW.argtypes = (wintypes.LPCWSTR, wintypes.LPVOID)
+kernel32.CreateDirectoryW.restype = wintypes.BOOL
+kernel32.RemoveDirectoryW.argtypes = (wintypes.LPCWSTR,)
+kernel32.RemoveDirectoryW.restype = wintypes.BOOL
+kernel32.MoveFileExW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
+kernel32.MoveFileExW.restype = wintypes.BOOL
+kernel32.CreateHardLinkW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPVOID)
+kernel32.CreateHardLinkW.restype = wintypes.BOOL
+kernel32.CreateSymbolicLinkW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
+kernel32.CreateSymbolicLinkW.restype = wintypes.BOOL
+kernel32.GetFullPathNameW.argtypes = (
+    wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.LPWSTR),
+)
+kernel32.GetFullPathNameW.restype = wintypes.DWORD
 
 # ---------------------------------------------------------------- helpers
 
@@ -268,6 +321,10 @@ def _win32_open_error(code: int) -> str:
     if code == ERROR_SHARING_VIOLATION:
         return "sharing_violation"
     return "open_failed"
+
+
+def _op_error(code: int) -> str:
+    return _OP_ERRORS.get(code, "op_failed")
 
 
 def _decode_attrs(raw: int) -> list[str]:
@@ -961,3 +1018,302 @@ def pick(kind: str = "file") -> dict:
                 ole32.CoUninitialize()
     finally:
         _picker_lock.release()
+
+
+# ---------------------------------------------------------------- directory tree / path lab (dirtree)
+
+DIR_LIST_MAX = 200   # single-level cap: one user-triggered expand per call, never a drive walk
+
+
+def _probe_attrs(path: str) -> int | None:
+    """GetFileAttributesW, or None when the path does not resolve."""
+    v = kernel32.GetFileAttributesW(path)
+    return None if v == INVALID_FILE_ATTRIBUTES else v
+
+
+def _dir_entry(parent: str, data) -> dict:
+    """Badge inputs for one find-data record: attributes, reparse tag (the
+    find data carries it in dwReserved0, no extra call), link count via one
+    attribute-only handle; reparse entries open without following."""
+    attrs = data.dwFileAttributes
+    is_dir = bool(attrs & 0x10)
+    name = data.cFileName
+    entry: dict = {
+        "name": name,
+        "is_dir": is_dir,
+        "size": 0 if is_dir else (data.nFileSizeHigh << 32) | data.nFileSizeLow,
+        "attributes": {"raw": f"0x{attrs:08X}", "flags": _decode_attrs(attrs)},
+        "times": {
+            "creation": _ft_to_iso(data.ftCreationTime),
+            "last_write": _ft_to_iso(data.ftLastWriteTime),
+        },
+    }
+    if attrs & 0x400:
+        tag = data.dwReserved0
+        kind = {IO_REPARSE_TAG_MOUNT_POINT: "junction",
+                IO_REPARSE_TAG_SYMLINK: "symlink"}.get(tag, "other")
+        entry["reparse"] = {"tag": f"0x{tag:08X}", "kind": kind}
+    full = os.path.join(parent, name)
+    flags = FILE_FLAG_BACKUP_SEMANTICS | (FILE_FLAG_OPEN_REPARSE_POINT if attrs & 0x400 else 0)
+    h, err = _open_meta(full, flags)
+    if h is None:
+        entry["handle_error"] = {"win32": err, "kind": _win32_open_error(err)}
+    else:
+        try:
+            info = BY_HANDLE_FILE_INFORMATION()
+            if kernel32.GetFileInformationByHandle(h, ctypes.byref(info)):
+                entry["link_count"] = info.nNumberOfLinks
+        finally:
+            kernel32.CloseHandle(h)
+    return entry
+
+
+def list_dir(path: str, limit: int = DIR_LIST_MAX) -> dict:
+    """One directory level, directories first, names case-insensitive. Each
+    expand is a user-triggered call and carries at most DIR_LIST_MAX badge
+    lookups (one attribute handle per listed entry); the truncated flag
+    states how many more exist beyond the cap."""
+    p = _norm(path)
+    limit = max(1, min(int(limit or DIR_LIST_MAX), DIR_LIST_MAX))
+    if not os.path.isdir(p):
+        raise NotFoundError("The directory does not exist", {"path": p})
+    data = wintypes.WIN32_FIND_DATAW()
+    h = kernel32.FindFirstFileW(os.path.join(p, "*"), ctypes.byref(data))
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        raise MoslabError(_op_error(code) if code in _OP_ERRORS else "query_failed",
+                          "FindFirstFileW failed", {"win32": code, "path": p})
+    entries: list[dict] = []
+    scanned = 0
+    try:
+        while True:
+            name = data.cFileName
+            if name not in (".", ".."):
+                scanned += 1
+                if len(entries) < limit:
+                    entries.append(_dir_entry(p, data))
+            if not kernel32.FindNextFileW(h, ctypes.byref(data)):
+                break
+    finally:
+        kernel32.FindClose(h)
+    entries.sort(key=lambda e: (not e["is_dir"], e["name"].casefold()))
+    return {"path": p, "entries": entries, "scanned": scanned,
+            "truncated": scanned > len(entries), "limit": limit}
+
+
+def resolve_path(base: str, rel: str) -> dict:
+    """Per-component resolution of a relative path (MOS 4.2.3): '.' stays,
+    '..' climbs (staying at the drive root is reported), a junction/symlink
+    component jumps to its substitute name, a missing component keeps
+    synthesizing and is flagged. Live contrast: GetFullPathNameW (pure string
+    synthesis, never touches the disk) vs GetFinalPathNameByHandle (kernel
+    canonical form of where the walk actually landed)."""
+    b = _norm(base)
+    if not os.path.isdir(b):
+        raise NotFoundError("The base directory does not exist", {"path": b})
+    cur = b
+    steps: list[dict] = [{"action": "start", "component": b, "path": b}]
+    for comp in (rel or "").replace("/", "\\").split("\\"):
+        if not comp or comp == ".":
+            if comp:
+                steps.append({"action": "stay", "component": comp, "path": cur})
+            continue
+        if comp == "..":
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                steps.append({"action": "root", "component": comp, "path": cur})
+            else:
+                cur = parent
+                steps.append({"action": "up", "component": comp, "path": cur})
+            continue
+        nxt = os.path.join(cur, comp)
+        attrs = _probe_attrs(nxt)
+        if attrs is None:
+            steps.append({"action": "missing", "component": comp, "path": nxt})
+            cur = nxt
+        elif attrs & 0x400:
+            info = reparse_info(nxt)
+            cur = info.get("substitute") or nxt
+            # reparse_info spells a mount point "mount_point"; the tree badges
+            # and these actions share the friendlier junction/symlink wording
+            if info.get("tag") == "0xA0000003":
+                act = "junction"
+            elif info.get("tag") == "0xA000000C":
+                act = "symlink"
+            else:
+                act = "reparse"
+            steps.append({"action": act, "component": comp,
+                          "path": nxt, "followed": cur})
+        else:
+            cur = nxt
+            steps.append({"action": "enter" if attrs & 0x10 else "file",
+                          "component": comp, "path": cur})
+    joined = os.path.join(b, rel) if (rel or "").strip() else b
+    fullpath = ""
+    n = kernel32.GetFullPathNameW(joined, 0, None, None)
+    if n:
+        buf = ctypes.create_unicode_buffer(n)
+        if kernel32.GetFullPathNameW(joined, n, buf, None):
+            fullpath = buf.value
+    final, final_error = "", None
+    if _probe_attrs(cur) is None:
+        final_error = {"kind": "not_found"}
+    else:
+        h, err = _open_meta(cur)
+        if h is None:
+            final_error = {"kind": _win32_open_error(err), "win32": err}
+        else:
+            try:
+                m = kernel32.GetFinalPathNameByHandleW(h, None, 0, 0)
+                if m:
+                    fbuf = ctypes.create_unicode_buffer(m)
+                    if kernel32.GetFinalPathNameByHandleW(h, fbuf, m, 0):
+                        final = fbuf.value.replace("\\\\?\\", "")
+            finally:
+                kernel32.CloseHandle(h)
+    return {"base": b, "rel": rel, "steps": steps, "synthesized": cur,
+            "fullpath": fullpath, "final": final, "final_error": final_error}
+
+
+def mkdir(path: str) -> dict:
+    p = _norm(path)
+    if not kernel32.CreateDirectoryW(p, None):
+        code = _win_err()
+        raise MoslabError(_op_error(code), "CreateDirectoryW failed",
+                          {"win32": code, "path": p})
+    return {"created": p, "kind": "directory"}
+
+
+def rmdir(path: str) -> dict:
+    p = _norm(path)
+    if not os.path.isdir(p):
+        raise NotFoundError("The directory does not exist", {"path": p})
+    if not kernel32.RemoveDirectoryW(p):
+        code = _win_err()
+        raise MoslabError(_op_error(code), "RemoveDirectoryW failed",
+                          {"win32": code, "path": p})
+    return {"removed": p, "kind": "directory"}
+
+
+def rename(src: str, dst: str) -> dict:
+    s = _norm(src)
+    d = _norm(dst)
+    if s == d:
+        raise InvalidPathError("Source and destination are the same path")
+    if not os.path.exists(s):
+        raise NotFoundError("The source path does not exist", {"path": s})
+    if not kernel32.MoveFileExW(s, d, 0):   # no REPLACE_EXISTING: an existing target is refused
+        code = _win_err()
+        raise MoslabError(_op_error(code), "MoveFileExW failed",
+                          {"win32": code, "src": s, "dst": d})
+    return {"from": s, "to": d, "kind": "renamed"}
+
+
+def create_hardlink(target: str, link: str) -> dict:
+    """Hard share (MOS 4.3.4): a second directory entry for the same file
+    (same FileIndex, link count +1). Same-volume only; files only."""
+    t = _norm(target)
+    l = _norm(link)
+    if not os.path.isfile(t):
+        raise NotFoundError("The target file does not exist", {"path": t})
+    if not kernel32.CreateHardLinkW(l, t, None):
+        code = _win_err()
+        raise MoslabError(_op_error(code), "CreateHardLinkW failed",
+                          {"win32": code, "link": l, "target": t})
+    return {"kind": "hardlink", "link": l, "target": t}
+
+
+def create_symlink(target: str, link: str) -> dict:
+    """Symbolic share (MOS 4.3.4). The unprivileged-create flag needs a
+    developer-mode system; pre-1703 systems grant the privilege to admins,
+    so a 1314 failure retries once without the flag."""
+    t = _norm(target)
+    l = _norm(link)
+    if not os.path.exists(t):
+        raise NotFoundError("The target path does not exist", {"path": t})
+    flag = SYMBOLIC_LINK_FLAG_DIRECTORY if os.path.isdir(t) else SYMBOLIC_LINK_FLAG_FILE
+    if not kernel32.CreateSymbolicLinkW(l, t, flag | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE):
+        code = _win_err()
+        if code != ERROR_PRIVILEGE_NOT_HELD:
+            raise MoslabError(_op_error(code), "CreateSymbolicLinkW failed",
+                              {"win32": code, "link": l, "target": t})
+        if not kernel32.CreateSymbolicLinkW(l, t, flag):
+            code = _win_err()
+            raise MoslabError(_op_error(code), "CreateSymbolicLinkW failed",
+                              {"win32": code, "link": l, "target": t})
+    return {"kind": "symlink", "link": l, "target": t,
+            "directory": flag == SYMBOLIC_LINK_FLAG_DIRECTORY}
+
+
+def create_junction(link: str, target: str) -> dict:
+    """Directory junction (mount-point reparse): the substitute name is
+    \\\\??\\ + target, written with FSCTL_SET_REPARSE_POINT on an opened
+    (non-following) handle. The link directory is created empty here."""
+    t = _norm(target)
+    l = _norm(link)
+    if not os.path.isdir(t):
+        raise NotFoundError("The target directory does not exist", {"path": t})
+    created_here = False
+    if os.path.isdir(l):
+        if any(os.scandir(l)):
+            raise MoslabError("dir_not_empty", "The link directory is not empty", {"path": l})
+    elif os.path.exists(l):
+        raise MoslabError("already_exists", "The link path exists and is not a directory",
+                          {"path": l})
+    else:
+        if not kernel32.CreateDirectoryW(l, None):
+            code = _win_err()
+            raise MoslabError(_op_error(code), "CreateDirectoryW failed",
+                              {"win32": code, "path": l})
+        created_here = True
+    sub = "\\\\??\\" + t
+    sub_buf = sub.encode("utf-16-le") + b"\x00\x00"
+    data_len = 8 + len(sub_buf)   # 4 offset/count fields + path buffer
+    buf = struct.pack("<IHH", IO_REPARSE_TAG_MOUNT_POINT, data_len, 0)
+    buf += struct.pack("<HHHH", 0, len(sub_buf) - 2, len(sub_buf), 0)
+    buf += sub_buf
+    h = kernel32.CreateFileW(
+        l, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None,
+    )
+    if h == INVALID_HANDLE or h is None:
+        code = _win_err()
+        if created_here:
+            kernel32.RemoveDirectoryW(l)   # don't leave an empty stub behind
+        raise MoslabError(_op_error(code), "The link directory cannot be opened",
+                          {"win32": code, "path": l})
+    try:
+        ret = wintypes.DWORD()
+        if not kernel32.DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, buf, len(buf),
+                                        None, 0, ctypes.byref(ret), None):
+            code = _win_err()
+            # win32 1 (invalid function) shows up on volumes without reparse
+            # support and in environments that intercept this FSCTL; reading
+            # and resolving junctions is unaffected there
+            kind = "op_unsupported" if code == 1 else _op_error(code)
+            if created_here:
+                kernel32.RemoveDirectoryW(l)   # don't leave an empty stub behind
+            raise MoslabError(kind, "FSCTL_SET_REPARSE_POINT failed",
+                              {"win32": code, "path": l})
+    finally:
+        kernel32.CloseHandle(h)
+    return {"kind": "junction", "link": l, "target": t}
+
+
+def delete_entry(path: str) -> dict:
+    """Remove one link or empty directory (DeleteFileW / RemoveDirectoryW);
+    never recursive, so a non-empty directory refuses with dir_not_empty."""
+    p = _norm(path)
+    if os.path.isdir(p):
+        if not kernel32.RemoveDirectoryW(p):
+            code = _win_err()
+            raise MoslabError(_op_error(code), "RemoveDirectoryW failed",
+                              {"win32": code, "path": p})
+        return {"removed": p, "kind": "directory"}
+    if not os.path.lexists(p):
+        raise NotFoundError("The path does not exist", {"path": p})
+    if not kernel32.DeleteFileW(p):
+        code = _win_err()
+        raise MoslabError(_op_error(code), "DeleteFileW failed",
+                          {"win32": code, "path": p})
+    return {"removed": p, "kind": "file"}

@@ -112,6 +112,7 @@ export async function mount(el) {
         <button id="fa-pick" type="button" class="as-btn" data-tip="${esc(translate("弹出系统文件选择对话框，选中路径自动填入并查档"))}">${translate("选择")}</button>
         <button id="fa-pickdir" type="button" class="as-btn" data-tip="${esc(translate("弹出系统目录选择对话框，选中路径自动填入并查档"))}">${translate("目录")}</button>
         <button id="fa-go" type="button" class="as-btn" data-tip="${translate("聚合本页全部元数据")}">${translate("查档")}</button>
+        <button id="fa-send" type="button" class="as-btn" data-tip="${translate("把当前路径发送到目录与路径等其他页面")}">${translate("发送")}</button>
         <span id="fa-err" class="vmp-err"></span>
       </div>
       <div id="fa-empty" class="panel placeholder-panel">
@@ -243,6 +244,8 @@ export async function mount(el) {
     }
     curPath = meta.path;
     pathInput.value = curPath;
+    // the Send button carries the live path (handoff targets read it per click)
+    $("fa-send").dataset.send = JSON.stringify({ type: "path", payload: { path: curPath } });
     $("fa-empty").style.display = "none";
     $("fa-cards").style.display = "";
     mftLoaded = false;

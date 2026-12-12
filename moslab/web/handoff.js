@@ -58,9 +58,10 @@ export const TARGETS = {
     { feature: "vmpaging", labelKey: "nav.mm.vmpaging" },
   ],
   // File path (dirtree rows / fileattr dossier); the fs pages consume it
-  // (prefill + query right away; dirtree appends itself as a sender later)
+  // (prefill + query right away)
   path: [
     { feature: "fileattr", labelKey: "nav.fs.fileattr" },
+    { feature: "dirtree", labelKey: "nav.fs.dirtree" },
   ],
   // Process image / file path → future features like a PE analyzer append here:
   // image: [{ feature: "peviewer", labelKey: "nav.b.pe" }],
