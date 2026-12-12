@@ -3666,6 +3666,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* ==== fileattr (fs) page ==== */
 .page--fileattr { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .page--fileattr .sync-sec { flex: 0 0 auto; }
+.page--dirtree { overflow-y: auto; }   /* same pattern: a tall tree listing scrolls the page */
+.page--dirtree .sync-sec { flex: 0 0 auto; }
 .fa-wrap { display: flex; flex-direction: column; min-height: 0; }
 .fa-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
 .fa-row input {
