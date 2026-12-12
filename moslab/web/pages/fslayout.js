@@ -19,6 +19,7 @@
  */
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
+import { icon } from "../icons.js";
 import "../vendor/components/ui-slider/ui-slider.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
@@ -192,14 +193,30 @@ export async function mount(el) {
         </div></div>
       </section>
 
-      <section class="panel wlb-sec">
-        <div class="wlb-sec-head"><h3>${translate("操作日志")}</h3></div>
-        <div id="fl-log" class="wlb-log"></div>
-      </section>
+    </div>
+
+    <button type="button" id="fl-logbtn" class="fl-logbtn" data-tip="${translate("操作日志")}">
+      ${icon("history")}<b id="fl-logcount" class="mono">0</b>
+    </button>
+    <div id="fl-logpop" class="fl-logpop" role="dialog" aria-label="${translate("操作日志")}">
+      <div class="fl-logpop-head">
+        <h3>${translate("操作日志")}</h3>
+        <button type="button" class="fl-logpop-x" data-tip="${translate("关闭")}" aria-label="${translate("关闭")}">×</button>
+      </div>
+      <div id="fl-log" class="wlb-log"></div>
     </div>`;
 
   const wrapEl = el.querySelector(".wlb-wrap");
   const logEl = el.querySelector("#fl-log");
+  const logBtn = el.querySelector("#fl-logbtn");
+  const logPop = el.querySelector("#fl-logpop");
+  const logCount = el.querySelector("#fl-logcount");
+  el.querySelector(".fl-logpop-x").addEventListener("click", () => toggleLog(false));
+  logBtn.addEventListener("click", () => toggleLog());
+  function toggleLog(open = !logPop.classList.contains("on")) {
+    logPop.classList.toggle("on", open);
+    logBtn.classList.toggle("on", open);
+  }
 
   const $ = (sel) => el.querySelector(sel);
 
@@ -766,11 +783,18 @@ export async function mount(el) {
     return "";
   }
 
-  /* ---- log ---- */
+  /* ---- log (floating overlay panel, newest first, incremental prepend) ---- */
   function pushLog(text) {
     logs.unshift(text);
     if (logs.length > 30) logs.pop();
-    logEl.innerHTML = logs.map((x) => `<div class="wlb-log-row">${x}</div>`).join("");
+    logEl.insertAdjacentHTML("afterbegin", `<div class="wlb-log-row">${text}</div>`);
+    if (logEl.children.length > 30) logEl.lastElementChild.remove();
+    logCount.textContent = logs.length;
+    if (!logPop.classList.contains("on")) {   // closed: flash the FAB badge
+      logBtn.classList.remove("ding");
+      void logBtn.offsetWidth;
+      logBtn.classList.add("ding");
+    }
   }
 
   /* ---- controls (ipc paradigm) ---- */
@@ -788,7 +812,7 @@ export async function mount(el) {
     steps = 0;
     buildCells();
     states.forEach((st, li) => paintRow(rows[li], st));
-    if (freshLog) { logs.length = 0; logEl.innerHTML = ""; }
+    if (freshLog) { logs.length = 0; logEl.innerHTML = ""; logCount.textContent = "0"; }
   }
 
   playBtn.addEventListener("click", () => {
@@ -879,7 +903,7 @@ export async function mount(el) {
     buildSegRow();
     paintBuf();
     paintWa();
-    if (freshLog) { logs.length = 0; logEl.innerHTML = ""; }
+    if (freshLog) { logs.length = 0; logEl.innerHTML = ""; logCount.textContent = "0"; }
   }
 
   function buildSegRow() {

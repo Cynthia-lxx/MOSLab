@@ -3846,11 +3846,50 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .page--fslayout .sync-sec.open .sync-sec-body { flex: 1 1 auto; min-height: 0; }
 .page--fslayout .sync-sec.open .sync-sec-inner { overflow-y: auto; }
 .page--fslayout .sync-sec-inner > * { flex: 0 0 auto; }
-.page--fslayout .panel.wlb-sec { flex: 0 1 auto; min-height: 80px; }
-/* the log grows with content up to a cap (never a tall fixed block); the open
-   section above takes basis 0, so it absorbs the log's growth smoothly and
-   still has room for all five rows */
-.page--fslayout #fl-log { max-height: 150px; overflow-y: auto; }
+/* floating operation log: FAB (badge = entry count) + overlay panel bottom-right;
+   the log lives out of the document flow, so page content never reflows */
+.fl-logbtn {
+  position: fixed; right: 18px; bottom: 18px; z-index: 9997;
+  width: 40px; height: 40px; padding: 0; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--ui-surface, #1e1e1e); border: 1px solid var(--ui-border, #2a2a2a);
+  color: var(--ui-text, #ccc); cursor: pointer;
+  transition: background-color calc(150ms * var(--motion-scale, 1)) ease,
+              border-color calc(150ms * var(--motion-scale, 1)) ease,
+              box-shadow calc(150ms * var(--motion-scale, 1)) ease;
+}
+.fl-logbtn svg { width: 19px; height: 19px; }
+.fl-logbtn:hover { border-color: var(--ui-accent); }
+.fl-logbtn.on { color: var(--ui-accent); border-color: var(--ui-accent); }
+.fl-logbtn b {
+  position: absolute; top: -7px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 9px; background: var(--ui-accent); color: #fff;
+  font-size: 10px; line-height: 17px; text-align: center; font-weight: 600;
+}
+.fl-logbtn.ding { animation: fl-ding calc(150ms * var(--motion-scale, 1)) ease-out; }
+@keyframes fl-ding { from { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ui-accent) 30%, transparent); } }
+
+.fl-logpop {
+  position: fixed; right: 18px; bottom: 70px; z-index: 9997;
+  width: min(460px, calc(100vw - 36px)); max-height: min(380px, 45vh);
+  display: flex; flex-direction: column;
+  background: var(--ui-surface, #1e1e1e); border: 1px solid var(--ui-border, #2a2a2a);
+  border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  opacity: 0; transform: translateY(8px) scale(0.97); transform-origin: bottom right;
+  pointer-events: none;
+  transition: opacity calc(150ms * var(--motion-scale, 1)) ease,
+              transform calc(150ms * var(--motion-scale, 1)) ease-out;
+}
+.fl-logpop.on { opacity: 1; transform: none; pointer-events: auto; }
+.fl-logpop-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 8px; }
+.fl-logpop-head h3 { margin: 0; font-size: 12.5px; }
+.fl-logpop-x {
+  background: none; border: none; padding: 2px 6px; cursor: pointer;
+  color: var(--ui-text-muted, #888); font-size: 15px; line-height: 1;
+  transition: color calc(120ms * var(--motion-scale, 1)) ease;
+}
+.fl-logpop-x:hover { color: var(--ui-text, #ccc); }
+.fl-logpop .wlb-log { margin-top: 0; padding: 0 14px 12px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
 .fl-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; min-height: 0; }
 .fl-chips { margin: 0 0 6px 150px; }
 /* fixed badge slot: long verdicts ellipsize (full text on hover) instead of

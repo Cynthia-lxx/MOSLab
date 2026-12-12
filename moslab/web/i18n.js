@@ -1079,6 +1079,7 @@ const DICTS = {
     "私有页": "Private",
     "I&D 扫描完成": "I&D scan done",
     "操作日志": "Operation Log",
+    "关闭": "Close",
     "已刷新": "Refreshed",
     "页面就绪": "Page ready",
     "EmptyWorkingSet，把目标进程的工作集页面交还给系统": "EmptyWorkingSet hands the target process's working-set pages back to the system",
