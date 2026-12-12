@@ -3,6 +3,22 @@
 # PLAY with your Windows
 **Whether you're someone interested in Windows, an OS researcher, or just a computer enthusiast, here you'll find most of the tools you need to work on Windows.**
 
+## Screenshots
+
+![Win32 API page, export list and a composed call sequence](/assets/win32api.png)
+![Free-memory allocator lab, four allocation policies and their fragmentation over time](/assets/memalloc.png)
+![Address space page, region table and a hex dump with the inspector card open](/assets/addressspace.png)
+
+<details>
+<summary><strong>More screenshots</strong></summary>
+
+![Inspector card over a displayed number, radix, bytes and bit patterns](/assets/inspector.png)
+![Priority lab, priority class, processor affinity and per-thread priorities](/assets/scheduling.png)
+![TLB speedup comparison, effective access time with and without TLB](/assets/vmpaging.png)
+![Working-set lab, fault rate before and after a trim](/assets/wslab.png)
+
+</details>
+
 ## Features
 
 MOSLab is a local lab for watching Windows work. Every page talks to the real operating
