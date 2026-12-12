@@ -276,16 +276,41 @@ def _relaunch(no_console: bool) -> None:
     os._exit(0)
 
 
+def _set_window_icon(form) -> None:
+    """Explicit WM_SETICON with the brand icon.
+
+    WinForms registers Form.Icon on the window *class* only, leaving the
+    window icon (WM_GETICON) empty, so the title bar and Alt-Tab fall back
+    to a generic glyph. Push big+small HICONs so Alt-Tab shows the brand
+    artwork. The Win11 taskbar button ignores all of this — it resolves its
+    icon from the process exe's embedded resources (see
+    scripts/make_dev_launcher.py). LoadImageW picks the DPI-fitting size
+    straight from the multi-size ICO."""
+    user32 = ctypes.windll.user32
+    WM_SETICON, IMAGE_ICON, LR_LOADFROMFILE = 0x80, 1, 0x10
+    hwnd = int(form.Handle.ToInt64())
+    for wparam, metric in ((1, 49), (0, 50)):   # ICON_BIG=SM_CXICON, ICON_SMALL=SM_CXSMICON
+        size = user32.GetSystemMetrics(metric)
+        hicon = user32.LoadImageW(None, str(ICON), IMAGE_ICON, size, size, LR_LOADFROMFILE)
+        if hicon:
+            user32.SendMessageW(hwnd, WM_SETICON, wparam, hicon)
+
+
 def _hide_titlebar_icon(window) -> None:
-    """Hide the title bar icon on the UI thread after the window is shown (taskbar icon keeps Form.Icon)."""
+    """Hide the title bar icon and push the brand icon on the UI thread after
+    the window is shown."""
     window.events.shown.wait(10)
     form = window.native
     if form is None:
         return
 
-    def _hide() -> None:
+    def _apply() -> None:
         try:
             form.ShowIcon = False
+        except Exception:
+            pass
+        try:
+            _set_window_icon(form)
         except Exception:
             pass
 
@@ -293,11 +318,11 @@ def _hide_titlebar_icon(window) -> None:
         from System import Func, Type
 
         if form.InvokeRequired:
-            form.Invoke(Func[Type](_hide))
+            form.Invoke(Func[Type](_apply))
         else:
-            _hide()
+            _apply()
     except Exception:
-        _hide()
+        _apply()
 
 
 def _splash_watchdog(api: ClientApi, timeout_s: float = 25.0) -> None:
