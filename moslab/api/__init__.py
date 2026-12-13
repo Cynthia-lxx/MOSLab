@@ -27,7 +27,8 @@ bootlog.mark("FastAPI stack imports")
 # phase (the bulk of boot time) then streams into the boot splash phase by phase
 # with a known total, instead of one lump "API route module imports" mark.
 _ROUTE_MODULES = [
-    ("addrspace", "addrspace_api"), ("app", "app_api"), ("fs", "fs_api"),
+    ("addrspace", "addrspace_api"), ("app", "app_api"), ("clock", "clock_api"),
+    ("fs", "fs_api"),
     ("procs", "procs_api"), ("sched", "sched_api"), ("sharedmem", "sharedmem_api"),
     ("shell", "shell_api"), ("sync", "sync_api"), ("syscalls", "syscalls_api"),
     ("system", "system"), ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"),
@@ -65,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(wslab_api.router, prefix="/api/mm/wslab", tags=["mm-wslab"])
     app.include_router(sharedmem_api.router, prefix="/api/mm/sharedmem", tags=["mm-sharedmem"])
     app.include_router(vmpaging_api.router, prefix="/api/mm/vmpaging", tags=["mm-vmpaging"])
+    app.include_router(clock_api.router, prefix="/api/clock", tags=["clock"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")

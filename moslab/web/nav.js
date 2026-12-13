@@ -78,6 +78,20 @@ export const NAV_TREE = [
     ],
   },
   {
+    // Input/Output group (MOS chapter 5): real-probing pages (the disk-arm
+    // scheduling sim lives in the sim group)
+    key: "io",
+    ico: "plug",
+    labelKey: "nav.io",
+    children: [
+      { route: "clock", ico: "clock", labelKey: "nav.io.clock" },
+      { route: "iodev", ico: "devices", labelKey: "nav.io.iodev" },
+      { route: "diskio", ico: "device-floppy", labelKey: "nav.io.diskio" },
+      { route: "inputdisp", ico: "mouse", labelKey: "nav.io.inputdisp" },
+      { route: "power", ico: "battery", labelKey: "nav.io.power" },
+    ],
+  },
+  {
     // Dedicated group for pure-simulation entries (no real system interaction):
     // kept apart from the real-probing groups so the sidebar states the project's
     // value proposition at a glance. Amber-styled via app.css [data-group="sim"].
@@ -90,6 +104,7 @@ export const NAV_TREE = [
       { route: "memalloc", ico: "blocks", labelKey: "nav.mm.memalloc", sim: true },
       { route: "fslayout", ico: "database", labelKey: "nav.fs.fslayout", sim: true },
       { route: "fatsim", ico: "arrows-exchange", labelKey: "nav.fs.fatsim", sim: true },
+      { route: "armsched", ico: "arrows-horizontal", labelKey: "nav.io.armsched", sim: true },
     ],
   },
   {

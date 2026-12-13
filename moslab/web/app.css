@@ -4314,3 +4314,46 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   transition: width 300ms var(--ease-out, ease-out);
 }
 .fb-bucket .mono { text-align: right; }
+
+/* ---- clock (MOS 5.5, io group) ---- */
+.page--clock { overflow-y: auto; }
+.page--clock .sync-sec { flex: 0 0 auto; }
+.cl-wrap { display: flex; flex-direction: column; gap: 10px; }
+.cl-out { margin-top: 8px; }
+.cl-row { grid-template-columns: 160px 1fr; }
+.cl-lb { color: var(--ui-text-muted, #888); }
+.fa-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cl-param { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text-muted, #888); font-size: 12px; }
+.cl-note { margin-top: 8px; font-size: 12px; color: var(--ui-text-muted, #888); }
+.cl-passes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 1000px) { .cl-passes { grid-template-columns: 1fr; } }
+.cl-pass {
+  border: 1px solid color-mix(in srgb, var(--ui-text-muted, #888) 25%, transparent);
+  border-radius: 8px; padding: 10px 12px; min-width: 0;
+}
+.cl-pass-title {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 13px; font-weight: 600; margin-bottom: 8px;
+}
+.cl-pass-title .mono { font-weight: 400; font-size: 12px; color: var(--ui-text-muted, #888); }
+.cl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.cl-chip {
+  font-size: 11px; padding: 2px 8px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-text-muted, #888) 30%, transparent);
+  color: var(--ui-text-muted, #888);
+}
+.cl-chip b { color: var(--ui-text, #ddd); font-weight: 600; margin-right: 4px; }
+.cl-hist { display: flex; flex-direction: column; gap: 3px; }
+.cl-hrow { display: grid; grid-template-columns: 64px 1fr 48px; align-items: center; gap: 8px; }
+.cl-hlb { text-align: right; font-size: 11px; color: var(--ui-text-muted, #888); }
+.cl-hbar {
+  height: 10px; border-radius: 5px; overflow: hidden;
+  background: color-mix(in srgb, #8b949e 10%, transparent);
+}
+.cl-hbar > i {
+  display: block; height: 100%; border-radius: 5px;
+  background: color-mix(in srgb, var(--ui-accent, #66ccff) 55%, transparent);
+  transition: width 300ms var(--ease-out, ease-out);
+}
+.cl-hct { font-size: 11px; color: var(--ui-text-muted, #888); text-align: right; }
+#cl-src-auto.active { border-color: var(--ui-accent, #66ccff); color: var(--ui-accent, #66ccff); }
