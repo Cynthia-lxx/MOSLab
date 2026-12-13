@@ -198,6 +198,10 @@ export async function mount(el) {
         `<option value="${d.index}">${translate("盘")} ${d.index}${d.model ? ` · ${esc(d.model.slice(0, 28))}` : ""}</option>`).join("");
     } catch (e) {
       drivesTable.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+      // keep the health picker honest when enumeration failed: a disabled
+      // placeholder instead of a silent empty dropdown
+      const sel = $("dk-health-drive");
+      sel.innerHTML = `<option value="" disabled selected>${translate("枚举不可用")}</option>`;
     }
   }
 
@@ -258,6 +262,7 @@ export async function mount(el) {
   }
 
   $("dk-health-go").addEventListener("click", async () => {
+    if (!driveItems.length) return;   // no drives enumerated: nothing to query
     const idx = Number($("dk-health-drive").value || 0);
     healthNote.innerHTML = "";
     healthKv.innerHTML = `<div class="fa-kv-row"><span class="k">…</span><span class="v"></span></div>`;

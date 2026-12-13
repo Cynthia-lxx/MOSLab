@@ -59,7 +59,6 @@ function rawRow(ev) {
     detail = `${ev.vkey} · ${translate(RAW_KEY_MSGS[ev.msg] || ev.msg)} · make ${ev.make}`;
   }
   return `<span class="id-raw-badge id-k-${ev.kind}">${translate(RAW_KIND_LABELS[ev.kind] || ev.kind)}</span>` +
-    `<span class="id-raw-ts mono">${esc(ev.ts)}</span>` +
     `<span class="id-raw-detail mono">${esc(detail)}</span>`;
 }
 

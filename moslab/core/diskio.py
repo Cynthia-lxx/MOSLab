@@ -292,9 +292,16 @@ def drives(force: bool = False) -> dict:
                 continue   # an unopenable drive is skipped, enumeration continues
             try:
                 info = {"index": idx, "path": rf"\\.\PHYSICALDRIVE{idx}"}
-                info.update(_geometry(h))
+                try:
+                    info.update(_geometry(h))
+                except OSError:
+                    # a geometry ioctl failure is a per-drive dead end, not a
+                    # page-wide error: skip the drive, enumeration continues
+                    continue
                 # descriptor: the ioctl needs a read handle (elevated); WMI
-                # Win32_DiskDrive is the no-elevation fallback
+                # Win32_DiskDrive is the no-elevation fallback. Some buses
+                # (USB towers among them) reject STORAGE_QUERY_PROPERTY even
+                # on a readable handle — degrade to the WMI row, never 500.
                 try:
                     hr = _open_drive(idx, GENERIC_READ)
                 except MoslabError:
@@ -302,6 +309,8 @@ def drives(force: bool = False) -> dict:
                 if hr is not None:
                     try:
                         info.update(_descriptor(hr))
+                    except OSError:
+                        pass
                     finally:
                         kernel32.CloseHandle(hr)
                 if "bus" not in info:
@@ -430,7 +439,19 @@ def health(index: int) -> dict:
             return {"restricted": True, **_meta({})}
         raise
     try:
-        desc = _descriptor(h)
+        # the descriptor ioctl can fail per drive/bus even on a readable
+        # handle (USB enclosures are known); degrade to a blank descriptor
+        # and let the probe order decide, instead of surfacing a 500
+        try:
+            desc = _descriptor(h)
+        except OSError:
+            desc = {}
+            try:
+                it = _wmi_disk_rows().get(index)
+                if it:
+                    desc = {"model": _wmi_field(it, "Model"), "bus": ""}
+            except Exception:   # noqa: BLE001 — WMI being absent is fine here
+                pass
         bus = desc.get("bus_code")
         order = [_nvme_health] if bus == 17 else ([_smart_attrs] if bus in (2, 3, 10) else [_nvme_health, _smart_attrs])
         last = None

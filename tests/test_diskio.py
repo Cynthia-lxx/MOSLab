@@ -63,3 +63,29 @@ def test_write_semantics_params():
         diskio.write_semantics(chunks=8, chunk_kb=13)
     with pytest.raises(Exception):
         diskio.write_semantics(chunks=8, chunk_kb=63)
+
+
+def test_drives_descriptor_failure_degrades(monkeypatch):
+    # admin-only path: a drive that rejects STORAGE_QUERY_PROPERTY even on a
+    # readable handle (USB enclosures do this) must fall back to the WMI row
+    # instead of failing the whole enumeration (the HTTP 500 regression)
+    def boom(h):
+        raise OSError(1)
+    monkeypatch.setattr(diskio, "_descriptor", boom)
+    monkeypatch.setattr(diskio, "_DRV_CACHE", None)
+    r = diskio.drives(force=True)
+    assert r["count"] >= 1
+    for item in r["items"]:
+        assert "cylinders" in item
+        assert item["desc_restricted"] is True   # fell back to the WMI row
+    monkeypatch.setattr(diskio, "_DRV_CACHE", None)
+
+
+def test_health_descriptor_failure_neutral(monkeypatch):
+    # same dead end on the health route: neutral shape, never an OSError leak
+    def boom(h):
+        raise OSError(1)
+    monkeypatch.setattr(diskio, "_descriptor", boom)
+    r = diskio.health(0)
+    assert isinstance(r, dict)
+    assert r.get("unsupported") or r.get("restricted") or "kind" in r
