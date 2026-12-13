@@ -350,6 +350,10 @@ def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = Tru
             "modules": len(mods),
             "by_state": {k: _human(v) for k, v in sorted(by_state.items())},
             "by_type": {k: _human(v) for k, v in sorted(by_type.items())},
+            # raw byte totals for inspector payloads (the human strings are
+            # display-only; data-inspect needs the real number)
+            "by_state_raw": by_state,
+            "by_type_raw": by_type,
             "by_protect": {k: _human(v) for k, v in sorted(by_protect.items(),
                           key=lambda kv: -kv[1])},
         }
@@ -401,11 +405,15 @@ def summary(pid: int) -> dict:
         "memory_load": ms.dwMemoryLoad,
         "total_phys": _human(ms.ullTotalPhys),
         "avail_phys": _human(ms.ullAvailPhys),
+        "total_phys_raw": ms.ullTotalPhys,
+        "avail_phys_raw": ms.ullAvailPhys,
         "working_set_mb": ws_mb,
         "regions_total": r["total"],
         "modules": r["modules"],
         "by_state": r["by_state"],
         "by_type": r["by_type"],
+        "by_state_raw": r["by_state_raw"],
+        "by_type_raw": r["by_type_raw"],
         "by_protect": r["by_protect"],
     }
 

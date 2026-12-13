@@ -111,7 +111,7 @@ export async function mount(el) {
     const sysHtml = `
       <div class="as-sys">
         <span class="k">${translate("系统内存负载")}</span><span class="v"><span data-inspect="n:${s.memory_load}">${s.memory_load}</span>%</span>
-        <span class="k">${translate("可用物理内存")}</span><span class="v"><span data-inspect="s:${esc(s.avail_phys)}">${esc(s.avail_phys)}</span> / <span data-inspect="s:${esc(s.total_phys)}">${esc(s.total_phys)}</span></span>
+        <span class="k">${translate("可用物理内存")}</span><span class="v"><span${s.avail_phys_raw != null ? ` data-inspect="s:${s.avail_phys_raw}"` : ""}>${esc(s.avail_phys)}</span> / <span${s.total_phys_raw != null ? ` data-inspect="s:${s.total_phys_raw}"` : ""}>${esc(s.total_phys)}</span></span>
       </div>`;
     const procHtml = `
       <div class="as-target">
@@ -131,11 +131,11 @@ export async function mount(el) {
       <div class="as-twin">
         <table class="as-mini-table">
           <thead><tr><th colspan="2">${translate("按状态")}</th></tr></thead>
-          <tbody>${Object.entries(s.by_state).map(([k, v]) => statRow(translate("状态 {k}", { k }), v, `n:${v}`)).join("")}</tbody>
+          <tbody>${Object.entries(s.by_state).map(([k, v]) => statRow(translate("状态 {k}", { k }), v, s.by_state_raw?.[k] != null ? `n:${s.by_state_raw[k]}` : "")).join("")}</tbody>
         </table>
         <table class="as-mini-table">
           <thead><tr><th colspan="2">${translate("按类型")}</th></tr></thead>
-          <tbody>${Object.entries(s.by_type).map(([k, v]) => statRow(translate("类型 {k}", { k }), v, `n:${v}`)).join("")}</tbody>
+          <tbody>${Object.entries(s.by_type).map(([k, v]) => statRow(translate("类型 {k}", { k }), v, s.by_type_raw?.[k] != null ? `n:${s.by_type_raw[k]}` : "")).join("")}</tbody>
         </table>
       </div>`;
     summaryEl.innerHTML = sysHtml + procHtml;
