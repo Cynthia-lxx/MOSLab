@@ -7,7 +7,9 @@ handle server-side. The dir/resolve/dirops/links endpoints serve the
 dirtree page (MOS 4.2 + 4.3.4): one-level listing (with desktop.ini
 localized folder names), per-component path resolution, confirmed
 directory operations (delete carries a permanent/recycle mode) and the
-three sharing forms.
+three sharing forms. The iso endpoints serve fatsim (MOS 4.5.3); the
+watch/usn endpoints serve fswatch (MOS 4.3.6, directory event stream +
+admin-gated volume USN journal).
 """
 from typing import Optional
 
@@ -214,3 +216,48 @@ def post_iso_parse(body: _PathBody):
 @router.post("/iso/ls")
 def post_iso_ls(body: _IsoLsBody):
     return iso9660.ls(body.path, body.lbn)
+
+
+# ---------------------------------------------------------------- fswatch (MOS 4.3.6)
+
+from moslab.core import fswatch     # noqa: E402  (thin forwarding module)
+
+
+class _WatchStartBody(BaseModel):
+    path: str
+    subtree: bool = True
+
+
+class _UsnBody(BaseModel):
+    letter: str = "C:"
+    max_records: int = fswatch.USN_RECORDS_MAX_DEFAULT
+
+
+@router.post("/watch/start")
+def post_watch_start(body: _WatchStartBody):
+    return fswatch.start(body.path, body.subtree)
+
+
+@router.post("/watch/stop")
+def post_watch_stop():
+    return fswatch.stop()
+
+
+@router.get("/watch/state")
+def get_watch_state():
+    return fswatch.snapshot()
+
+
+@router.get("/watch/events")
+def get_watch_events(since: int = Query(0), limit: int = Query(fswatch.EVENTS_PULL_MAX)):
+    return fswatch.events(since, limit)
+
+
+@router.get("/usn/volumes")
+def get_usn_volumes():
+    return {"admin": fswatch.is_admin(), "volumes": fswatch.volumes()}
+
+
+@router.post("/usn/read")
+def post_usn_read(body: _UsnBody):
+    return fswatch.usn_read(body.letter, body.max_records)
