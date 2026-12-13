@@ -4463,13 +4463,19 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .dk-controls .mono[type="number"] { min-width: 90px; }
 .dk-controls select.ipc-speed { min-width: 200px; }
 
-.fa-thead.dk-cols, .fa-tr.dk-cols { grid-template-columns: 64px 70px minmax(0, 1fr) 90px 160px 150px; }
+.fa-thead.dk-cols, .fa-tr.dk-cols { grid-template-columns: 64px 70px 100px minmax(0, 1fr) 90px 150px 130px; }
 .fa-thead.dk-smart, .fa-tr.dk-smart { grid-template-columns: 50px minmax(0, 1fr) 60px 60px 140px; }
 .fa-thead.dk-write, .fa-tr.dk-write { grid-template-columns: 110px 110px 90px 110px minmax(0, 1fr); }
 .fa-tr.dk-cols, .fa-tr.dk-smart, .fa-tr.dk-write { align-items: center; }
 .dk-drive-name { font-weight: 600; color: var(--ui-text, #eee); }
 .dk-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk-dim { color: var(--ui-text-muted, #888); }
+.dk-status { display: flex; align-items: center; gap: 10px; }
+.dk-st-good { color: #3fb26f; }
+.dk-st-caution { color: #d8a03d; }
+.dk-st-bad { color: #e05555; }
+.dk-st-unknown { color: var(--ui-text-muted, #888); }
+.dk-status-reasons { font-size: 12px; color: var(--ui-text-muted, #888); }
 #dk-health-kv { margin-top: 8px; }
 #dk-health-table, #dk-drives-table, #dk-write-table { margin-top: 0; }
 .page--diskio .sync-sec.open .iv-table .fa-thead { position: sticky; top: 0; z-index: 1;

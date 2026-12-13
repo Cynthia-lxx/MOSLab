@@ -4,9 +4,13 @@
  * - Physical drives: \\.\PhysicalDriveN geometry (C/H/S, sector size, true
  *   size) from the zero-access handle, model/serial from the storage
  *   descriptor when the elevated path is available, WMI fallback otherwise.
- * - Storage health: SMART attribute rows (ATA/SATA) or the NVMe health log
- *   page (temperature / spare / percentage used / counters). The handle needs
- *   a read-elevated token; a non-admin caller gets the one-line neutral note.
+ *   Drive letters are mapped onto each disk via
+ *   IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS.
+ * - Storage health: SMART attribute rows (RCV ioctl, SAT pass-through for
+ *   USB bridges) or the NVMe health log page, with a CrystalDiskInfo-style
+ *   status judgment (good / caution / bad / unknown) and structured reasons.
+ *   The handle needs a read-elevated token; a non-admin caller gets the
+ *   one-line neutral note.
  * - Write semantics: four write paths over one scratch file (buffered /
  *   write-through / no-buffering / atomic replace), QPC-timed, explicit run.
  *
@@ -52,6 +56,41 @@ const MODE_SEMANTICS = {
   no_buffering: "绕过系统缓存直接写盘",
   atomic: "写临时文件后原子替换，崩溃后见旧文件或新文件",
 };
+
+const STATUS_LABELS = { good: "正常", caution: "注意", bad: "异常", unknown: "未知" };
+const STATUS_CLASS = { good: "dk-st-good", caution: "dk-st-caution", bad: "dk-st-bad", unknown: "dk-st-unknown" };
+
+/* structured judgment reasons from the backend, translated here */
+function reasonText(r) {
+  switch (r.kind) {
+    case "attr_below_threshold":
+      return translate("属性 {name} 当前值 {v} 低于阈值 {t}", { name: r.name, v: r.value, t: r.threshold });
+    case "sectors":
+      return translate("{name} 计数 {c}", { name: r.name, c: r.count });
+    case "life_low":
+      return translate("剩余寿命 {p}%", { p: r.life });
+    case "life_zero":
+      return translate("寿命属性 {name} 已归零", { name: r.name });
+    case "thresholds_missing":
+      return translate("阈值数据不可信，状态未知");
+    case "critical_warning":
+      return translate("严重警告值为 {v}", { v: r.value });
+    case "spare_below_threshold":
+      return translate("备用空间 {v}% 低于阈值 {t}%", { v: r.value, t: r.threshold });
+    case "spare_at_threshold":
+      return translate("备用空间 {v}% 已到阈值 {t}%", { v: r.value, t: r.threshold });
+  }
+  return r.kind;
+}
+
+function statusNote(r) {
+  if (!r.status) return "";
+  const reasons = (r.reasons || []).map(reasonText).map(esc).join(" · ");
+  return `<div class="dk-status">` +
+    `<span class="iv-kbadge ${STATUS_CLASS[r.status]}">${esc(translate(STATUS_LABELS[r.status]))}</span>` +
+    (reasons ? `<span class="dk-status-reasons">${reasons}</span>` : "") +
+    `</div>`;
+}
 
 export async function mount(el) {
   el.innerHTML = `
@@ -173,11 +212,12 @@ export async function mount(el) {
       return;
     }
     drivesTable.innerHTML =
-      `<div class="fa-thead cols6 dk-cols mono"><span>${translate("盘")}</span><span>${translate("总线")}</span><span>${translate("型号")}</span><span>${translate("容量")}</span><span>${translate("几何")}</span><span>${translate("序列号")}</span></div>`
+      `<div class="fa-thead cols7 dk-cols mono"><span>${translate("盘")}</span><span>${translate("总线")}</span><span>${translate("盘符")}</span><span>${translate("型号")}</span><span>${translate("容量")}</span><span>${translate("几何")}</span><span>${translate("序列号")}</span></div>`
       + driveItems.map((d) => `
-        <div class="fa-tr cols6 dk-cols mono" title="${esc(d.path)}">
+        <div class="fa-tr cols7 dk-cols mono" title="${esc(d.path)}">
           <span class="dk-drive-name">${translate("盘")} ${d.index}</span>
           <span class="dk-dim">${esc(d.bus || "—")}</span>
+          <span class="dk-dim" title="${esc((d.volumes || []).join(" "))}">${esc((d.volumes || []).join(" ") || "—")}</span>
           <span class="dk-model" title="${esc(d.model || "")}">${esc(d.model || "—")}</span>
           <span>${fmtBytes(d.size_bytes)}</span>
           <span class="dk-dim">${d.cylinders} × ${d.tracks_per_cylinder} × ${d.sectors_per_track}</span>
@@ -229,6 +269,7 @@ export async function mount(el) {
     }
     if (r.kind === "nvme") {
       healthMeta.textContent = `${r.model || "NVMe"} · ${r.bus || ""}`;
+      healthNote.innerHTML = statusNote(r);
       const gb = (n) => n ? fmtBytes(n) : "—";
       healthKv.innerHTML = [
         [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—" : `${r.temperature_c} °C`],
@@ -248,6 +289,10 @@ export async function mount(el) {
     }
     if (r.kind === "smart") {
       healthMeta.textContent = `${r.model || "SMART"} · ${r.bus || ""}`;
+      healthNote.innerHTML = statusNote(r);
+      healthKv.innerHTML = [
+        [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—" : `${r.temperature_c} °C`],
+      ].map(([k, v]) => kvRow(k, v, false)).join("");
       healthTable.innerHTML =
         `<div class="fa-thead cols5 dk-smart mono"><span>ID</span><span>${translate("属性")}</span><span>${translate("当前")}</span><span>${translate("最差")}</span><span>${translate("原始值")}</span></div>`
         + r.attrs.map((a) => `

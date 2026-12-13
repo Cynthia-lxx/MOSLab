@@ -15,11 +15,19 @@ needs GENERIC_READ; access denied maps to the neutral restricted reply)
   (protocol NVMe, log page 0x02) -> the 512-byte Health Information log
   (critical warning, temperature, spare, percentage used, data units, media
   and error-log counters).
-- ATA/SATA: the legacy SMART_RCV_DRIVE_DATA with SMART READ ATTRIBUTES
-  (0xB0/0x4F/0xC2, features 0xDA) -> the 512-byte attribute sector parsed into
-  30 (id, flags, value, worst, raw) rows.
-- Neither applies (USB bridges etc.) -> unsupported reply. Feasibility was
+- ATA/SATA: SMART_RCV_DRIVE_DATA with SMART READ ATTRIBUTES (0xB0/0x4F/0xC2,
+  features 0xDA) first, the USB SAT channel (SCSI PASS-THROUGH + ATA
+  PASS-THROUGH(12), CDB 0xA1) as the fallback -> the 512-byte attribute
+  sector parsed into 30 (id, flags, value, worst, raw) rows, plus the
+  thresholds sector (0xD0), the temperature word (0xC2/0xBE) and a
+  CrystalDiskInfo-style status judgment (good / caution / bad / unknown)
+  with structured reasons. Same rules for NVMe: critical warning or spare
+  below threshold is bad, spare at the threshold or life <= 10 is caution.
+- Neither applies (exotic bridges etc.) -> unsupported reply. Feasibility was
   verified live; every failure path degrades to a neutral shape.
+
+drives() also maps every drive letter onto its physical disk with
+IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS (zero-access handles).
 
 write_semantics(chunks, chunk_kb): four write paths over the same scratch
 file, QPC-timed (5.4.5 stable storage, small run):
@@ -60,6 +68,9 @@ def _ctl(dev: int, func: int, method: int = 0, access: int = 0) -> int:
 IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = _ctl(0x00000007, 0x0028)
 IOCTL_STORAGE_QUERY_PROPERTY = _ctl(0x0000002D, 0x0000)
 SMART_RCV_DRIVE_DATA = _ctl(0x00000007, 0x220C, 0, 1)
+IOCTL_SCSI_PASS_THROUGH = _ctl(0x00000004, 0x0400, 0, 3)
+IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = _ctl(0x00000056, 0x0000)
+SCSI_IOCTL_DATA_IN = 0x40
 
 STORAGE_PROTOCOL_TYPE_NVME = 2
 STORAGE_PROTOCOL_NVME_LOG_PAGE = 1
@@ -107,6 +118,8 @@ kernel32.WriteFile.restype = wintypes.BOOL
 kernel32.SetFilePointer.argtypes = (
     wintypes.HANDLE, wintypes.LONG, ctypes.POINTER(wintypes.LONG), wintypes.DWORD)
 kernel32.SetFilePointer.restype = wintypes.DWORD
+kernel32.GetLogicalDrives.argtypes = ()
+kernel32.GetLogicalDrives.restype = wintypes.DWORD
 
 
 def _qpc() -> int:
@@ -177,6 +190,40 @@ class _SENDCMDOUTPARAMS(ctypes.Structure):
         ("bReserved", ctypes.c_ubyte * 2),
         ("dwReserved", wintypes.DWORD * 2),
         ("bBuffer", ctypes.c_ubyte * 512),
+    ]
+
+
+class _SCSI_PASS_THROUGH(ctypes.Structure):
+    _fields_ = [
+        ("Length", wintypes.USHORT),              # 0
+        ("ScsiStatus", ctypes.c_ubyte),           # 2
+        ("PathId", ctypes.c_ubyte),               # 3
+        ("TargetId", ctypes.c_ubyte),             # 4
+        ("Lun", ctypes.c_ubyte),                  # 5
+        ("CdbLength", ctypes.c_ubyte),            # 6
+        ("SenseInfoLength", ctypes.c_ubyte),      # 7
+        ("DataIn", ctypes.c_ubyte),               # 8
+        ("DataTransferLength", wintypes.DWORD),   # 12
+        ("TimeOutValue", wintypes.DWORD),         # 16
+        ("DataBuffer", ctypes.c_void_p),          # 24
+        ("SenseInfoOffset", wintypes.DWORD),      # 32
+        ("DataBufferOffset", wintypes.DWORD),     # 36
+        ("Cdb", ctypes.c_ubyte * 16),             # 40
+    ]
+
+
+class _DISK_EXTENT(ctypes.Structure):
+    _fields_ = [
+        ("DiskNumber", wintypes.DWORD),
+        ("StartingOffset", wintypes.LARGE_INTEGER),
+        ("ExtentLength", wintypes.LARGE_INTEGER),
+    ]
+
+
+class _VOLUME_DISK_EXTENTS(ctypes.Structure):
+    _fields_ = [
+        ("NumberOfDiskExtents", wintypes.DWORD),
+        ("Extents", _DISK_EXTENT * 16),
     ]
 
 
@@ -276,12 +323,41 @@ def _wmi_field(it, name: str) -> str:
     return str(v).strip() if v is not None else ""
 
 
+def _volume_map() -> dict:
+    """Physical disk index -> the volume letters hosted on it, via
+    IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS on every drive letter (zero-access
+    handles, no elevation needed)."""
+    m: dict = {}
+    bits = kernel32.GetLogicalDrives()
+    for i in range(26):
+        if not bits & (1 << i):
+            continue
+        letter = chr(ord("A") + i)
+        h = kernel32.CreateFileW(rf"\\.\{letter}:", 0,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
+        if h in (None, INVALID_HANDLE_VALUE):
+            continue
+        try:
+            out, _ = _ioctl(h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None,
+                            ctypes.sizeof(_VOLUME_DISK_EXTENTS) + 64)
+            v = _VOLUME_DISK_EXTENTS.from_buffer(out)
+            for e in range(min(v.NumberOfDiskExtents, len(v.Extents))):
+                m.setdefault(v.Extents[e].DiskNumber, []).append(f"{letter}:")
+        except OSError:
+            continue
+        finally:
+            kernel32.CloseHandle(h)
+    return m
+
+
 def drives(force: bool = False) -> dict:
     global _DRV_CACHE
     with _DRV_LOCK:
         if _DRV_CACHE is not None and not force:
             return _DRV_CACHE
         wmi_rows = {}
+        volmap = _volume_map()
         items = []
         for idx in range(MAX_DRIVES):
             try:
@@ -329,6 +405,7 @@ def drives(force: bool = False) -> dict:
                     info["product"] = ""
                     info["revision"] = ""
                     info["desc_restricted"] = True
+                info["volumes"] = volmap.get(idx, [])
                 items.append(info)
             finally:
                 kernel32.CloseHandle(h)
@@ -357,7 +434,7 @@ def _nvme_health(h) -> dict:
     def u(off: int, n: int = 1) -> int:
         return int.from_bytes(raw[off:off + n], "little")
     temp_k = u(1, 2)
-    return {
+    payload = {
         "kind": "nvme",
         "critical_warning": u(0),
         "temperature_c": temp_k - 273 if 150 <= temp_k <= 500 else None,
@@ -372,6 +449,24 @@ def _nvme_health(h) -> dict:
         "media_errors": u(136, 8),
         "error_log_entries": u(144, 8),
     }
+    payload["status"], payload["reasons"] = _judge_nvme(payload)
+    return payload
+
+
+def _smart_health(h) -> dict:
+    """SMART page: attributes + thresholds + temperature + the CDI-style
+    status judgment. Raises through to the caller so the NVMe fallback can
+    run when the sector path is dead."""
+    data = _smart_attrs(h)
+    attrs = data["attrs"]
+    thr = _smart_thresholds(h)
+    # SSD heuristic: these ioctls never expose identify word 217 (nominal
+    # rotational rate), so a vendor life attribute is the available hint
+    is_ssd = any(a["id"] in _SSD_LIFE_IDS for a in attrs)
+    status, reasons = _judge_smart(attrs, thr, is_ssd)
+    return {"kind": "smart", "attrs": attrs,
+            "temperature_c": _smart_temperature(attrs),
+            "status": status, "reasons": reasons}
 
 
 _SMART_NAMES = {
@@ -391,22 +486,73 @@ _SMART_NAMES = {
 }
 
 
-def _smart_attrs(h) -> dict:
+def _sat_ata_in(h, features: int, command: int = 0xB0, lba_mid: int = 0x4F,
+                lba_high: int = 0xC2, device: int = 0xA0) -> bytes:
+    """ATA PASS-THROUGH(12) over SCSI PASS-THROUGH, the SAT channel USB
+    bridges expose (CrystalDiskInfo's USB path). Reads one 512-byte sector
+    back; the sense area sits between the header and the data buffer, so one
+    combined buffer carries header + sense + data."""
+    spt_size = ctypes.sizeof(_SCSI_PASS_THROUGH)   # 56 on x64
+    data_off = 96
+    total = data_off + 512
+    buf = ctypes.create_string_buffer(total)
+    spt = _SCSI_PASS_THROUGH.from_buffer(buf)
+    spt.Length = spt_size
+    spt.CdbLength = 12
+    spt.SenseInfoLength = 32
+    spt.DataIn = SCSI_IOCTL_DATA_IN
+    spt.DataTransferLength = 512
+    spt.TimeOutValue = 30
+    spt.SenseInfoOffset = spt_size
+    spt.DataBufferOffset = data_off
+    cdb = spt.Cdb                      # first 12 bytes of the 16-byte field
+    cdb[0] = 0xA1                      # ATA PASS-THROUGH (12)
+    cdb[1] = 0x09                      # protocol PIO data-in
+    cdb[2] = 0x0C                      # byt_blok + t_dir data-in
+    cdb[3] = features
+    cdb[4] = 1                         # sector count
+    cdb[5] = 0x00                      # lba low
+    cdb[6] = lba_mid                   # SMART signature 0x4F
+    cdb[7] = lba_high                  # SMART signature 0xC2
+    cdb[8] = device
+    cdb[9] = command                   # 0xB0 SMART
+    out, _ = _ioctl(h, IOCTL_SCSI_PASS_THROUGH, buf, total)
+    if out.raw[2] != 0:                # ScsiStatus != GOOD
+        raise OSError(out.raw[2])
+    return out.raw[data_off:data_off + 512]
+
+
+def _smart_rcv_sector(h, features: int) -> bytes:
+    """SMART_RCV_DRIVE_DATA with the SMART register set; returns the 512-byte
+    data sector. Driver errors surface as OSError so the SAT fallback can
+    take over."""
     cin = _SENDCMDINPARAMS()
     cin.cBufferSize = 512
-    cin.bFeaturesReg = 0xDA        # SMART READ ATTRIBUTES
+    cin.bFeaturesReg = features
     cin.bSectorCountReg = 1
     cin.bSectorNumberReg = 1
     cin.bCylLowReg = 0x4F
     cin.bCylHighReg = 0xC2
     cin.bDriveHeadReg = 0xA0
-    cin.bCommandReg = 0xB0         # SMART
+    cin.bCommandReg = 0xB0             # SMART
     cin.bDriveNumber = 0
     out, _ = _ioctl(h, SMART_RCV_DRIVE_DATA, cin, ctypes.sizeof(_SENDCMDOUTPARAMS) + 16)
-    if out.raw[4] != 0:            # DriverStatus.bDriverError
-        raise MoslabError("smart_failed", "The drive rejected the SMART query",
-                          {"win32": int.from_bytes(out.raw[4:5], "little")})
-    sector = out.raw[16:16 + 512]
+    if out.raw[4] != 0:                # DriverStatus.bDriverError
+        raise OSError(out.raw[4])
+    return out.raw[16:16 + 512]
+
+
+def _smart_sector(h, features: int) -> bytes:
+    """One SMART data sector: the legacy RCV ioctl first, the SAT channel as
+    the USB-bridge fallback."""
+    try:
+        return _smart_rcv_sector(h, features)
+    except OSError:
+        return _sat_ata_in(h, features)
+
+
+def _smart_attrs(h) -> dict:
+    sector = _smart_sector(h, 0xDA)    # SMART READ ATTRIBUTES
     if int.from_bytes(sector[0:2], "little") != 0x00A5:
         raise MoslabError("smart_failed", "The SMART attribute sector is malformed")
     attrs = []
@@ -422,7 +568,126 @@ def _smart_attrs(h) -> dict:
             "worst": sector[off + 4],
             "raw": int.from_bytes(sector[off + 5:off + 13], "little"),
         })
+    if not attrs:
+        raise MoslabError("smart_failed", "The SMART attribute sector is empty")
     return {"kind": "smart", "attrs": attrs}
+
+
+def _smart_thresholds(h) -> dict:
+    """Attribute thresholds sector (SMART READ THRESHOLDS, 0xD0). Entries at
+    2+i*12 carry (id, threshold); a failed or unreadable sector returns {}
+    and the judge degrades the status to unknown."""
+    try:
+        sector = _smart_sector(h, 0xD0)
+    except (OSError, MoslabError):
+        return {}
+    thr = {}
+    for i in range(30):
+        off = 2 + i * 12
+        aid = sector[off]
+        if aid:
+            thr[aid] = sector[off + 1]
+    return thr
+
+
+def _smart_temperature(attrs) -> int | None:
+    """0xC2 first, 0xBE as the airflow fallback; raw word 0 with 1..99 is a
+    plausible Celsius reading."""
+    amap = {a["id"]: a for a in attrs}
+    for aid in (0xC2, 0xBE):
+        a = amap.get(aid)
+        if a:
+            word0 = a["raw"] & 0xFFFF
+            if 1 <= word0 <= 99:
+                return word0
+    return None
+
+
+# CDI's generic attribute set: value below threshold means bad
+_GENERIC_SMART_IDS = (set(range(0x01, 0x0E)) | {0x16, 0xBB, 0xBC, 0xBD}
+                      | set(range(0xBF, 0xC2)) | set(range(0xC3, 0xD2))
+                      | {0xD3, 0xD4} | set(range(0xDC, 0xE5))
+                      | {0xE6, 0xE7, 0xF0, 0xFA, 0xFE})
+# vendor-specific remaining-life attributes across SSD vendors
+_SSD_LIFE_IDS = {0xA9, 0xAD, 0xB1, 0xCA, 0xE7, 0xE9}
+_SECTOR_IDS = (0x05, 0xC5, 0xC6)       # reallocated / pending / uncorrectable
+
+
+def _judge_smart(attrs, thresholds, is_ssd) -> tuple[str, list]:
+    """CDI CheckDiskStatus rules on the parsed sector: a generic attribute
+    below its threshold is bad; the 05/C5/C6 counters (raw low 16 bits)
+    against the per-model threshold (default 1) are a caution on HDDs; SSD
+    life attributes: 0 is bad, <=10 is caution. An unreadable or barely
+    covering threshold sector degrades the status to unknown."""
+    reasons = []
+    amap = {a["id"]: a for a in attrs}
+    trusted = bool(thresholds) and \
+        sum(1 for aid in amap if aid in thresholds) * 2 >= max(len(amap), 1)
+    bad = caution = False
+    if trusted:
+        for aid in sorted(_GENERIC_SMART_IDS & amap.keys()):
+            a = amap[aid]
+            thr = thresholds[aid]
+            if 0 < a["value"] < thr:
+                reasons.append({"kind": "attr_below_threshold", "id": aid,
+                                "name": a["name"], "value": a["value"],
+                                "threshold": thr})
+                bad = True
+    if is_ssd:
+        for aid in sorted(_SSD_LIFE_IDS & amap.keys()):
+            a = amap[aid]
+            if a["value"] == 0:
+                reasons.append({"kind": "life_zero", "id": aid, "name": a["name"]})
+                bad = True
+            elif 0 < a["value"] <= 10:
+                reasons.append({"kind": "life_low", "id": aid, "name": a["name"],
+                                "life": a["value"]})
+                caution = True
+    else:
+        for aid in _SECTOR_IDS:
+            a = amap.get(aid)
+            count = a["raw"] & 0xFFFF if a else 0
+            if count and count >= thresholds.get(aid, 1):
+                reasons.append({"kind": "sectors", "id": aid, "name": a["name"],
+                                "count": count})
+                caution = True
+    if bad:
+        status = "bad"
+    elif caution:
+        status = "caution"
+    elif trusted or is_ssd:
+        status = "good"
+    else:
+        status = "unknown"
+        reasons.append({"kind": "thresholds_missing"})
+    return status, reasons
+
+
+def _judge_nvme(nv) -> tuple[str, list]:
+    """CDI's NVMe rules: critical warning or spare below the threshold is
+    bad, spare exactly at the threshold is caution, life (100 - percentage
+    used) at or under 10 is caution. Media errors stay display-only."""
+    reasons = []
+    bad = caution = False
+    if nv["critical_warning"]:
+        reasons.append({"kind": "critical_warning", "value": nv["critical_warning"]})
+        bad = True
+    spare, sthr = nv["available_spare_pct"], nv["available_spare_threshold"]
+    if spare < sthr:
+        reasons.append({"kind": "spare_below_threshold", "value": spare,
+                        "threshold": sthr})
+        bad = True
+    elif spare == sthr and 0 < sthr <= 100:
+        reasons.append({"kind": "spare_at_threshold", "value": spare,
+                        "threshold": sthr})
+        caution = True
+    pct = nv["percentage_used"]
+    life = 100 - pct
+    if 0 <= pct <= 100 and life <= 10:
+        reasons.append({"kind": "life_low", "life": life})
+        caution = True
+    status = "bad" if bad else ("caution" if caution else "good")
+    return status, reasons
 
 
 def health(index: int) -> dict:
@@ -453,7 +718,10 @@ def health(index: int) -> dict:
             except Exception:   # noqa: BLE001 — WMI being absent is fine here
                 pass
         bus = desc.get("bus_code")
-        order = [_nvme_health] if bus == 17 else ([_smart_attrs] if bus in (2, 3, 10) else [_nvme_health, _smart_attrs])
+        # NVMe owns its log page; everything else tries SMART first (the SAT
+        # channel covers USB bridges) and falls back to NVMe when the bus
+        # detection was wrong or the sector path is dead
+        order = [_nvme_health] if bus == 17 else [_smart_health, _nvme_health]
         last = None
         for fn in order:
             try:
