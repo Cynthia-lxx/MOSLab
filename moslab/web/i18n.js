@@ -275,6 +275,7 @@ const DICTS = {
     "卷标识": "Volume ID",
     "系统标识": "System ID",
     "点击树行查看其目录记录": "click a tree row to dissect its directory record",
+    "收起分区": "Collapsed sections",
     "ISO 解析": "ISO parse",
     "目录展开": "Expand dir",
     "项": "entries",

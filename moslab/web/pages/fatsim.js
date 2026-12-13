@@ -65,7 +65,7 @@ export async function mount(el) {
     </div>
     <div class="wlb-wrap" style="display:none">
 
-      <section class="sync-sec open" id="ft-sec-volume">
+      <section data-size="lg" class="sync-sec open" id="ft-sec-volume">
         <div class="sync-sec-head" data-sec="volume">
           <h2>${translate("卷布局与簇链")}</h2>
           <span class="sync-sec-hint">${translate("建删增长共享一条操作流，FAT 链走表可逐簇回放")}</span>
@@ -127,7 +127,7 @@ export async function mount(el) {
         </div></div>
       </section>
 
-      <section class="sync-sec" id="ft-sec-dirent">
+      <section data-size="sm" class="sync-sec" id="ft-sec-dirent">
         <div class="sync-sec-head" data-sec="dirent">
           <h2>${translate("目录项与长文件名")}</h2>
           <span class="sync-sec-hint">${translate("短名推导，LFN 目录项与 32 字节逐字段剖析")}</span>
@@ -144,7 +144,7 @@ export async function mount(el) {
         </div></div>
       </section>
 
-      <section class="sync-sec" id="ft-sec-vs">
+      <section data-size="lg" class="sync-sec" id="ft-sec-vs">
         <div class="sync-sec-head" data-sec="vs">
           <h2>${translate("FAT 与 i-node 对比")}</h2>
           <span class="sync-sec-hint">${translate("同一操作在两种结构上并排演化")}</span>
@@ -179,7 +179,7 @@ export async function mount(el) {
         </div></div>
       </section>
 
-      <section class="sync-sec" id="ft-sec-iso">
+      <section data-size="lg" class="sync-sec" id="ft-sec-iso">
         <div class="sync-sec-head" data-sec="iso">
           <h2>${translate("ISO 9660 实况解析")}</h2>
           <span class="sync-sec-hint">${translate("真实镜像的 PVD 与目录记录逐字段")}</span>
@@ -254,6 +254,8 @@ export async function mount(el) {
   let deleted = [];               /* residue: {name, first, cls, clusters} snapshot */
   let nextFile = 1, nextColor = 0;
   let timer = null, gen = null;
+  let lastTouched = null;           /* clusters touched by the last applied op (flash mark) */
+  let prevChipNames = new Set(), prevDirNames = new Set();   /* enter-animation diff */
 
   function chainFrom(start) {
     const out = [];
@@ -318,19 +320,22 @@ export async function mount(el) {
       nextFile++; nextColor++;
       active.set(name, { first: got[0], clusters: got, cls: color, size: op.n });
       dirEntries.push({ name, cls: color, deleted: false, first: got[0], size: op.n });
+      lastTouched = new Set(got);
       pushLog(`<span class="mono">${esc(name)}</span> ${esc(translate("建文件"))} ${op.n} ${esc(translate("簇"))} <span class="ft-logdot ${color}"></span>${esc(translate("首簇"))} <span class="mono">${got[0]}</span>`);
       return { ok: true, note: translate("建文件"), name, color };
     }
     const f = active.get(op.name);
     if (!f) return { ok: false, note: translate("文件不存在") };
     if (op.t === "append") {
+      const oldTail = f.clusters[f.clusters.length - 1];
       const got = allocChain(op.n);
       if (!got) return { ok: false, note: translate("卷空间不足") };
-      fat[f.clusters[f.clusters.length - 1] - 2] = got[0];
+      fat[oldTail - 2] = got[0];
       f.clusters.push(...got);
       f.size += op.n;
       const d = dirEntries.find((d) => d.name === op.name);
       if (d) d.size = f.size;
+      lastTouched = new Set([oldTail, ...got]);
       pushLog(`<span class="mono">${esc(op.name)}</span> ${esc(translate("追加"))} ${op.n} ${esc(translate("簇"))} → <span class="mono">${got.join(", ")}</span>`);
       return { ok: true, note: translate("追加"), name: op.name, color: f.cls };
     }
@@ -342,6 +347,7 @@ export async function mount(el) {
       f.size -= op.n;
       const d = dirEntries.find((d) => d.name === op.name);
       if (d) d.size = f.size;
+      lastTouched = new Set([f.clusters[f.clusters.length - 1], ...drop]);
       pushLog(`<span class="mono">${esc(op.name)}</span> ${esc(translate("截断"))} ${op.n} ${esc(translate("簇"))} → ${esc(translate("释放"))} <span class="mono">${drop.join(", ")}</span>`);
       return { ok: true, note: translate("截断"), name: op.name, color: f.cls };
     }
@@ -354,6 +360,7 @@ export async function mount(el) {
       deleted.push({ name: op.name, first: f.first, cls: f.cls, clusters: [...f.clusters] });
       active.delete(op.name);
       releaseClusters(f.clusters);
+      lastTouched = new Set(f.clusters);
       pushLog(`<span class="mono">${esc(op.name)}</span> ${esc(translate("删除"))} · ${esc(translate("目录项 0xE5，链值留在盘上"))}`);
       return { ok: true, note: translate("删除"), name: op.name, color: f.cls };
     }
@@ -365,8 +372,10 @@ export async function mount(el) {
     if (!gen) gen = opGen();
     const op = gen();
     const r = opApply(op);
+    const touched = r.ok ? lastTouched : null;
+    lastTouched = null;
     steps++;
-    renderVolume();
+    renderVolume(touched);
     return true;
   }
 
@@ -378,8 +387,19 @@ export async function mount(el) {
     dirEntries = []; active = new Map(); deleted = [];
     nextFile = 1; nextColor = 0; steps = 0; gen = null;
     walkChain = null; walkIdx = 0;
+    prevChipNames = new Set(); prevDirNames = new Set();
+    buildGrids();
     renderVolume();
     pushLog(`${esc(translate("复位"))} · ${esc(spec.label)} ${clusters} ${esc(translate("簇"))}`);
+  }
+
+  /* fixed cell DOM, built once per volume size: renderVolume then only
+     updates classes/text, which is what makes the color transitions run */
+  function buildGrids() {
+    gridEl.innerHTML = Array.from({ length: clusters }, (_, i) =>
+      `<i class="ft-cell" data-c="${i + 2}"></i>`).join("");
+    fatEl.innerHTML = Array.from({ length: clusters }, (_, i) =>
+      `<i class="ft-cell free" data-c="${i + 2}">0</i>`).join("");
   }
 
   let playing = false;
@@ -434,9 +454,11 @@ export async function mount(el) {
     note.innerHTML = `<span class="mono">${total}</span> ${esc(translate("扇区"))} × 512 B · ${esc(translate("簇"))} = <span class="mono">${spc * 512} B</span>`;
   }
 
-  function renderVolume() {
+  function renderVolume(touched = null) {
     renderStrip();
-    /* cluster grid: one cell per cluster, colored by owning file */
+    /* cluster grid: one cell per cluster, colored by owning file.
+       The DOM is built once and only classes/text update per step, so the
+       color transition (Animate Everything) actually animates. */
     const owner = new Map();          /* cluster -> {cls, deleted} */
     for (const [name, f] of active) {
       for (const c of f.clusters) owner.set(c - 2, { cls: f.cls, del: false, name });
@@ -444,45 +466,53 @@ export async function mount(el) {
     for (const d of deleted) {
       for (const c of d.clusters) owner.set(c - 2, { cls: d.cls, del: true, name: d.name });
     }
-    let cells = "";
     for (let i = 0; i < clusters; i++) {
+      const cell = gridEl.children[i];
       const o = owner.get(i);
-      cells += o
-        ? `<i class="ft-cell filled ${o.cls}${o.del ? " del" : ""}" data-c="${i + 2}" title="${esc(o.name)} · ${esc(translate("簇"))} ${i + 2}"></i>`
-        : `<i class="ft-cell" data-c="${i + 2}" title="${esc(translate("空闲簇"))} ${i + 2}"></i>`;
+      const cls = `ft-cell${o ? ` filled ${o.cls}${o.del ? " del" : ""}` : ""}${touched?.has(i + 2) ? " just" : ""}`;
+      const title = o ? `${o.name} · ${translate("簇")} ${i + 2}` : `${translate("空闲簇")} ${i + 2}`;
+      if (cell.className !== cls) cell.className = cls;
+      const t = ` ${title}`;
+      if (cell.getAttribute("title") !== t) cell.setAttribute("title", t);
     }
-    gridEl.innerHTML = cells;
-    /* FAT view: value semantics */
-    let fcells = "";
+    /* FAT view: value semantics, same in-place update */
     for (let i = 0; i < clusters; i++) {
+      const cell = fatEl.children[i];
       const v = fat[i];
       let cls = "free", txt = "0";
       if (v === 0x1) { const o = owner.get(i); if (o && !o.del) { cls = o.cls; } txt = "…"; }
       else if (v === spec.eoc) { const o = owner.get(i); cls = o ? `${o.cls} eoc` : "eoc"; txt = "EOC"; }
       else if (v >= spec.bad) { cls = "bad"; txt = "BAD"; }
       else if (v >= 2) { const o = owner.get(v - 2); cls = o ? `${o.cls}${o.del ? " residue" : ""}` : "residue"; txt = String(v); }
-      fcells += `<i class="ft-cell ${cls}" data-c="${i + 2}" title="FAT[${i + 2}] = ${esc(txt)}">${esc(txt)}</i>`;
+      if (touched?.has(i + 2)) cls += " just";
+      if (cell.className !== cls) cell.className = `ft-cell ${cls}`;
+      if (cell.textContent !== txt) cell.textContent = txt;
     }
-    fatEl.innerHTML = fcells;
-    /* chips + dir list + stats */
+    /* chips + dir list + stats, with enter animations on new rows */
     const used = [...owner.values()].filter((o) => !o.del).length;
     const frag = fragRatio();
+    const prevChips = prevChipNames;
+    prevChipNames = new Set(active.keys());
     chipsEl.innerHTML = [...active.entries()].map(([name, f]) => {
       const jumps = chainJumps(f.clusters);
-      return `<button type="button" class="ft-chip" data-walk="${esc(name)}"
+      const fresh = !prevChips.has(name) && prevChips.size > 0 ? " in" : "";
+      return `<button type="button" class="ft-chip${fresh}" data-walk="${esc(name)}"
         title="${esc(translate("走这条簇链，逐簇回放跳转"))}">
         <i class="ft-logdot ${f.cls}"></i>${esc(name)} <b class="mono">${f.clusters.length}</b>
         <span class="mono ft-chip-j">${jumps} ${esc(translate("跳"))}</span></button>`;
     }).join("") + deleted.map((d) => `
       <span class="ft-chip del"><i class="ft-logdot ${d.cls}"></i>${esc(d.name)} <b class="mono">0xE5</b></span>`).join("");
+    const dirList = el.querySelector(".ft-dirlist");
+    const prevDirs = prevDirNames;
+    prevDirNames = new Set(dirEntries.map((d) => d.name));
     const dirRows = dirEntries.map((d) => `
-      <div class="kv-row${d.deleted ? " ft-dir-deleted" : ""}">
+      <div class="kv-row${d.deleted ? " ft-dir-deleted" : ""}${!prevDirs.has(d.name) && prevDirs.size > 0 ? " row-in" : ""}">
         <span class="mono">${d.deleted ? "E5" : esc(d.name)}</span>
         <span class="mono">${esc(translate("首簇"))} ${d.first}</span>
         <span class="mono">${d.size} ${esc(translate("簇"))}</span>
         <span>${d.deleted ? esc(translate("已删除（链仍在）")) : esc(translate("在用"))}</span>
       </div>`).join("");
-    el.querySelector(".ft-dirlist").innerHTML = dirRows || `<div class="kv-row"><span>${esc(translate("空目录"))}</span></div>`;
+    dirList.innerHTML = dirRows || `<div class="kv-row"><span>${esc(translate("空目录"))}</span></div>`;
     el.querySelector("[data-dircount]").textContent = `${dirEntries.filter((d) => !d.deleted).length}/${ROOT_MAX}`;
     renderStats(used, frag);
   }
@@ -510,10 +540,27 @@ export async function mount(el) {
       bar.className = "ft-stats";
       el.querySelector(".ft-grids").after(bar);
     }
-    bar.innerHTML = `
-      <span>${esc(translate("已用簇"))} <b class="mono">${used}/${clusters}</b></span>
-      <span>${esc(translate("碎片率"))} <b class="mono">${Math.round(frag * 100)}%</b></span>
-      <span class="ft-stats-hint" title="${esc(translate("碎片率为链中非相邻跳的比例，顺序首个空闲分配在删增交错后必然碎片化"))}">?</span>`;
+    const usedTxt = `${used}/${clusters}`, fragTxt = `${Math.round(frag * 100)}%`;
+    const usedB = bar.querySelector("[data-used]"), fragB = bar.querySelector("[data-frag]");
+    if (!usedB) {
+      bar.innerHTML = `
+        <span>${esc(translate("已用簇"))} <b class="mono" data-used>${usedTxt}</b></span>
+        <span>${esc(translate("碎片率"))} <b class="mono" data-frag>${fragTxt}</b></span>
+        <span class="ft-stats-hint" title="${esc(translate("碎片率为链中非相邻跳的比例，顺序首个空闲分配在删增交错后必然碎片化"))}">?</span>`;
+      return;
+    }
+    if (usedB.textContent !== usedTxt) {
+      usedB.textContent = usedTxt;
+      usedB.classList.remove("bump");
+      void usedB.offsetWidth;      /* restart the animation on every change */
+      usedB.classList.add("bump");
+    }
+    if (fragB.textContent !== fragTxt) {
+      fragB.textContent = fragTxt;
+      fragB.classList.remove("bump");
+      void fragB.offsetWidth;
+      fragB.classList.add("bump");
+    }
   }
 
   /* ---- chain walk animation ---- */
@@ -634,14 +681,14 @@ export async function mount(el) {
         if (off >= b.length) break;
         const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
         out += `<span class="ft-hexb ${fld ? "f-" + fld.cls : ""}"
-          title="${fld ? esc(fld.name + " · " + fld.tip) : ""}">${hex(b[off], 2)}</span>`;
+          title="${fld ? esc(translate(fld.name) + " · " + fld.tip) : ""}">${hex(b[off], 2)}</span>`;
       }
     }
     return `<div class="ft-hex">${out}</div>`;
   }
   function fieldLegend(fields) {
     return `<div class="ft-legend kv-table">` + fields.map((f) => `
-      <div class="kv-row"><span class="ft-legend-dot f-${f.cls}">${esc(f.name)}</span>
+      <div class="kv-row"><span class="ft-legend-dot f-${f.cls}">${esc(translate(f.name))}</span>
       <span class="mono">${f.off}+${f.len}</span><span>${esc(f.tip)}</span></div>`).join("") + `</div>`;
   }
 
@@ -961,12 +1008,47 @@ export async function mount(el) {
     if (p) isoLoad(p);
   });
 
-  /* ---- exclusive-free accordion (sections are mid-height: independent) ---- */
+  /* ---- smart accordion ----
+   * Sections carry data-size="lg|sm". Opening an lg section collapses all
+   * the others and merges every closed one into a single collapsed bar (one
+   * row with a button per section), freeing the vertical space the large
+   * body needs. Opening a small section only collapses the lg ones — small
+   * closed sections keep their own bars, nothing merges. */
   const sections = { volume: $("#ft-sec-volume"), dirent: $("#ft-sec-dirent"), vs: $("#ft-sec-vs"), iso: $("#ft-sec-iso") };
+  function applyAccordion() {
+    el.querySelector(".ft-collapse-bar")?.remove();
+    for (const s of Object.values(sections)) s.style.display = "";
+    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
+    if (!anyLgOpen) return;
+    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
+    for (const s of closed) s.style.display = "none";
+    const bar = document.createElement("div");
+    bar.className = "ft-collapse-bar";
+    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
+      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
+    bar.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-open]");
+      if (!b) return;
+      for (const s of Object.values(sections)) s.classList.remove("open");
+      sections[b.dataset.open.replace("ft-sec-", "")].classList.add("open");
+      applyAccordion();
+    });
+    el.querySelector(".wlb-wrap").appendChild(bar);
+  }
   el.querySelectorAll(".sync-sec-head[data-sec]").forEach((head) => {
     head.addEventListener("click", () => {
-      const key = head.dataset.sec;
-      sections[key].classList.toggle("open");
+      const sec = head.closest(".sync-sec");
+      const wasOpen = sec.classList.contains("open");
+      if (!wasOpen) {
+        for (const s of Object.values(sections)) {
+          if (s === sec) continue;
+          /* opening an lg section closes everything; a small one only
+             collapses the lg sections, other small ones stay as they are */
+          if (sec.dataset.size === "lg" || s.dataset.size === "lg") s.classList.remove("open");
+        }
+      }
+      sec.classList.toggle("open", !wasOpen);
+      applyAccordion();
     });
   });
 
@@ -976,6 +1058,7 @@ export async function mount(el) {
   reset();
   doLfn();
   vsReset();
+  applyAccordion();
   assembleOnce(wrapEl, ":scope > .sync-sec, :scope > .panel");
   pushLog(`<span class="mono">${esc(translate("页面就绪"))}</span>`);
 }
