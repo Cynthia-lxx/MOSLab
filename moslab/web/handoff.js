@@ -62,6 +62,7 @@ export const TARGETS = {
   path: [
     { feature: "fileattr", labelKey: "nav.fs.fileattr" },
     { feature: "dirtree", labelKey: "nav.fs.dirtree" },
+    { feature: "fswatch", labelKey: "nav.fs.fswatch" },
   ],
   // Process image / file path → future features like a PE analyzer append here:
   // image: [{ feature: "peviewer", labelKey: "nav.b.pe" }],

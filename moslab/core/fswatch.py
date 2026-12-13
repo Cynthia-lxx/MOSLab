@@ -355,7 +355,7 @@ def _decode_reason(bits: int) -> list[str]:
     return [name for mask, name in USN_REASON_NAMES if bits & mask]
 
 
-def _parse_usn_records(data: bytes, max_records: int) -> list[dict]:
+def _parse_usn_records(data: bytes, max_records: int, start_usn: int = 0) -> list[dict]:
     records: list[dict] = []
     pos = 8   # the first 8 bytes are the journal's NextUsn after this read
     while pos + 8 <= len(data) and len(records) < max_records:
@@ -368,6 +368,7 @@ def _parse_usn_records(data: bytes, max_records: int) -> list[dict]:
         raw = data[pos + name_off: pos + name_off + name_len]
         name = raw.decode("utf-16-le", errors="replace").rstrip("\x00")
         records.append({
+            "usn": f"0x{start_usn + pos:016X}",   # a record's USN is the offset it sits at
             "file_id": f"0x{file_id:016X}",
             "parent_id": f"0x{parent_id:016X}",
             "reason": reason,
@@ -445,7 +446,7 @@ def usn_read(letter: str, max_records: int = USN_RECORDS_MAX_DEFAULT) -> dict:
         start_usn = max(journal.FirstUsn, journal.NextUsn - USN_READ_BYTES)
         params = READ_USN_JOURNAL_PARAMS(journal.UsnJournalID, start_usn)
         blob = _device_ioctl(handle, FSCTL_READ_USN_JOURNAL, params, USN_READ_BYTES + 8)
-        records = _parse_usn_records(blob, max_records)
+        records = _parse_usn_records(blob, max_records, start_usn)
         return {
             "restricted": False,
             "letter": letter,

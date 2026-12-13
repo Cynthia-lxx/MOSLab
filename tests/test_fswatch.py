@@ -69,9 +69,11 @@ def test_parse_usn_records_fields_and_reasons():
     r1 = _usn_v2(0x1001, 0x5, 0x2 | 0x80000000, "report.docx")   # DATA_EXTEND | CLOSE
     r2 = _usn_v2(0x1002, 0x5, 0x100, "made.txt")
     blob = struct.pack("<Q", 0x1234) + r1 + r2
-    records = fswatch._parse_usn_records(blob, 10)
+    records = fswatch._parse_usn_records(blob, 10, 0x8000)
     assert len(records) == 2
     assert records[0]["name"] == "report.docx"
+    assert records[0]["usn"] == "0x0000000000008008"   # start + 8 (NextUsn slot)
+    assert records[1]["usn"] == "0x000000000000804A"   # start + 8 + len(r1)
     assert records[0]["file_id"] == "0x0000000000001001"
     assert records[0]["parent_id"] == "0x0000000000000005"
     assert "DATA_EXTEND" in records[0]["reasons"] and "CLOSE" in records[0]["reasons"]
