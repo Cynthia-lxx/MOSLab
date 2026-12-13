@@ -238,8 +238,12 @@ export async function mount(el) {
     while (rows.length > ROWS_MAX * 2) rows.shift();
     // prepend only the rows that match the filter; older rows are never touched
     const add = fresh.filter((ev) => filter === "all" || ev.action === filter);
+    // reading back through history: prepends must not push the viewport down
+    const atTop = eventsEl.scrollTop <= 1;
+    const prevH = eventsEl.scrollHeight;
     for (const node of [...eventsEl.children].slice(ROWS_MAX - add.length)) node.remove();
     add.slice().reverse().forEach((ev, i) => eventsEl.prepend(eventRow(ev, i)));
+    if (!atTop && add.length) eventsEl.scrollTop += eventsEl.scrollHeight - prevH;
     statsLine();
   }
 

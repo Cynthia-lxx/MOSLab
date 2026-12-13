@@ -4206,7 +4206,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* ---------------------------------------------------------------- fswatch (change log, MOS 4.3.6) */
 .page--fswatch { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .page--fswatch .sync-sec { flex: 0 0 auto; }
-.page--fswatch .wlb-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page--fswatch .fw-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page--fswatch #fw-cards { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .page--fswatch .sync-sec.open { flex: 1 1 0; min-height: 150px; }
 
 .fw-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
@@ -4229,6 +4230,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .fw-events {
   display: flex; flex-direction: column; gap: 2px; margin-top: 10px;
   overflow-y: auto; min-height: 120px;
+  flex: 1 1 auto;   /* fills the open section's remaining height and scrolls inside:
+                       the accordion keeps a stable height as the log grows */
 }
 .fw-ev {
   display: grid; grid-template-columns: 108px 70px 1fr; gap: 10px;
@@ -4252,4 +4255,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .fw-usn-ren { color: #d8a03d; }
 .fw-usn-mod { color: #66ccff; }
 .fw-usn-dim { color: var(--ui-text-muted, #777); }
-#fw-usn-table { margin-top: 10px; max-height: 420px; overflow-y: auto; }
+#fw-usn-table { margin-top: 10px; overflow-y: auto; }
+/* inside the open section the records table takes the remaining height too */
+.page--fswatch .sync-sec.open #fw-usn-table { flex: 1 1 auto; min-height: 120px; }
+.page--fswatch .fa-thead { position: sticky; top: 0; z-index: 1;
+  background: var(--ui-surface, #141414); }
