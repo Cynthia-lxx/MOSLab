@@ -43,4 +43,4 @@ def post_lock(action: str = Query(...), size_mb: int = 8):
     if action == "free":
         return wslab.unlock_free()
     from moslab.core.errors import MoslabError
-    raise MoslabError("wsl_bad_action", "action 须为 alloc 或 free")
+    raise MoslabError("wsl_bad_action", "action must be alloc or free")

@@ -573,16 +573,16 @@ def _eval_expr(code: str, names: dict, what: str) -> Any:
     try:
         tree = ast.parse(code, mode="eval")
     except SyntaxError as exc:
-        raise MoslabError("bad_expr", f"{what}语法错误: {exc}") from exc
+        raise MoslabError("bad_expr", f"{what} syntax error ({exc})") from exc
     for node in ast.walk(tree):
         if not isinstance(node, _EXPR_ALLOWED):
-            raise MoslabError("bad_expr", f"{what}包含不允许的语法 {type(node).__name__}")
+            raise MoslabError("bad_expr", f"{what} uses disallowed syntax {type(node).__name__}")
     try:
         return eval(compile(tree, "<expr>", "eval"), {"__builtins__": {}}, dict(names))
     except MoslabError:
         raise
     except Exception as exc:
-        raise MoslabError("bad_expr", f"{what}求值失败: {exc}") from exc
+        raise MoslabError("bad_expr", f"{what} evaluation failed ({exc})") from exc
 
 
 def _bind_expr_refs(expr: str, refs: list[dict]) -> tuple[str, dict]:
@@ -607,7 +607,7 @@ def _spend(budget: list[int]) -> None:
     if budget[0] < 0:
         raise MoslabError(
             "budget_exceeded",
-            f"程序执行步数超过 {_MAX_PROGRAM_STEPS} 上限（循环失控？）",
+            f"Program exceeded the {_MAX_PROGRAM_STEPS} step cap (runaway loop?)",
         )
 
 
@@ -637,7 +637,7 @@ def _run_nodes(nodes: Any, refs: list[dict], trace: list, budget: list[int], whe
     for i, node in enumerate(nodes):
         _spend(budget)
         if not isinstance(node, dict):
-            raise MoslabError("bad_program", "program 块必须是对象")
+            raise MoslabError("bad_program", "The program block must be an object")
         kind = node.get("kind", "call")
         here = f"{where}/{i + 1}"
         if kind == "call":
@@ -651,13 +651,13 @@ def _run_nodes(nodes: Any, refs: list[dict], trace: list, budget: list[int], whe
         elif kind == "continue":
             raise _ContinueSignal()
         else:
-            trace.append({"api": kind, "error": f"未知块类型 {kind!r}", "code": "bad_program", "where": here})
+            trace.append({"api": kind, "error": f"Unknown block type {kind!r}", "code": "bad_program", "where": here})
 
 
 def _run_repeat(node: dict, refs: list[dict], trace: list, budget: list[int], where: str) -> None:
     expr = str(node.get("times", 0))
     code, names = _bind_expr_refs(expr, refs)
-    n = int(_eval_expr(code, names, "repeat 次数"))
+    n = int(_eval_expr(code, names, "repeat count"))
     n = max(0, min(n, _MAX_REPEAT))
     body = node.get("body")
     for it in range(1, n + 1):
@@ -673,9 +673,9 @@ def _run_repeat(node: dict, refs: list[dict], trace: list, budget: list[int], wh
 def _run_if(node: dict, refs: list[dict], trace: list, budget: list[int], where: str) -> None:
     cond = str(node.get("cond", "")).strip()
     if not cond:
-        raise MoslabError("bad_expr", "if 块缺少条件表达式")
+        raise MoslabError("bad_expr", "The if block lacks a condition")
     code, names = _bind_expr_refs(cond, refs)
-    truth = bool(_eval_expr(code, names, "if 条件"))
+    truth = bool(_eval_expr(code, names, "if condition"))
     branch = node.get("then") if truth else node.get("else")
     _run_nodes(branch, refs, trace, budget, f"{where}({'then' if truth else 'else'})")
 
@@ -715,9 +715,9 @@ def run_program(program: list[dict]) -> dict:
     try:
         _run_nodes(program, refs, trace, budget, "main")
     except _BreakSignal:
-        trace.append({"api": "break", "error": "break 出现在循环外", "code": "bad_program"})
+        trace.append({"api": "break", "error": "break outside a loop", "code": "bad_program"})
     except _ContinueSignal:
-        trace.append({"api": "continue", "error": "continue 出现在循环外", "code": "bad_program"})
+        trace.append({"api": "continue", "error": "continue outside a loop", "code": "bad_program"})
     except MoslabError as exc:
         trace.append({"api": "program", "error": exc.message, "code": exc.code})
 

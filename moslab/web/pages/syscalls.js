@@ -119,7 +119,7 @@ function renderDetail(el) {
       <div class="sc-args">
         ${c.args.map((a) => `
           <label class="sc-arg">
-            <span>${esc(a.label)}</span>
+            <span>${esc(t(a.label))}</span>
             <input type="number" id="sc-arg-${esc(a.key)}" value="${a.default}" min="${a.min}" max="${a.max}">
           </label>`).join("")}
       </div>` : ""}

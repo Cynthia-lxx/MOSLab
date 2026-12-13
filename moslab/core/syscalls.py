@@ -109,7 +109,7 @@ _CATALOG: list[dict[str, Any]] = [
         "name": "NtQuerySystemInformation",
         "layer": "nt", "category": "system",
         "info_class": "SystemBasicInformation (0)",
-        "desc": "查询系统基础信息：页大小、物理页数、用户态地址范围、处理器数量。",
+        "desc": "查询系统基础信息（页大小、物理页数、用户态地址范围、处理器数量）。",
         "equiv": "GlobalMemoryStatusEx / GetSystemInfo",
         "unix": "sysconf(3)",
         "risk": "read-only",
@@ -119,7 +119,7 @@ _CATALOG: list[dict[str, Any]] = [
         "name": "NtQueryInformationProcess",
         "layer": "nt", "category": "process",
         "info_class": "ProcessBasicInformation (0)",
-        "desc": "查询当前进程的基本信息：PID、父进程 PID、PEB 基址、优先级。",
+        "desc": "查询当前进程的基本信息（PID、父进程 PID、PEB 基址、优先级）。",
         "equiv": "GetCurrentProcessId",
         "unix": "getpid(2) / getppid(2)",
         "risk": "read-only",
@@ -315,7 +315,7 @@ def _cpu_number(_args: dict[str, Any] = None) -> dict[str, Any]:
 def _delay(args: dict[str, Any]) -> dict[str, Any]:
     ms = int(args.get("ms", 100))
     if not (1 <= ms <= 2000):
-        raise MoslabError("bad_param", "ms 超出范围 1-2000")
+        raise MoslabError("bad_param", "ms out of range 1-2000")
     delay = ctypes.c_longlong(-ms * 10)   # negative = relative time, in 100ns units
     t0 = time.perf_counter_ns()
     ret = _ntdll.NtDelayExecution(False, ctypes.byref(delay))
@@ -385,10 +385,10 @@ def invoke(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run a whitelisted call; anything outside the list is rejected."""
     meta = _BY_NAME.get(name)
     if meta is None:
-        raise MoslabError("not_whitelisted", f"{name} 未开放调用")
+        raise MoslabError("not_whitelisted", f"{name} is not an open call")
     handler = _HANDLERS.get(name)
     if handler is None:
-        raise MoslabError("not_whitelisted", f"{name} 无调用实现")
+        raise MoslabError("not_whitelisted", f"{name} has no call implementation")
 
     t0 = time.perf_counter_ns()
     result = handler(args or {})

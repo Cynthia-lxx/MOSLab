@@ -121,7 +121,7 @@ def _per_core_times() -> list[tuple[int, int, int]]:
     ret = wt.ULONG()
     st = _nt.NtQuerySystemInformation(8, buf, n, ctypes.byref(ret))
     if st:
-        raise NtStatusError(st, "NtQuerySystemInformation", "每核时间查询失败")
+        raise NtStatusError(st, "NtQuerySystemInformation", "Per-core time query failed")
     stride = ret.value // nproc
     raw = buf.raw
     out = []
@@ -168,7 +168,7 @@ def _open_proc(pid: int, write: bool) -> int:
     access = PROCESS_QUERY_LIMITED_INFORMATION | (PROCESS_SET_INFORMATION if write else 0)
     h = _k32.OpenProcess(access, False, pid)
     if not h:
-        raise NotFoundError(f"无法打开进程 {pid}（已退出或权限不足）")
+        raise NotFoundError(f"Process {pid} cannot be opened (exited or access denied)")
     return h
 
 
@@ -201,7 +201,7 @@ def proc_state(pid: int | None = None) -> dict:
                 _k32.CloseHandle(h)
             threads.append({**t, "relPriority": rel})
         if not cls:
-            raise NotFoundError(f"无法读取进程 {pid} 的调度状态（权限不足）")
+            raise NotFoundError(f"Cannot read the scheduling state of process {pid} (access denied)")
         return {
             "pid": pid,
             "self": is_self,
@@ -232,42 +232,42 @@ def proc_op(pid: int | None, target: str, op: str, value, key: int | None = None
         if target == "proc":
             if op == "class":
                 if value not in PRIORITY_CLASSES:
-                    raise NotFoundError(f"未知优先级类 {value}")
+                    raise NotFoundError(f"Unknown priority class {value}")
                 if not _k32.SetPriorityClass(handle, PRIORITY_CLASSES[value]):
-                    raise NtStatusError(0, "SetPriorityClass", "优先级类设置失败")
+                    raise NtStatusError(0, "SetPriorityClass", "Priority class update failed")
             elif op == "boost":
                 # value = desired boostDisabled state (same name as the proc_state field, unambiguous)
                 if not _k32.SetProcessPriorityBoost(handle, bool(value)):
-                    raise NtStatusError(0, "SetProcessPriorityBoost", "动态提升设置失败")
+                    raise NtStatusError(0, "SetProcessPriorityBoost", "Priority boost update failed")
             elif op == "affinity":
                 mask = int(value)
                 info = _system_info()
                 if mask <= 0 or mask & ~info["mask"]:
-                    raise NotFoundError("亲和性掩码超出系统核集")
+                    raise NotFoundError("Affinity mask exceeds the system core set")
                 if is_self and mask & (mask - 1) == 0:
-                    raise NotFoundError("至少保留两个核")
+                    raise NotFoundError("At least two cores must remain")
                 if not _k32.SetProcessAffinityMask(handle, mask):
-                    raise NtStatusError(0, "SetProcessAffinityMask", "亲和性设置失败")
+                    raise NtStatusError(0, "SetProcessAffinityMask", "Affinity update failed")
             else:
-                raise NotFoundError(f"未知操作 {op}")
+                raise NotFoundError(f"Unknown operation {op}")
         elif target == "thread":
             tid = int(key)
             level = int(value)
             if not (THREAD_PRIORITY_MIN <= level <= THREAD_PRIORITY_MAX):
-                raise NotFoundError(f"相对优先级 {level} 超出 {-7}~+7")
+                raise NotFoundError(f"Relative priority {level} out of range -7 to +7")
             tgt = pid if pid is not None else os.getpid()
             if not any(t["tid"] == tid for t in _proc_info(int(tgt))[1]):
-                raise NotFoundError(f"线程 {tid} 不属于目标进程")
+                raise NotFoundError(f"Thread {tid} does not belong to the target process")
             h = _k32.OpenThread(THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION, False, tid)
             if not h:
-                raise NotFoundError(f"线程 {tid} 无法打开")
+                raise NotFoundError(f"Thread {tid} cannot be opened")
             try:
                 if not _k32.SetThreadPriority(h, level):
-                    raise NtStatusError(0, "SetThreadPriority", "线程优先级设置失败")
+                    raise NtStatusError(0, "SetThreadPriority", "Thread priority update failed")
             finally:
                 _k32.CloseHandle(h)
         else:
-            raise NotFoundError(f"未知目标 {target}")
+            raise NotFoundError(f"Unknown target {target}")
     finally:
         if not is_self:
             _k32.CloseHandle(handle)

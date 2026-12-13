@@ -14,7 +14,7 @@ def _parse_hex(value: str, what: str) -> int:
     try:
         return int(value, 16)
     except (ValueError, TypeError) as exc:
-        raise MoslabError("as_bad_addr", f"{what}格式无效（需十六进制）") from exc
+        raise MoslabError("as_bad_addr", f"{what} is not valid (hex required)") from exc
 
 
 @router.get("/processes")
@@ -36,21 +36,21 @@ def get_regions(pid: int = Query(...), limit: int = 400, offset: int = 0,
 
 @router.get("/hex")
 def get_hex(pid: int = Query(...), addr: str = Query(...), length: int = 128):
-    return hex_preview(pid, _parse_hex(addr, "地址"), length)
+    return hex_preview(pid, _parse_hex(addr, "address"), length)
 
 
 @router.get("/locate")
 def get_locate(pid: int = Query(...), addr: str = Query(...)):
-    return locate(pid, _parse_hex(addr, "地址"))
+    return locate(pid, _parse_hex(addr, "address"))
 
 
 @router.get("/module")
 def get_module(pid: int = Query(...), base: str = Query(...)):
-    return module_info(pid, _parse_hex(base, "基址"))
+    return module_info(pid, _parse_hex(base, "base"))
 
 
 @router.get("/module-file")
 def get_module_file(pid: int = Query(...), base: str = Query(...)):
     # Whitelist: only module files already loaded by the target process
-    info = module_info(pid, _parse_hex(base, "基址"))
+    info = module_info(pid, _parse_hex(base, "base"))
     return FileResponse(info["path"], filename=info["name"])

@@ -66,10 +66,10 @@ def _query_ws_list(h: int) -> list[int]:
         if psapi.QueryWorkingSet(h, buf, ctypes.sizeof(buf)):
             count = buf[0]
             if not 0 < count <= n:
-                raise MoslabError("ws_query_failed", f"工作集列表计数异常（{count}）")
+                raise MoslabError("ws_query_failed", f"Working set list count abnormal ({count})")
             return [buf[i + 1] for i in range(count)]
         n *= 2   # too small: grow and retry (no needed-size return on this API)
-    raise MoslabError("ws_query_failed", "工作集列表读取失败（缓冲区已达上限）")
+    raise MoslabError("ws_query_failed", "Working set list read failed (buffer cap reached)")
 
 
 def _ws_ex_flags(h: int, addrs: list[int]) -> list[int]:
@@ -146,7 +146,7 @@ def overview(pid: int) -> dict:
     QUERY_LIMITED alone is rejected with ERROR_ACCESS_DENIED (verified empirically)."""
     h = addrspace._open(pid, addrspace.PROCESS_QUERY_INFORMATION | addrspace.PROCESS_VM_READ)
     if not h:
-        raise MoslabError("ws_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("ws_open_failed", f"Process {pid} cannot be opened for read")
     try:
         q = _quick_rows(h)
         q.pop("raw", None)
@@ -187,7 +187,7 @@ def _agg_page(agg: dict, valid: int, is_shared: bool, locked: int, large: int) -
 def _scan_uncached(pid: int) -> dict:
     h = addrspace._open(pid, addrspace.PROCESS_QUERY_INFORMATION | addrspace.PROCESS_VM_READ)
     if not h:
-        raise MoslabError("ws_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("ws_open_failed", f"Process {pid} cannot be opened for read")
     try:
         blocks = _query_ws_list(h)
         # page VAs in list order (page-frame -> VA via <<12; 4KB granularity regardless of large pages)

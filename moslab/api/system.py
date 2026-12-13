@@ -43,6 +43,6 @@ def explore(body: ExploreBody) -> dict:
     """Locate a local file/directory in Explorer (harmless shell-out, explorer /select only)."""
     path = os.path.abspath(body.path)
     if not os.path.exists(path):
-        raise MoslabError("sys_path_missing", "文件不存在")
+        raise MoslabError("sys_path_missing", "The file does not exist")
     subprocess.Popen(["explorer", f"/select,{path}"])
     return {"ok": True, "path": path}

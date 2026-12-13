@@ -141,7 +141,7 @@ def locate(pid: int, addr: int) -> dict:
     """Address location: which region / which module addr falls in (with offset). Read-only."""
     h = _open(pid, PROCESS_VM_READ)
     if not h:
-        raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
     try:
         mods = _module_records(h)
         for mbi in _walk_regions(h, 0x7FFFFFFEFFFF):
@@ -175,12 +175,12 @@ def module_info(pid: int, base: int) -> dict:
     """Module profile: path / image size / file stat / version info. Read-only."""
     h = _open(pid, PROCESS_VM_READ)
     if not h:
-        raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
     try:
         recs = _module_records(h)
         mod = next((m for m in recs if m["base"] == base), None)
         if not mod:
-            raise MoslabError("as_no_module", "指定基址不是该进程的模块")
+            raise MoslabError("as_no_module", "The given base is not a module of this process")
         file_stat = None
         try:
             s = os.stat(mod["path"])
@@ -232,7 +232,7 @@ def list_processes() -> dict:
     arr = (wt.DWORD * n)()
     needed = wt.DWORD()
     if not psapi.EnumProcesses(ctypes.byref(arr), ctypes.sizeof(arr), ctypes.byref(needed)):
-        raise MoslabError("as_enum_failed", "EnumProcesses 失败")
+        raise MoslabError("as_enum_failed", "EnumProcesses failed")
     pids = [arr[i] for i in range(min(n, needed.value // ctypes.sizeof(wt.DWORD))) if arr[i]]
     items, paths = [], []
     for pid in pids:
@@ -309,7 +309,7 @@ def regions(pid: int, limit: int = 400, offset: int = 0, commit_only: bool = Tru
     """Region list (paginated) + module mapping. commit_only shows committed regions only."""
     h = _open(pid, PROCESS_VM_READ)
     if not h:
-        raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
     try:
         mods = _module_map(h)
         max_addr = 0x7FFFFFFEFFFF
@@ -423,7 +423,7 @@ def hex_preview(pid: int, addr: int, length: int = 128) -> dict:
     length = max(1, min(int(length), MAX_HEX))
     h = _open(pid, PROCESS_VM_READ)
     if not h:
-        raise MoslabError("as_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
     try:
         ok_region = False
         for mbi in _walk_regions(h, 0x7FFFFFFEFFFF):
@@ -432,11 +432,11 @@ def hex_preview(pid: int, addr: int, length: int = 128) -> dict:
                 ok_region = _is_readable(mbi.Protect, mbi.State)
                 break
         if not ok_region:
-            raise MoslabError("as_not_readable", "目标地址不在可读区域内")
+            raise MoslabError("as_not_readable", "The target address is not in a readable region")
         buf = (ctypes.c_ubyte * length)()
         got = ctypes.c_size_t(0)
         if not k32.ReadProcessMemory(h, ctypes.c_void_p(addr), buf, length, ctypes.byref(got)):
-            raise MoslabError("as_read_failed", f"ReadProcessMemory 失败（err={ctypes.get_last_error()}）")
+            raise MoslabError("as_read_failed", f"ReadProcessMemory failed (err={ctypes.get_last_error()})")
         data = bytes(buf[: got.value])
         hexs = data.hex(" ")
         ascii_ = "".join(chr(b) if b in range(32, 127) else "." for b in data)

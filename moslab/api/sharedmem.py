@@ -97,7 +97,7 @@ def get_modules_compare(pids: str = Query(...), refresh: bool = False):
                 pass
     if not pid_list:
         from moslab.core.errors import MoslabError
-        raise MoslabError("sm_bad_pids", "pids 须为逗号分隔的进程号")
+        raise MoslabError("sm_bad_pids", "pids must be comma-separated PIDs")
     return sharedmem.modules_compare(pid_list, refresh)
 
 

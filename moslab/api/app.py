@@ -71,7 +71,7 @@ async def logs_stream(request: Request) -> StreamingResponse:
 @router.post("/settings")
 def post_settings(body: dict) -> dict:
     saved = appsettings.save(body)
-    return {"settings": saved, "message": "已保存"}
+    return {"settings": saved, "message": "Saved"}
 
 
 def _console_attached() -> bool:

@@ -26,7 +26,7 @@ def post_lab_op(body: LabOpBody):
 
 
 @router.get("/scan")
-def get_scan(force: bool = Query(False, description="强制重扫（绕过 TTL 缓存）")):
+def get_scan(force: bool = Query(False, description="Force a rescan (bypasses the TTL cache)")):
     """Deep scan (manual trigger): system-wide sync object aggregation. TTL guards against rapid clicks."""
     return sync_core.scan(force=force)
 
@@ -40,7 +40,7 @@ def get_proc_handles(pid: int = Query(...)):
 @router.get("/handle")
 def get_handle(
     pid: int = Query(...),
-    handle: str = Query(..., description="句柄值，16 进制（如 0x8）或 10 进制"),
+    handle: str = Query(..., description="Handle value, hex (e.g. 0x8) or decimal"),
 ):
     """Deep layer: single-handle inspection (duplicate + object name/state, called on click)."""
     value = int(handle, 16) if handle.lower().startswith("0x") else int(handle, 10)

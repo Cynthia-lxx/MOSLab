@@ -107,19 +107,19 @@ def section_create(name: str, size_pages: int = 16) -> dict:
     """Create (or adopt an existing) named section and map a RW view."""
     name = (name or "").strip()
     if not name or len(name) > 80:
-        raise MoslabError("sm_bad_name", "映射名须为 1~80 字符")
+        raise MoslabError("sm_bad_name", "Mapping name must be 1-80 characters")
     size_pages = max(2, min(int(size_pages), 256))
     if name in _sections:
-        raise MoslabError("sm_exists", f"映射 {name} 已在管理列表中")
+        raise MoslabError("sm_exists", f"Mapping {name} is already managed")
     size = size_pages * PAGE_SIZE
     handle = k32.CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, size, name)
     if not handle:
-        raise MoslabError("sm_create_failed", f"CreateFileMapping 失败（err {ctypes.get_last_error()}）")
+        raise MoslabError("sm_create_failed", f"CreateFileMapping failed (err {ctypes.get_last_error()})")
     existing = ctypes.get_last_error() == ERROR_ALREADY_EXISTS
     base = k32.MapViewOfFile(handle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0)
     if not base:
         k32.CloseHandle(handle)
-        raise MoslabError("sm_map_failed", f"MapViewOfFile 失败（err {ctypes.get_last_error()}）")
+        raise MoslabError("sm_map_failed", f"MapViewOfFile failed (err {ctypes.get_last_error()})")
     b = int(base)
     if not existing:   # fresh object: write the protocol header
         ctypes.memmove(b, MAGIC.to_bytes(4, "little") + (1).to_bytes(4, "little"), 8)
@@ -129,7 +129,7 @@ def section_create(name: str, size_pages: int = 16) -> dict:
         if _u64(b, 0) & 0xFFFFFFFF != MAGIC:
             k32.UnmapViewOfFile(base)
             k32.CloseHandle(handle)
-            raise MoslabError("sm_not_ours", "同名对象已存在且非本实验协议")
+            raise MoslabError("sm_not_ours", "An object with this name already exists and does not follow the lab protocol")
     rec = {"handle": handle, "base": b, "size": size, "created": int(time.time()), "peer": None}
     _sections[name] = rec
     return section_info(name)
@@ -138,7 +138,7 @@ def section_create(name: str, size_pages: int = 16) -> dict:
 def section_info(name: str) -> dict:
     rec = _sections.get(name)
     if not rec:
-        raise MoslabError("sm_not_found", f"映射 {name} 不存在")
+        raise MoslabError("sm_not_found", f"Mapping {name} does not exist")
     b, size = rec["base"], rec["size"]
     user_len = size - USER_OFF
     text = ctypes.string_at(b + USER_OFF, user_len).split(b"\x00")[0].decode("utf-8", "replace")
@@ -169,11 +169,11 @@ def section_info(name: str) -> dict:
 def section_write(name: str, text: str, touch: bool = False) -> dict:
     rec = _sections.get(name)
     if not rec:
-        raise MoslabError("sm_not_found", f"映射 {name} 不存在")
+        raise MoslabError("sm_not_found", f"Mapping {name} does not exist")
     data = text.encode("utf-8")
     cap = rec["size"] - USER_OFF
     if len(data) > cap:
-        raise MoslabError("sm_too_long", f"内容超出容量（{len(data)} > {cap} 字节）")
+        raise MoslabError("sm_too_long", f"Content exceeds capacity ({len(data)} > {cap} bytes)")
     ctypes.memmove(rec["base"] + USER_OFF, data + b"\x00" * (cap - len(data)), cap)
     if touch:   # fault in every data page (last byte each; header and text stay intact)
         for pg in range(1, rec["size"] // PAGE_SIZE):
@@ -184,7 +184,7 @@ def section_write(name: str, text: str, touch: bool = False) -> dict:
 def section_close(name: str) -> dict:
     rec = _sections.pop(name, None)
     if not rec:
-        raise MoslabError("sm_not_found", f"映射 {name} 不存在")
+        raise MoslabError("sm_not_found", f"Mapping {name} does not exist")
     _peer_stop_rec(rec, timeout=3.0)
     k32.UnmapViewOfFile(ctypes.c_void_p(rec["base"]))
     k32.CloseHandle(rec["handle"])
@@ -214,9 +214,9 @@ def _peer_python() -> str:
 def peer_start(name: str) -> dict:
     rec = _sections.get(name)
     if not rec:
-        raise MoslabError("sm_not_found", f"映射 {name} 不存在")
+        raise MoslabError("sm_not_found", f"Mapping {name} does not exist")
     if rec["peer"] and rec["peer"].poll() is None:
-        raise MoslabError("sm_peer_running", "对端进程已在运行")
+        raise MoslabError("sm_peer_running", "The peer process is already running")
     _peer_slot_write(rec)
     proc = subprocess.Popen(
         [_peer_python(), "-u", PEER_SCRIPT, name],
@@ -255,7 +255,7 @@ def _peer_stop_rec(rec: dict, timeout: float = 3.0) -> None:
 def peer_stop(name: str) -> dict:
     rec = _sections.get(name)
     if not rec:
-        raise MoslabError("sm_not_found", f"映射 {name} 不存在")
+        raise MoslabError("sm_not_found", f"Mapping {name} does not exist")
     _peer_stop_rec(rec)
     _peer_slot_write(rec)
     return {"name": name, "stopped": True}
@@ -325,23 +325,23 @@ def file_map(path: str, size_mb: float = 1.0) -> dict:
     path = os.path.abspath(path)
     d = os.path.dirname(path)
     if not os.path.isdir(d):
-        raise MoslabError("sm_bad_path", f"目录不存在（{d}）")
+        raise MoslabError("sm_bad_path", f"Directory does not exist ({d})")
     if not os.path.exists(path):
         size = int(max(0.1, min(size_mb, 64)) * 1048576)
         with open(path, "wb") as f:
             f.truncate(size)
     handle = _create_file_handle(path)
     if not handle:
-        raise MoslabError("sm_open_failed", f"打开文件失败（err {ctypes.get_last_error()}）")
+        raise MoslabError("sm_open_failed", f"File open failed (err {ctypes.get_last_error()})")
     fm = k32.CreateFileMappingW(handle, None, PAGE_READWRITE, 0, 0, None)
     if not fm:
         k32.CloseHandle(handle)
-        raise MoslabError("sm_create_failed", f"CreateFileMapping 失败（err {ctypes.get_last_error()}）")
+        raise MoslabError("sm_create_failed", f"CreateFileMapping failed (err {ctypes.get_last_error()})")
     base = k32.MapViewOfFile(fm, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0)
     if not base:
         k32.CloseHandle(fm)
         k32.CloseHandle(handle)
-        raise MoslabError("sm_map_failed", f"MapViewOfFile 失败（err {ctypes.get_last_error()}）")
+        raise MoslabError("sm_map_failed", f"MapViewOfFile failed (err {ctypes.get_last_error()})")
     b = int(base)
     fsize = os.path.getsize(path)
     # the region should carry the file's name in the mapping-name query
@@ -361,7 +361,7 @@ def _create_file_handle(path: str) -> int:
 
 def file_state() -> dict:
     if not _file_map:
-        raise MoslabError("sm_no_file_map", "当前没有文件映射")
+        raise MoslabError("sm_no_file_map", "No file mapping")
     fm = _file_map
     text = ctypes.string_at(fm["base"], min(fm["size"], 65536)).split(b"\x00")[0].decode("utf-8", "replace")
     flags = _wsex_flags(fm["base"], min(fm["size"] // PAGE_SIZE, 64))
@@ -378,22 +378,22 @@ def file_state() -> dict:
 
 def file_write(text: str) -> dict:
     if not _file_map:
-        raise MoslabError("sm_no_file_map", "当前没有文件映射")
+        raise MoslabError("sm_no_file_map", "No file mapping")
     fm = _file_map
     data = text.encode("utf-8")
     cap = min(fm["size"], 65536)
     if len(data) > cap:
-        raise MoslabError("sm_too_long", f"内容超出预览区容量（{len(data)} > {cap} 字节）")
+        raise MoslabError("sm_too_long", f"Content exceeds the preview capacity ({len(data)} > {cap} bytes)")
     ctypes.memmove(fm["base"], data + b"\x00" * (cap - len(data)), cap)
     if not k32.FlushViewOfFile(ctypes.c_void_p(fm["base"]), 0):
-        raise MoslabError("sm_flush_failed", f"FlushViewOfFile 失败（err {ctypes.get_last_error()}）")
+        raise MoslabError("sm_flush_failed", f"FlushViewOfFile failed (err {ctypes.get_last_error()})")
     return file_state()
 
 
 def file_close() -> dict:
     global _file_map
     if not _file_map:
-        raise MoslabError("sm_no_file_map", "当前没有文件映射")
+        raise MoslabError("sm_no_file_map", "No file mapping")
     fm = _file_map
     k32.UnmapViewOfFile(ctypes.c_void_p(fm["base"]))
     k32.CloseHandle(fm["fm"])

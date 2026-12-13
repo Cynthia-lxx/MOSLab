@@ -300,18 +300,24 @@ export async function mount(el) {
         if (off >= b.length) break;
         const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
         out += `<span class="ft-hexb fb-hb ${fld ? "f-" + clsOf(fld.name) : ""}" data-o="${off}"
-          title="${fld ? esc(fld.name) + " = " + esc(String(fld.value)) : ""}">${b[off].toString(16).toUpperCase().padStart(2, "0")}</span>`;
+          title="${fld ? esc(translate(fld.name)) + " = " + esc(String(fld.value)) : ""}">${b[off].toString(16).toUpperCase().padStart(2, "0")}</span>`;
       }
     }
     return `<div class="ft-hex">${out}</div>`;
   }
+  /* Field names/notes come from the backend as zh display strings; en falls
+     back to the i18n dictionary. note_t/note_a is the dynamic-note template. */
+  function noteText(f) {
+    if (f.note_t) return translate(f.note_t, f.note_a || undefined);
+    return f.note ? translate(f.note) : "";
+  }
   function fieldRows(fields) {
     return `<div class="kv-table">` + fields.map((f, i) => `
       <div class="kv-row fb-field" data-off="${f.off}" data-len="${f.len}" role="button" tabindex="0">
-        <span class="ft-legend-dot f-${clsOf(f.name)}" style="animation-delay: ${Math.min(i, 16) * 20}ms">${esc(f.name)}</span>
+        <span class="ft-legend-dot f-${clsOf(f.name)}" style="animation-delay: ${Math.min(i, 16) * 20}ms">${esc(translate(f.name))}</span>
         <span class="mono">0x${f.off.toString(16).toUpperCase()} +${f.len}</span>
         <span class="v mono" data-inspect="${inspPayload(f)}">${esc(String(f.value))}</span>
-        <span class="fb-field-note">${esc(f.note ? translate(f.note) : "")}</span>
+        <span class="fb-field-note">${esc(noteText(f))}</span>
       </div>`).join("") + `</div>`;
   }
   function inspPayload(f) {

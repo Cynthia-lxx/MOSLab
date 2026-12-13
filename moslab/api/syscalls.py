@@ -30,8 +30,8 @@ def catalog() -> dict:
 def invoke(body: dict) -> dict:
     name = body.get("name")
     if not isinstance(name, str) or not name:
-        raise syscalls.MoslabError("bad_param", "缺少 name")
+        raise syscalls.MoslabError("bad_param", "name is missing")
     args = body.get("args") or {}
     if not isinstance(args, dict):
-        raise syscalls.MoslabError("bad_param", "args 必须是对象")
+        raise syscalls.MoslabError("bad_param", "args must be an object")
     return syscalls.invoke(name, args)

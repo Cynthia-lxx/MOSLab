@@ -26,7 +26,7 @@ def get_topo():
 
 
 @router.get("/proc")
-def get_proc(pid: int | None = Query(None, description="目标进程 PID，缺省为本服务进程")):
+def get_proc(pid: int | None = Query(None, description="Target process PID, defaults to this server process")):
     """Fast layer: process scheduling state (class/boost/affinity/thread relative priority)."""
     return sched_core.proc_state(pid)
 
@@ -51,8 +51,8 @@ def post_self_op(body: SelfOpBody):
 
 @router.get("/snapshot")
 def get_snapshot(
-    window: float = Query(1.0, ge=0.3, le=3.0, description="差分窗口秒数"),
-    force: bool = Query(False, description="强制重扫（绕过 TTL 缓存）"),
+    window: float = Query(1.0, ge=0.3, le=3.0, description="Differential window in seconds"),
+    force: bool = Query(False, description="Force a rescan (bypasses the TTL cache)"),
 ):
     """Deep scan (manual trigger): system-wide thread CPU-time differential ranking within the window."""
     return sched_core.snapshot(window=window, force=force)

@@ -319,7 +319,7 @@ class ShellSession:
                                          backend=backend)
         except Exception as exc:
             _dbg(f"spawn FAILED {exc!r}")
-            raise MoslabError("shell_spawn_failed", f"shell 启动失败：{exc}") from exc
+            raise MoslabError("shell_spawn_failed", f"Shell spawn failed ({exc})") from exc
         self.pid = self._pty.pid
         _dbg(f"spawn ok pid={self.pid} backend={backend} "
              f"setup={time.monotonic()-self._t0:.3f}s")
@@ -376,7 +376,7 @@ class ShellSession:
                 self._pty.write(data)
             except Exception as exc:
                 _dbg(f"pid={self.pid} write FAILED {exc!r}")
-                raise MoslabError("shell_write_failed", f"写入失败：{exc}") from exc
+                raise MoslabError("shell_write_failed", f"Write failed ({exc})") from exc
 
     def resize(self, cols: int, rows: int) -> None:
         if self._closed or self.exited:
@@ -389,7 +389,7 @@ class ShellSession:
                 self._pty.setwinsize(rows, cols)
             except Exception as exc:
                 _dbg(f"pid={self.pid} resize FAILED {exc!r}")
-                raise MoslabError("shell_resize_failed", f"resize 失败：{exc}") from exc
+                raise MoslabError("shell_resize_failed", f"Resize failed ({exc})") from exc
 
     def close(self) -> None:
         if self._closed:

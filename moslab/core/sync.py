@@ -129,10 +129,10 @@ _LAB_DEFS = {
 _LAB_HANDLES: dict[str, int] = {}
 
 _LAB_DESCS = {
-    "mutex": "互斥体 Local\\MOSLabLabMutex：同一时刻至多一个持有者",
-    "semaphore": "信号量 Local\\MOSLabLabSemaphore：计数 [0,5]，初始 2",
-    "event-auto": "自动重置事件 Local\\MOSLabLabEventAuto：唤醒单个等待者后自动复位",
-    "event-manual": "手动重置事件 Local\\MOSLabLabEventManual：保持 signaled 直至手动复位",
+    "mutex": "互斥体 Local\\MOSLabLabMutex，同一时刻至多一个持有者",
+    "semaphore": "信号量 Local\\MOSLabLabSemaphore，计数 [0,5]，初始 2",
+    "event-auto": "自动重置事件 Local\\MOSLabLabEventAuto，唤醒单个等待者后自动复位",
+    "event-manual": "手动重置事件 Local\\MOSLabLabEventManual，保持 signaled 直至手动复位",
 }
 
 
@@ -143,7 +143,7 @@ def _lab_handle(key: str) -> int:
     kind, factory = _LAB_DEFS[key]
     h = factory()
     if not h:
-        raise NtStatusError(0, "Create*", f"创建实验台对象失败: {key}")
+        raise NtStatusError(0, "Create*", f"Lab object creation failed ({key})")
     _LAB_HANDLES[key] = h
     return h
 
@@ -154,26 +154,26 @@ def _query_state(kind: str, h: int) -> dict:
         s = _MUTANT_BASIC()
         st = _nt.NtQueryMutant(h, 0, ctypes.byref(s), ctypes.sizeof(s), None)
         if st:
-            raise NtStatusError(st, "NtQueryMutant", "查询互斥体状态失败")
+            raise NtStatusError(st, "NtQueryMutant", "Mutant state query failed")
         return {"available": s.CurrentCount, "ownedByCaller": bool(s.OwnedByCaller),
                 "abandoned": bool(s.Abandoned)}
     if kind == "Semaphore":
         s = _SEMAPHORE_BASIC()
         st = _nt.NtQuerySemaphore(h, 0, ctypes.byref(s), ctypes.sizeof(s), None)
         if st:
-            raise NtStatusError(st, "NtQuerySemaphore", "查询信号量状态失败")
+            raise NtStatusError(st, "NtQuerySemaphore", "Semaphore state query failed")
         return {"current": s.CurrentCount, "maximum": s.MaximumCount}
     if kind == "Event":
         s = _EVENT_BASIC()
         st = _nt.NtQueryEvent(h, 0, ctypes.byref(s), ctypes.sizeof(s), None)
         if st:
-            raise NtStatusError(st, "NtQueryEvent", "查询事件状态失败")
+            raise NtStatusError(st, "NtQueryEvent", "Event state query failed")
         return {"type": "manual" if s.Type == 0 else "auto", "signaled": bool(s.State)}
     if kind == "Timer":
         s = _TIMER_BASIC()
         st = _nt.NtQueryTimer(h, 0, ctypes.byref(s), ctypes.sizeof(s), None)
         if st:
-            raise NtStatusError(st, "NtQueryTimer", "查询定时器状态失败")
+            raise NtStatusError(st, "NtQueryTimer", "Timer state query failed")
         return {"signaled": bool(s.State),
                 "remainingMs": max(0.0, s.RemainingTime / -10000.0) if s.RemainingTime < 0 else 0.0}
     return {}
@@ -222,11 +222,11 @@ def _op_exec(key: str, op: str) -> bool:
 def lab_op(key: str, op: str) -> dict:
     """Workbench manipulation: runs op and returns the latest state."""
     if key not in _LAB_DEFS:
-        raise NotFoundError(f"实验台对象 {key} 不存在")
+        raise NotFoundError(f"Lab object {key} does not exist")
     try:
         _op_exec(key, op)
     except ValueError:
-        raise NotFoundError(f"对象 {key} 不支持操作 {op}") from None
+        raise NotFoundError(f"Object {key} does not support operation {op}") from None
     return lab_state()
 
 
@@ -260,7 +260,7 @@ def _query_buffer(cls: int) -> bytes | None:
                 return None
             continue
         if st:
-            raise NtStatusError(st, "NtQuerySystemInformation", "句柄表扫描失败")
+            raise NtStatusError(st, "NtQuerySystemInformation", "Handle table scan failed")
         return buf.raw[:ret.value]
 
 
@@ -337,7 +337,7 @@ def _scan_raw() -> list[tuple[int, int, str, int]]:
     """Full-system sync handle detail [(pid, handle, type_name, granted)]."""
     raw = _query_buffer(64)   # SystemExtendedHandleInformation
     if raw is None or len(raw) < 16:
-        raise NtStatusError(0, "NtQuerySystemInformation", "句柄表扫描返回为空")
+        raise NtStatusError(0, "NtQuerySystemInformation", "Handle table scan returned empty")
     count = int.from_bytes(raw[0:8], "little")
     n_entries = (len(raw) - 16) // ctypes.sizeof(_HANDLE_ENTRY_EX)
     n_entries = min(count, n_entries)
@@ -418,13 +418,13 @@ def handle_info(pid: int, handle: int) -> dict:
     """Deep tier: duplicate the target handle → type name + object name (timeout thread prevents hangs) + type state."""
     src = _k32.OpenProcess(PROCESS_DUP_HANDLE, False, pid)
     if not src:
-        raise NotFoundError(f"进程 {pid} 无法打开（可能受保护或已退出）")
+        raise NotFoundError(f"Process {pid} cannot be opened (protected or exited)")
     dup = wt.HANDLE()
     ok = _k32.DuplicateHandle(src, wt.HANDLE(handle), _k32.GetCurrentProcess(),
                               ctypes.byref(dup), 0, False, DUPLICATE_SAME_ACCESS)
     _k32.CloseHandle(src)
     if not ok:
-        raise NotFoundError(f"句柄 0x{handle:X} 复制失败（可能已关闭）")
+        raise NotFoundError(f"Handle 0x{handle:X} cannot be duplicated (may be closed)")
     try:
         return _inspect_dup(dup.value)
     finally:
@@ -459,7 +459,7 @@ def _inspect_dup(h: int) -> dict:
     b = ctypes.create_string_buffer(4096)
     st = _nt.NtQueryObject(h, _OBJECT_TYPE_INFORMATION, b, 4096, None)
     if st:
-        raise NtStatusError(st, "NtQueryObject", "查询类型信息失败")
+        raise NtStatusError(st, "NtQueryObject", "Type info query failed")
     us = ctypes.cast(b, ctypes.POINTER(_UNICODE_STRING)).contents
     tname = us.Buffer if us.Length and us.Buffer else "(unnamed)"
     out: dict = {"type": tname}

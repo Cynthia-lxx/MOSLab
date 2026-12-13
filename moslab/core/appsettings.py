@@ -54,9 +54,9 @@ def _validate(data: dict) -> dict:
         v = data.get(key, _DEFAULTS[key])
         if typ is int:
             if isinstance(v, bool) or not isinstance(v, int):
-                raise SettingsError(f"port 必须是整数，得到 {v!r}")
+                raise SettingsError(f"port must be an integer, got {v!r}")
             if not (1 <= v <= 65535):
-                raise SettingsError(f"端口超出范围 1-65535：{v}")
+                raise SettingsError(f"port out of range 1-65535 ({v})")
             out[key] = int(v)
         else:
             out[key] = bool(v)

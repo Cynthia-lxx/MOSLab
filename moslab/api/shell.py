@@ -57,10 +57,10 @@ def add_custom(body: dict) -> dict:
     args = body.get("args") or []
     if not name or not path:
         from moslab.core.errors import MoslabError
-        raise MoslabError("bad_param", "name 与 path 不能为空")
+        raise MoslabError("bad_param", "name and path must not be empty")
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         from moslab.core.errors import MoslabError
-        raise MoslabError("bad_param", "args 必须是字符串数组")
+        raise MoslabError("bad_param", "args must be an array of strings")
     import os
     sid = Path(path).stem + f"-{abs(hash(path)) % 10000:04d}"
     data = _load_custom()

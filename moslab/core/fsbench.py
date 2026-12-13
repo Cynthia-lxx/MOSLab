@@ -250,8 +250,16 @@ def volumes() -> list[dict]:
 # ---------------------------------------------------------------- boot sector
 
 
-def _f(offset: int, length: int, name: str, value, note: str = "") -> dict:
-    return {"off": offset, "len": length, "name": name, "value": value, "note": note}
+def _f(offset: int, length: int, name: str, value, note: str = "",
+       note_t: str = "", note_a: dict | None = None) -> dict:
+    # note is the zh display string (and the test fixture); note_t/note_a is
+    # the i18n template + params the frontend expands via t(note_t, note_a).
+    d = {"off": offset, "len": length, "name": name, "value": value, "note": note}
+    if note_t:
+        d["note_t"] = note_t
+    if note_a:
+        d["note_a"] = note_a
+    return d
 
 
 def _parse_ntfs_bpb(raw: bytes) -> list[dict]:
@@ -262,13 +270,16 @@ def _parse_ntfs_bpb(raw: bytes) -> list[dict]:
     # signed byte: negative encodes 2**|n| bytes per record, positive = clusters
     mft_rec = struct.unpack_from("<b", raw, 0x40)[0]
     idx_rec = struct.unpack_from("<b", raw, 0x44)[0]
-    mft_rec_desc = (f"2^{-mft_rec} 字节" if mft_rec < 0 else f"{mft_rec} 簇")
-    idx_rec_desc = (f"2^{-idx_rec} 字节" if idx_rec < 0 else f"{idx_rec} 簇")
+    mft_rec_note = ((f"2^{-mft_rec} 字节", "2^{n} 字节", {"n": -mft_rec}) if mft_rec < 0
+                    else (f"{mft_rec} 簇", "{n} 簇", {"n": mft_rec}))
+    idx_rec_note = ((f"2^{-idx_rec} 字节", "2^{n} 字节", {"n": -idx_rec}) if idx_rec < 0
+                    else (f"{idx_rec} 簇", "{n} 簇", {"n": idx_rec}))
     return [
         _f(0x03, 8, "OEM 名称", raw[0x03:0x0B].decode("ascii", "replace").rstrip() or "—",
            "NTFS 卷此处恒为 NTFS"),
         _f(0x0B, 2, "每扇区字节数", u16(0x0B)),
-        _f(0x0D, 1, "每簇扇区数", spc, f"簇 = {spc * u16(0x0B)} 字节"),
+        _f(0x0D, 1, "每簇扇区数", spc, f"簇 = {spc * u16(0x0B)} 字节",
+           note_t="簇 = {n} 字节", note_a={"n": spc * u16(0x0B)}),
         _f(0x0E, 2, "保留扇区", u16(0x0E), "NTFS 恒为 0"),
         _f(0x15, 1, "介质描述符", f"0x{raw[0x15]:02X}"),
         _f(0x18, 2, "每磁道扇区数", u16(0x18)),
@@ -277,8 +288,10 @@ def _parse_ntfs_bpb(raw: bytes) -> list[dict]:
         _f(0x28, 8, "卷总扇区数", u64(0x28), "NTFS 用 64 位字段表达卷大小"),
         _f(0x30, 8, "$MFT 起始簇", u64(0x30), "MFT 的 LCN"),
         _f(0x38, 8, "$MFTMirr 起始簇", u64(0x38)),
-        _f(0x40, 1, "MFT 记录簇数", f"0x{mft_rec & 0xFF:02X}", mft_rec_desc),
-        _f(0x44, 1, "索引记录簇数", f"0x{idx_rec & 0xFF:02X}", idx_rec_desc),
+        _f(0x40, 1, "MFT 记录簇数", f"0x{mft_rec & 0xFF:02X}", mft_rec_note[0],
+           note_t=mft_rec_note[1], note_a=mft_rec_note[2]),
+        _f(0x44, 1, "索引记录簇数", f"0x{idx_rec & 0xFF:02X}", idx_rec_note[0],
+           note_t=idx_rec_note[1], note_a=idx_rec_note[2]),
         _f(0x48, 8, "卷序列号", f"0x{u64(0x48):016X}"),
         _f(0x1FE, 2, "结束标记", f"0x{u16(0x1FE):04X}", "0xAA55"),
     ]
@@ -297,7 +310,8 @@ def _parse_fat_bpb(raw: bytes) -> list[dict]:
     fields = [
         _f(0x03, 8, "OEM 名称", raw[0x03:0x0B].decode("ascii", "replace").rstrip() or "—"),
         _f(0x0B, 2, "每扇区字节数", bps),
-        _f(0x0D, 1, "每簇扇区数", spc, f"簇 = {spc * bps} 字节"),
+        _f(0x0D, 1, "每簇扇区数", spc, f"簇 = {spc * bps} 字节",
+           note_t="簇 = {n} 字节", note_a={"n": spc * bps}),
         _f(0x0E, 2, "保留扇区", u16(0x0E)),
         _f(0x10, 1, "FAT 表份数", nfats, "通常为 2"),
         _f(0x11, 2, "根目录项数", u16(0x11) if not is32 else 0,
@@ -344,7 +358,8 @@ def _parse_exfat_bpb(raw: bytes) -> list[dict]:
         _f(0x60, 4, "根目录首簇", u32(0x60)),
         _f(0x64, 4, "卷序列号", f"0x{u32(0x64):08X}"),
         _f(0x6C, 1, "每扇区字节数", bps, "按 2 的幂编码"),
-        _f(0x6D, 1, "每簇扇区数", spc, f"簇 = {spc * bps} 字节"),
+        _f(0x6D, 1, "每簇扇区数", spc, f"簇 = {spc * bps} 字节",
+           note_t="簇 = {n} 字节", note_a={"n": spc * bps}),
     ]
 
 

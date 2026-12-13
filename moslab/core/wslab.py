@@ -129,7 +129,7 @@ def _pm_counters(h: int) -> dict:
     pmc = _PMC()
     pmc.cb = ctypes.sizeof(pmc)
     if not psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
-        raise MoslabError("wsl_counters_failed", f"GetProcessMemoryInfo 失败（err={ctypes.get_last_error()}）")
+        raise MoslabError("wsl_counters_failed", f"GetProcessMemoryInfo failed (err={ctypes.get_last_error()})")
     return {"page_faults": int(pmc.PageFaultCount),
             "ws_bytes": int(pmc.WorkingSetSize),
             "ws_peak_bytes": int(pmc.PeakWorkingSetSize)}
@@ -144,7 +144,7 @@ psapi.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wt.DWOR
 def _ws_limits(h: int) -> tuple[int, int]:
     lo, hi, flags = ctypes.c_size_t(), ctypes.c_size_t(), wt.DWORD()
     if not k32.GetProcessWorkingSetSizeEx(h, ctypes.byref(lo), ctypes.byref(hi), ctypes.byref(flags)):
-        raise MoslabError("wsl_limits_failed", f"GetProcessWorkingSetSizeEx 失败（err={ctypes.get_last_error()}）")
+        raise MoslabError("wsl_limits_failed", f"GetProcessWorkingSetSizeEx failed (err={ctypes.get_last_error()})")
     return int(lo.value), int(hi.value)
 
 
@@ -154,7 +154,7 @@ def snapshot(pid: int) -> dict:
     writable = bool(hw)
     hr = hw or _open_read(pid)
     if not hr:
-        raise MoslabError("wsl_open_failed", f"无法以只读权限打开进程 {pid}")
+        raise MoslabError("wsl_open_failed", f"Process {pid} cannot be opened for read")
     try:
         snap = _pm_counters(hr)
         lo, hi = _ws_limits(hr)
@@ -193,7 +193,7 @@ def system_info() -> dict:
             break
         cb += 8
     if not ok:
-        raise MoslabError("wsl_perf_failed", f"GetPerformanceInfo 失败（err={ctypes.get_last_error()}）")
+        raise MoslabError("wsl_perf_failed", f"GetPerformanceInfo failed (err={ctypes.get_last_error()})")
     counts = ctypes.cast(buf, ctypes.POINTER(ctypes.c_size_t * 10)).contents
     (commit_total, commit_limit, commit_peak, phys_total, phys_avail,
      system_cache, kernel_total, kernel_paged, kernel_nonpaged) = (counts[i] for i in range(1, 10))
@@ -233,11 +233,11 @@ def trim(pid: int) -> dict:
     """Experiment: EmptyWorkingSet on the explicit target; before/after counters."""
     h = _open_writable(pid)
     if not h:
-        raise MoslabError("wsl_not_writable", f"进程 {pid} 不接受工作集写入")
+        raise MoslabError("wsl_not_writable", f"Process {pid} does not accept working set writes")
     try:
         before = _pm_counters(h)
         if not EmptyWorkingSet(h):
-            raise MoslabError("wsl_trim_failed", f"EmptyWorkingSet 失败（err={ctypes.get_last_error()}）")
+            raise MoslabError("wsl_trim_failed", f"EmptyWorkingSet failed (err={ctypes.get_last_error()})")
         after = _pm_counters(h)
         return {"pid": pid, "before": before, "after": after, "ts": int(time.time())}
     finally:
@@ -247,18 +247,18 @@ def trim(pid: int) -> dict:
 def set_limits(pid: int, min_bytes: int, max_bytes: int) -> dict:
     """Experiment: SetProcessWorkingSetSizeEx (soft limits, flags = 0). Page-aligned."""
     if min_bytes > max_bytes:
-        raise MoslabError("wsl_bad_limits", "下限不得大于上限")
+        raise MoslabError("wsl_bad_limits", "Minimum must not exceed maximum")
     page = 4096
     min_bytes = max(4096, (min_bytes // page) * page)
     max_bytes = max(min_bytes, (max_bytes // page) * page)
     h = _open_writable(pid)
     if not h:
-        raise MoslabError("wsl_not_writable", f"进程 {pid} 不接受工作集写入")
+        raise MoslabError("wsl_not_writable", f"Process {pid} does not accept working set writes")
     try:
         if not k32.SetProcessWorkingSetSizeEx(h, ctypes.c_size_t(min_bytes),
                                                 ctypes.c_size_t(max_bytes), wt.DWORD(0)):
             raise MoslabError("wsl_limits_set_failed",
-                              f"SetProcessWorkingSetSizeEx 失败（err={ctypes.get_last_error()}）")
+                              f"SetProcessWorkingSetSizeEx failed (err={ctypes.get_last_error()})")
         lo, hi = _ws_limits(h)
         return {"pid": pid, "limits": {"min_bytes": lo, "max_bytes": hi}}
     finally:
@@ -284,11 +284,11 @@ def alloc_lock(size_mb: int = LOCK_BLOCK_DEFAULT_MB) -> dict:
     quota semantics from 3.5.1.
     """
     if _lock_state:
-        raise MoslabError("wsl_lock_exists", "已有一个锁定块，先解锁并释放")
+        raise MoslabError("wsl_lock_exists", "A locked block already exists, unlock and release it first")
     size = max(1, min(int(size_mb), 64)) * 1024 * 1024
     h = _open_writable(os.getpid())
     if not h:
-        raise MoslabError("wsl_not_writable", "无法以可写权限打开自身进程")
+        raise MoslabError("wsl_not_writable", "Own process cannot be opened for write")
     try:
         orig_min, orig_max = _ws_limits(h)
         pid = os.getpid()
@@ -303,16 +303,16 @@ def alloc_lock(size_mb: int = LOCK_BLOCK_DEFAULT_MB) -> dict:
             if not k32.SetProcessWorkingSetSizeEx(h, ctypes.c_size_t(new_min),
                                                   ctypes.c_size_t(new_max), wt.DWORD(0)):
                 raise MoslabError("wsl_limits_set_failed",
-                                  f"SetProcessWorkingSetSizeEx 失败（err={ctypes.get_last_error()}）")
+                                  f"SetProcessWorkingSetSizeEx failed (err={ctypes.get_last_error()})")
         base = k32.VirtualAlloc(None, ctypes.c_size_t(size), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
         if not base:
-            raise MoslabError("wsl_alloc_failed", f"VirtualAlloc 失败（err={ctypes.get_last_error()}）")
+            raise MoslabError("wsl_alloc_failed", f"VirtualAlloc failed (err={ctypes.get_last_error()})")
         try:
             buf = (ctypes.c_char * size).from_address(base)
             for off in range(0, size, 4096):
                 buf[off:off + 1] = b"M"     # touch: demand-zero soft faults pull pages into the WS
             if not k32.VirtualLock(ctypes.c_void_p(base), ctypes.c_size_t(size)):
-                raise MoslabError("wsl_lock_failed", f"VirtualLock 失败（err={ctypes.get_last_error()}）")
+                raise MoslabError("wsl_lock_failed", f"VirtualLock failed (err={ctypes.get_last_error()})")
             _lock_state.update({"base": base, "size": size, "locked": True,
                                 "orig_limits": (orig_min, orig_max)})
             return lock_state()
@@ -326,7 +326,7 @@ def alloc_lock(size_mb: int = LOCK_BLOCK_DEFAULT_MB) -> dict:
 def unlock_free() -> dict:
     """Self only: VirtualUnlock + release the lock block + restore WS limits."""
     if not _lock_state:
-        raise MoslabError("wsl_lock_absent", "当前没有锁定块")
+        raise MoslabError("wsl_lock_absent", "No locked block")
     base, size = _lock_state["base"], _lock_state["size"]
     ok_unlock = k32.VirtualUnlock(ctypes.c_void_p(base), ctypes.c_size_t(size))
     ok_free = k32.VirtualFree(ctypes.c_void_p(base), 0, MEM_RELEASE)
@@ -342,5 +342,5 @@ def unlock_free() -> dict:
     _lock_state.clear()
     if not (ok_unlock and ok_free):
         raise MoslabError("wsl_unlock_failed",
-                          f"解锁/释放失败（unlock={ok_unlock} free={ok_free} err={ctypes.get_last_error()}）")
+                          f"Unlock/free failed (unlock={ok_unlock} free={ok_free} err={ctypes.get_last_error()})")
     return {"active": False}

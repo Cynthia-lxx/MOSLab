@@ -123,7 +123,7 @@ def _query(class_id: int) -> tuple[ctypes.Array, int]:
         if ret == 0xC0000004:   # STATUS_INFO_LENGTH_MISMATCH → double and retry
             size *= 2
             if size > (1 << 27):   # defensive 128MB cap
-                raise MoslabError("procs_snapshot_failed", "快照缓冲区超出上限")
+                raise MoslabError("procs_snapshot_failed", "Snapshot buffer exceeds the cap")
             continue
         if ret != 0:
             raise MoslabError("nt_status", "NtQuerySystemInformation failed",
@@ -271,7 +271,7 @@ def threads(pid: int) -> dict:
     raw = _snapshot_raw()
     hit = next((it for it in raw if it["pid"] == pid), None)
     if hit is None:
-        raise NotFoundError("proc_not_found", f"进程 {pid} 不存在（可能已退出）")
+        raise NotFoundError("proc_not_found", f"Process {pid} does not exist (may have exited)")
 
     mods = {}
     path = ""
