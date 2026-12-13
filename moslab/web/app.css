@@ -4357,3 +4357,89 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .cl-hct { font-size: 11px; color: var(--ui-text-muted, #888); text-align: right; }
 #cl-src-auto.active { border-color: var(--ui-accent, #66ccff); color: var(--ui-accent, #66ccff); }
+
+/* ---------------------------------------------------------------- iodev (devices & drivers, MOS 5.1 + 5.3) */
+.page--iodev { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
+.page--iodev .sync-sec { flex: 0 0 auto; }
+.page--iodev .iv-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page--iodev #iv-cards { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page--iodev .sync-sec.open { flex: 1 1 0; min-height: 150px; }
+
+.iv-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
+.iv-controls .mono[type="text"] { min-width: 180px; }
+
+/* device tree: indent per depth, lazy one-level expansion */
+.iv-tree {
+  flex: 1 1 auto; min-height: 140px; overflow-y: auto;
+  margin-top: 8px; display: flex; flex-direction: column; gap: 1px;
+}
+.iv-node.enter { animation: wlb-row-in calc(140ms * var(--motion-scale, 1)) ease-out both; }
+.iv-node { --d: 0; }
+.iv-row {
+  display: grid;
+  grid-template-columns: 14px minmax(140px, 1fr) auto minmax(0, 160px);
+  gap: 8px; align-items: center;
+  font-size: 12.5px; padding: 2.5px 8px 2.5px calc(8px + var(--d) * 16px);
+  border-radius: 6px; cursor: default;
+  transition: background-color calc(130ms * var(--motion-scale, 1)) ease;
+}
+.iv-row:hover { background: var(--ui-hover, rgba(255, 255, 255, 0.04)); }
+.iv-row.iv-sel { background: var(--ui-accent-soft, rgba(102, 204, 255, 0.12)); }
+.iv-twist {
+  width: 0; height: 0; justify-self: center;
+  border-left: 5px solid var(--ui-text-muted, #888);
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  transition: transform calc(130ms * var(--motion-scale, 1)) ease;
+}
+.iv-node.iv-open > .iv-row .iv-twist { transform: rotate(90deg); }
+.iv-twist.leaf { border-left-color: transparent; }
+.iv-name { color: var(--ui-text, #ddd); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iv-badges { display: flex; gap: 4px; flex-wrap: nowrap; }
+.iv-badge {
+  font-size: 10.5px; padding: 0 7px; border-radius: 8px;
+  border: 1px solid currentColor; white-space: nowrap;
+}
+.iv-cls { color: var(--ui-text-muted, #999); }
+.iv-ok { color: #3fb26f; }
+.iv-warn { color: #e5534b; }
+.iv-dim { color: var(--ui-text-muted, #777); }
+.iv-svc { color: var(--ui-text-muted, #888); font-size: 11.5px; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iv-kids { display: flex; flex-direction: column; gap: 1px; }
+.iv-kids[hidden] { display: none; }
+.iv-loading, .iv-trunc {
+  color: var(--ui-text-muted, #888); font-size: 11.5px;
+  padding: 3px 8px 3px calc(8px + var(--d, 0) * 16px + 22px);
+}
+.iv-trunc { padding-left: calc(8px + var(--d, 0) * 16px); }
+
+/* detail panel: registry properties + service image, above the tree rows */
+.iv-detail {
+  margin-top: 8px; padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #222) 60%, transparent);
+  border-radius: 8px;
+}
+.iv-detail[hidden] { display: none; }
+
+/* tables: resources + modules, scroll inside the open section */
+.iv-table { flex: 1 1 auto; min-height: 120px; overflow-y: auto; margin-top: 8px; }
+.page--iodev .sync-sec.open .iv-table .fa-thead { position: sticky; top: 0; z-index: 1;
+  background: var(--ui-surface, #141414); }
+.fa-thead.iv-res-cols, .fa-tr.iv-res-cols { grid-template-columns: 60px 130px 130px minmax(0, 1fr); }
+.fa-thead.iv-mod-cols, .fa-tr.iv-mod-cols { grid-template-columns: 230px 90px minmax(0, 1fr); }
+.fa-tr.iv-mod-cols { align-items: center; }
+.iv-kbadge { font-size: 10.5px; text-align: center; padding: 0 7px;
+  border-radius: 8px; border: 1px solid currentColor; white-space: nowrap; }
+.iv-k-irq { color: #66ccff; }
+.iv-k-port { color: #d8a03d; }
+.iv-k-mem { color: #3fb26f; }
+.iv-dev { color: var(--ui-text, #ddd); }
+.iv-mod-name { font-weight: 600; color: var(--ui-text, #eee); }
+.iv-mod-size { color: var(--ui-text-muted, #888); text-align: right; }
+.iv-mod-path { color: var(--ui-text-muted, #888); }
+.fa-tr.iv-hit {
+  background: var(--ui-accent-soft, rgba(102, 204, 255, 0.14));
+  outline: 1px solid var(--ui-accent, #66ccff);
+  border-radius: 4px;
+  transition: background-color calc(130ms * var(--motion-scale, 1)) ease;
+}
