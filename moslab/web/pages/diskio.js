@@ -1,4 +1,311 @@
-/* Placeholder — the diskio feature module replaces this file. */
-import { makePage } from "./placeholder.js";
+/* diskio — physical drives lab (MOS 5.4.1 + 5.4.4 + 5.4.5, live).
+ *
+ * Three large sections under the smart accordion (same behavior as iodev):
+ * - Physical drives: \\.\PhysicalDriveN geometry (C/H/S, sector size, true
+ *   size) from the zero-access handle, model/serial from the storage
+ *   descriptor when the elevated path is available, WMI fallback otherwise.
+ * - Storage health: SMART attribute rows (ATA/SATA) or the NVMe health log
+ *   page (temperature / spare / percentage used / counters). The handle needs
+ *   a read-elevated token; a non-admin caller gets the one-line neutral note.
+ * - Write semantics: four write paths over one scratch file (buffered /
+ *   write-through / no-buffering / atomic replace), QPC-timed, explicit run.
+ *
+ * Boundary: logical volumes, cluster geometry and throughput benchmarks live
+ * on fsbench; low-level formatting is done by the vendor.
+ */
+import { apiGet, apiPost } from "../api.js";
+import { t as translate } from "../i18n.js";
 
-export const page = makePage("io.diskio.title", "io.diskio.sub");
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function fmtBytes(n) {
+  if (!n) return "—";
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MiB`;
+  if (n < 1099511627776) return `${(n / 1073741824).toFixed(1)} GiB`;
+  return `${(n / 1099511627776).toFixed(2)} TiB`;
+}
+
+const errKindText = {
+  access_denied: "管理员权限不可用，功能受限",
+  not_found: "盘不存在",
+  unsupported: "该盘不支持此查询",
+  smart_failed: "SMART 查询失败",
+  bad_param: "参数无效",
+  open_failed: "打开失败",
+  write_failed: "写入失败",
+  alloc_failed: "分配失败",
+};
+
+function errText(e) {
+  return translate(errKindText[e?.code] || e?.message || String(e));
+}
+
+const MODE_LABELS = { buffered: "普通缓冲写", write_through: "直写", no_buffering: "绕缓存写", atomic: "原子替换" };
+const MODE_SEMANTICS = {
+  buffered: "数据进系统缓存，回写时机由系统决定",
+  write_through: "每次写穿到盘，不等待缓存回写",
+  no_buffering: "绕过系统缓存直接写盘",
+  atomic: "写临时文件后原子替换，崩溃后见旧文件或新文件",
+};
+
+export async function mount(el) {
+  el.innerHTML = `
+    <div class="page-head">
+      <h1>${translate("盘与健康")}<span class="page-hint" title="${esc(translate("本页为物理盘层数据；逻辑卷几何与吞吐计时见 fsbench，低层格式化由出厂完成，操作系统只做分区与高级格式化。"))}">?</span></h1>
+      <p>${translate("物理盘几何、存储健康与写入语义的实况。")}</p>
+    </div>
+    <div class="dk-wrap">
+      <div id="dk-cards">
+        <section class="sync-sec open" data-size="lg" id="dk-sec-drives">
+          <div class="sync-sec-head" data-sec="drives">
+            <span class="sync-chevron"></span>
+            <h2>${translate("物理盘")}</h2>
+            <span class="sync-sec-hint">${translate("PhysicalDriveN 的几何与标识")}</span>
+            <span class="sync-scan-meta mono" id="dk-drives-meta"></span>
+          </div>
+          <div class="sync-sec-body"><div class="sync-sec-inner">
+            <div class="dk-controls">
+              <button id="dk-drives-reload" type="button" class="as-btn" data-tip="${esc(translate("重新枚举物理盘"))}">${translate("刷新")}</button>
+              <span id="dk-err" class="vmp-err"></span>
+            </div>
+            <div id="dk-drives-table" class="iv-table"></div>
+          </div></div>
+        </section>
+        <section class="sync-sec" data-size="lg" id="dk-sec-health">
+          <div class="sync-sec-head" data-sec="health">
+            <span class="sync-chevron"></span>
+            <h2>${translate("存储健康")}</h2>
+            <span class="sync-sec-hint">${translate("SMART 属性与 NVMe 健康页")}</span>
+            <span class="sync-scan-meta mono" id="dk-health-meta"></span>
+          </div>
+          <div class="sync-sec-body"><div class="sync-sec-inner">
+            <div class="dk-controls">
+              <span class="ipc-strat-label">${translate("盘")}</span>
+              <select id="dk-health-drive" class="ipc-speed" title="${translate("要查询健康的物理盘")}"></select>
+              <button id="dk-health-go" type="button" class="as-btn" data-tip="${esc(translate("读取该盘的 SMART 属性或 NVMe 健康页"))}">${translate("查询")}</button>
+            </div>
+            <div id="dk-health-note"></div>
+            <div id="dk-health-kv" class="fa-kv"></div>
+            <div id="dk-health-table" class="iv-table"></div>
+          </div></div>
+        </section>
+        <section class="sync-sec" data-size="lg" id="dk-sec-write">
+          <div class="sync-sec-head" data-sec="write">
+            <span class="sync-chevron"></span>
+            <h2>${translate("写入语义")}</h2>
+            <span class="sync-sec-hint">${translate("四条写路径的延迟对照")}</span>
+            <span class="sync-scan-meta mono" id="dk-write-meta"></span>
+          </div>
+          <div class="sync-sec-body"><div class="sync-sec-inner">
+            <div class="dk-controls">
+              <span class="ipc-strat-label">${translate("写入次数")}</span>
+              <input id="dk-write-chunks" class="mono ipc-term" type="number" value="64" min="8" max="512"
+                     title="${translate("每种写路径写入的块数")}">
+              <button id="dk-write-go" type="button" class="as-btn" data-tip="${esc(translate("对同一暂存文件跑四种写路径并计时"))}">${translate("运行")}</button>
+              <span id="dk-write-err" class="vmp-err"></span>
+            </div>
+            <div id="dk-write-table" class="iv-table"></div>
+          </div></div>
+        </section>
+      </div>
+    </div>`;
+
+  const $ = (id) => el.querySelector("#" + id);
+  const drivesTable = $("dk-drives-table");
+  const drivesMeta = $("dk-drives-meta");
+  const healthKv = $("dk-health-kv");
+  const healthTable = $("dk-health-table");
+  const healthNote = $("dk-health-note");
+  const healthMeta = $("dk-health-meta");
+  const writeTable = $("dk-write-table");
+  const writeMeta = $("dk-write-meta");
+  const errEl = $("dk-err");
+  const writeErr = $("dk-write-err");
+
+  let driveItems = [];
+
+  /* ---- smart accordion (iodev behavior) ---- */
+  const sections = { drives: $("dk-sec-drives"), health: $("dk-sec-health"), write: $("dk-sec-write") };
+
+  function applyAccordion() {
+    el.querySelector(".ft-collapse-bar")?.remove();
+    for (const s of Object.values(sections)) s.style.display = "";
+    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
+    if (!anyLgOpen) return;
+    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
+    for (const s of closed) s.style.display = "none";
+    const bar = document.createElement("div");
+    bar.className = "ft-collapse-bar";
+    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
+      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
+    bar.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-open]");
+      if (!b) return;
+      for (const s of Object.values(sections)) s.classList.remove("open");
+      sections[b.dataset.open.replace("dk-sec-", "")].classList.add("open");
+      applyAccordion();
+    });
+    el.querySelector(".dk-wrap").appendChild(bar);
+  }
+
+  for (const sec of Object.values(sections)) {
+    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
+      const wasOpen = sec.classList.contains("open");
+      if (!wasOpen) {
+        for (const s of Object.values(sections)) s.classList.remove("open");
+        sec.classList.add("open");
+      } else {
+        sec.classList.remove("open");
+      }
+      applyAccordion();
+    });
+  }
+
+  /* ---- physical drives ---- */
+  function renderDrives() {
+    if (!driveItems.length) {
+      drivesTable.innerHTML = `<span class="fa-dim">${translate("无记录")}</span>`;
+      return;
+    }
+    drivesTable.innerHTML =
+      `<div class="fa-thead cols6 dk-cols mono"><span>${translate("盘")}</span><span>${translate("总线")}</span><span>${translate("型号")}</span><span>${translate("容量")}</span><span>${translate("几何")}</span><span>${translate("序列号")}</span></div>`
+      + driveItems.map((d) => `
+        <div class="fa-tr cols6 dk-cols mono" title="${esc(d.path)}">
+          <span class="dk-drive-name">${translate("盘")} ${d.index}</span>
+          <span class="dk-dim">${esc(d.bus || "—")}</span>
+          <span class="dk-model" title="${esc(d.model || "")}">${esc(d.model || "—")}</span>
+          <span>${fmtBytes(d.size_bytes)}</span>
+          <span class="dk-dim">${d.cylinders} × ${d.tracks_per_cylinder} × ${d.sectors_per_track}</span>
+          <span class="dk-dim" title="${esc(d.serial || "")}">${esc(d.serial || "—")}</span>
+        </div>`).join("");
+    drivesMeta.textContent = translate("共 {n} 条", { n: driveItems.length });
+  }
+
+  async function loadDrives(force = false) {
+    drivesTable.innerHTML = `<span class="fa-dim">…</span>`;
+    drivesMeta.textContent = "";
+    try {
+      const r = await apiGet("/api/diskio/drives", force ? { force: 1 } : {});
+      driveItems = r.items;
+      renderDrives();
+      const sel = $("dk-health-drive");
+      sel.innerHTML = driveItems.map((d) =>
+        `<option value="${d.index}">${translate("盘")} ${d.index}${d.model ? ` · ${esc(d.model.slice(0, 28))}` : ""}</option>`).join("");
+    } catch (e) {
+      drivesTable.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    }
+  }
+
+  $("dk-drives-reload").addEventListener("click", () => loadDrives(true));
+
+  /* ---- storage health (gated; neutral degradation) ---- */
+  function kvRow(label, value, mono = false) {
+    return `<div class="fa-kv-row"><span class="k">${esc(label)}</span>` +
+      `<span class="v${mono ? " mono" : ""}" title="${typeof value === "string" ? value : ""}">${value}</span></div>`;
+  }
+
+  function renderHealth(r) {
+    healthNote.innerHTML = "";
+    healthKv.innerHTML = "";
+    healthTable.innerHTML = "";
+    healthMeta.textContent = "";
+    if (r.restricted) {
+      healthNote.innerHTML =
+        `<div class="fa-note" title="${esc(translate("健康页句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>`;
+      return;
+    }
+    if (r.unsupported) {
+      healthNote.innerHTML = `<div class="fa-note">${esc(translate("该盘不支持此查询"))}</div>`;
+      return;
+    }
+    if (r.kind === "nvme") {
+      healthMeta.textContent = `${r.model || "NVMe"} · ${r.bus || ""}`;
+      const gb = (n) => n ? fmtBytes(n) : "—";
+      healthKv.innerHTML = [
+        [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—" : `${r.temperature_c} °C`],
+        [translate("已用寿命"), `${r.percentage_used} %`],
+        [translate("可用备用"), `${r.available_spare_pct} %`],
+        [translate("备用阈值"), `${r.available_spare_threshold} %`],
+        [translate("严重警告"), r.critical_warning ? String(r.critical_warning) : "—"],
+        [translate("累计读取"), gb(r.data_units_read_bytes)],
+        [translate("累计写入"), gb(r.data_units_written_bytes)],
+        [translate("通电时长"), `${r.power_on_hours} h`],
+        [translate("上电次数"), String(r.power_cycles)],
+        [translate("非安全断电"), String(r.unsafe_shutdowns)],
+        [translate("介质错误"), String(r.media_errors)],
+        [translate("错误日志项"), String(r.error_log_entries)],
+      ].map(([k, v]) => kvRow(k, v, false)).join("");
+      return;
+    }
+    if (r.kind === "smart") {
+      healthMeta.textContent = `${r.model || "SMART"} · ${r.bus || ""}`;
+      healthTable.innerHTML =
+        `<div class="fa-thead cols5 dk-smart mono"><span>ID</span><span>${translate("属性")}</span><span>${translate("当前")}</span><span>${translate("最差")}</span><span>${translate("原始值")}</span></div>`
+        + r.attrs.map((a) => `
+          <div class="fa-tr cols5 dk-smart mono">
+            <span>${a.id}</span>
+            <span class="dk-model">${esc(a.name)}</span>
+            <span>${a.value}</span>
+            <span>${a.worst}</span>
+            <span class="dk-dim">0x${a.raw.toString(16).toUpperCase()}</span>
+          </div>`).join("");
+    }
+  }
+
+  $("dk-health-go").addEventListener("click", async () => {
+    const idx = Number($("dk-health-drive").value || 0);
+    healthNote.innerHTML = "";
+    healthKv.innerHTML = `<div class="fa-kv-row"><span class="k">…</span><span class="v"></span></div>`;
+    healthTable.innerHTML = "";
+    healthMeta.textContent = "";
+    try {
+      renderHealth(await apiGet("/api/diskio/health", { index: idx }));
+    } catch (e) {
+      healthKv.innerHTML = "";
+      healthNote.innerHTML = `<div class="fa-note">${esc(errText(e))}</div>`;
+    }
+  });
+
+  /* ---- write semantics (explicit run) ---- */
+  function renderWrite(r) {
+    writeTable.innerHTML =
+      `<div class="fa-thead cols5 dk-write mono"><span>${translate("写路径")}</span><span>${translate("写入")}</span><span>${translate("收尾")}</span><span>${translate("合计")}</span><span>${translate("吞吐")}</span></div>`
+      + r.modes.map((m) => `
+        <div class="fa-tr cols5 dk-write mono">
+          <span class="iv-kbadge iv-k-mem" data-tip="${esc(translate(MODE_SEMANTICS[m.mode]))}">${translate(MODE_LABELS[m.mode])}</span>
+          <span>${m.write_ms} ms</span>
+          <span>${m.finalize_ms ? `${m.finalize_ms} ms` : "—"}</span>
+          <span>${m.total_ms} ms</span>
+          <span class="dk-dim">${m.mib_s === null ? "—" : `${m.mib_s} MiB/s`}</span>
+        </div>`).join("");
+    writeMeta.textContent = `${r.chunks} × ${r.chunk_kb} KiB · ${fmtBytes(r.bytes)} · ${r.ts}`;
+  }
+
+  $("dk-write-go").addEventListener("click", async () => {
+    const chunks = Math.max(8, Math.min(512, Number($("dk-write-chunks").value) || 64));
+    $("dk-write-chunks").value = chunks;
+    writeErr.textContent = "";
+    writeTable.innerHTML = `<span class="fa-dim">…</span>`;
+    writeMeta.textContent = "";
+    const btn = $("dk-write-go");
+    btn.disabled = true;
+    try {
+      renderWrite(await apiPost("/api/diskio/write", { chunks, chunk_kb: 64 }));
+    } catch (e) {
+      writeTable.innerHTML = "";
+      writeErr.textContent = errText(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* boot: the drives layer is milliseconds-cheap; health and the write run
+     wait for their explicit buttons */
+  loadDrives();
+  applyAccordion();
+}
