@@ -19,6 +19,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
+import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -93,6 +94,7 @@ function statusNote(r) {
 }
 
 export async function mount(el) {
+  const admin = await isAdmin();
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("盘与健康")}<span class="page-hint" title="${esc(translate("本页为物理盘层数据；逻辑卷几何与吞吐计时见 fsbench，低层格式化由出厂完成，操作系统只做分区与高级格式化。"))}">?</span></h1>
@@ -120,6 +122,7 @@ export async function mount(el) {
             <span class="sync-chevron"></span>
             <h2>${translate("存储健康")}</h2>
             <span class="sync-sec-hint">${translate("SMART 属性与 NVMe 健康页")}</span>
+            ${admin ? "" : adminTag()}
             <span class="sync-scan-meta mono" id="dk-health-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -260,7 +263,9 @@ export async function mount(el) {
     healthMeta.textContent = "";
     if (r.restricted) {
       healthNote.innerHTML =
-        `<div class="fa-note" title="${esc(translate("健康页句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>`;
+        `<div class="fa-note" title="${esc(translate("健康页句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
+        `<div class="ev-box">${restartEntry()}</div>`;
+      wireRestart(healthNote);
       return;
     }
     if (r.unsupported) {

@@ -6,11 +6,14 @@ import os
 import platform
 import subprocess
 import sys
+import threading
+import time
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from moslab import __version__
+from moslab.core.elevate import is_admin, spawn_elevated
 from moslab.core.errors import MoslabError
 
 router = APIRouter()
@@ -26,12 +29,30 @@ def system_info() -> dict:
         "machine": platform.machine(),
         "node": platform.node(),
         "build": f"{win.major}.{win.minor}.{win.build}",
+        "admin": is_admin(),
     }
 
 
 @router.get("/health")
 def health() -> dict:
     return {"ok": True}
+
+
+@router.post("/elevate")
+def elevate() -> dict:
+    """Relaunch the server through UAC. The current process exits right after
+    the reply; the elevated replacement binds the same port once this one is
+    gone (--wait-pid handshake), and the page reconnects by polling."""
+    if is_admin():
+        return {"admin": True, "restarting": False}
+    spawn_elevated()
+
+    def _exit_soon() -> None:
+        time.sleep(1.5)
+        os._exit(0)
+
+    threading.Thread(target=_exit_soon, daemon=True).start()
+    return {"admin": False, "restarting": True}
 
 
 class ExploreBody(BaseModel):

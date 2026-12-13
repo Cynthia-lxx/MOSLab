@@ -68,7 +68,16 @@ def main() -> None:
     parser.add_argument("--gui", action="store_true",
                         help="embedded client mode (pywebview window); default is server mode + auto-open browser")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
+    parser.add_argument("--wait-pid", type=int, default=None,
+                        help="wait for this process to exit before binding the port "
+                             "(elevated-restart handshake, internal)")
     args = parser.parse_args()
+
+    if args.wait_pid is not None:
+        from moslab.core.elevate import wait_pid_exit
+        if not wait_pid_exit(args.wait_pid, timeout_s=20):
+            print("WARNING: the previous instance is still running; the port may double-bind.")
+        bootlog.mark("Elevated handoff wait")
 
     settings = appsettings.load()
     port = args.port if args.port is not None else int(settings["port"])

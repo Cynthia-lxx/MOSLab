@@ -17,6 +17,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
+import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -70,6 +71,7 @@ function win32Note(e) {
 }
 
 export async function mount(el) {
+  const admin = await isAdmin();
   const handed = claim("fswatch");
   const handedPath = handed?.type === "path" ? String(handed.payload?.path || "") : "";
 
@@ -135,6 +137,7 @@ export async function mount(el) {
             <span class="sync-chevron"></span>
             <h2>${translate("卷级 USN 日志")}</h2>
             <span class="sync-sec-hint">${translate("Change Journal 的记录快照")}</span>
+            ${admin ? "" : adminTag()}
             <span class="sync-scan-meta mono" id="fw-usn-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -402,7 +405,9 @@ export async function mount(el) {
       const r = await apiGet("/api/fs/usn/volumes");
       if (!r.admin) {
         $("fw-usn-note").innerHTML =
-          `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>`;
+          `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
+          `<div class="ev-box">${restartEntry()}</div>`;
+        wireRestart($("fw-usn-note"));
       }
       sel.innerHTML = r.volumes.map((v) => {
         const dt = { fixed: "固定磁盘", removable: "可移动", remote: "网络",
@@ -440,7 +445,9 @@ export async function mount(el) {
       const r = await apiPost("/api/fs/usn/read", { letter, max_records: max });
       if (r.restricted) {
         $("fw-usn-note").innerHTML =
-          `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>`;
+          `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
+          `<div class="ev-box">${restartEntry()}</div>`;
+        wireRestart($("fw-usn-note"));
         $("fw-usn-table").innerHTML = "";
         return;
       }

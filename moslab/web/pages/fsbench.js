@@ -18,6 +18,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
+import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 import { assembleOnce } from "../motion.js";
 
 function esc(s) {
@@ -73,6 +74,7 @@ function clsOf(name) {
 }
 
 export async function mount(el) {
+  const admin = await isAdmin();
   const handed = claim("fsbench");
   const handedPath = handed?.type === "path" ? String(handed.payload?.path || "") : "";
 
@@ -107,6 +109,7 @@ export async function mount(el) {
             <span class="sync-chevron"></span>
             <h2>${translate("引导扇区")}</h2>
             <span class="sync-sec-hint">${translate("按文件系统布局逐字段剖析卷首扇区")}</span>
+            ${admin ? "" : adminTag()}
             <span class="sync-scan-meta mono" id="fb-boot-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -168,6 +171,7 @@ export async function mount(el) {
             <span class="sync-chevron"></span>
             <h2>${translate("碎片查看")}</h2>
             <span class="sync-sec-hint">${translate("文件的簇分配链")}</span>
+            ${admin ? "" : adminTag()}
             <span class="sync-scan-meta mono" id="fb-ext-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -347,7 +351,9 @@ export async function mount(el) {
       const r = await apiPost("/api/fs/bench/boot", { letter });
       if (r.restricted) {
         $("fb-boot-note").innerHTML =
-          `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>`;
+          `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
+          `<div class="ev-box">${restartEntry()}</div>`;
+        wireRestart($("fb-boot-note"));
         $("fb-boot-out").innerHTML = "";
         return;
       }
@@ -475,7 +481,9 @@ export async function mount(el) {
       const r = await apiPost("/api/fs/bench/extents", { path: p });
       if (r.restricted) {
         $("fb-ext-note").innerHTML =
-          `<div class="fa-note" title="${esc(translate("FSCTL 查询被拒绝，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>`;
+          `<div class="fa-note" title="${esc(translate("FSCTL 查询被拒绝，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
+          `<div class="ev-box">${restartEntry()}</div>`;
+        wireRestart($("fb-ext-note"));
         $("fb-ext-out").innerHTML = "";
         return;
       }
