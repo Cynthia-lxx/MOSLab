@@ -1582,6 +1582,8 @@ const DICTS = {
     "起始 LCN": "Start LCN",
     "簇数": "Clusters",
     "管理员权限不可用，功能受限": "Administrator privilege unavailable, features limited",
+    "此卷未启用变更日志": "The change journal is not enabled on this volume",
+    "管理员可用 fsutil usn createjournal 在该卷启用后查询": "An admin can enable it with fsutil usn createjournal, then query again",
     "FileIndex 低 48 位即 MFT 记录号；卷设备句柄需要管理员权限才能取出记录本体": "The low 48 bits of FileIndex are the MFT record number; a volume device handle with administrator privilege is required to fetch the record body",
     "卷": "Volume",
     "打开成功": "Open succeeded",

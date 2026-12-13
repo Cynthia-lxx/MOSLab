@@ -3,6 +3,7 @@
 real watcher start/stop on a temp directory. USN volume queries depend on
 the caller's elevation, so they assert the branch actually reachable here
 (restricted marker without admin, structured payload with admin)."""
+import ctypes
 import os
 import struct
 import time
@@ -177,3 +178,50 @@ def test_usn_read_bad_volume_maps_neutral():
     with pytest.raises(MoslabError) as exc:
         fswatch.usn_read("Q:", 5)
     assert exc.value.code in {"not_found", "access_denied", "open_failed", "query_failed"}
+
+
+def test_usn_read_fsctl_denied_maps_restricted(monkeypatch):
+    """A non-admin token can reach the FSCTL on some setups: win32 5 must map
+    to the restricted marker, not a raw DeviceIoControl failure."""
+    monkeypatch.setattr(fswatch, "is_admin", lambda: True)
+    monkeypatch.setattr(fswatch.kernel32, "CreateFileW", lambda *a: 0x1234)
+    monkeypatch.setattr(fswatch.kernel32, "CloseHandle", lambda h: 1)
+
+    def fake_ioctl(*a):
+        ctypes.set_last_error(fswatch.ERROR_ACCESS_DENIED)
+        return 0
+
+    monkeypatch.setattr(fswatch.kernel32, "DeviceIoControl", fake_ioctl)
+    r = fswatch.usn_read("C:", 5)
+    assert r["restricted"] is True and r["records"] == [] and r["letter"] == "C:"
+
+
+def test_usn_read_journal_inactive_classified(monkeypatch):
+    monkeypatch.setattr(fswatch, "is_admin", lambda: True)
+    monkeypatch.setattr(fswatch.kernel32, "CreateFileW", lambda *a: 0x4321)
+    monkeypatch.setattr(fswatch.kernel32, "CloseHandle", lambda h: 1)
+
+    def fake_ioctl(*a):
+        ctypes.set_last_error(fswatch.ERROR_JOURNAL_NOT_ACTIVE)
+        return 0
+
+    monkeypatch.setattr(fswatch.kernel32, "DeviceIoControl", fake_ioctl)
+    with pytest.raises(MoslabError) as exc:
+        fswatch.usn_read("C:", 5)
+    assert exc.value.code == "journal_inactive"
+    assert exc.value.detail["win32"] == fswatch.ERROR_JOURNAL_NOT_ACTIVE
+
+
+def test_usn_read_other_ioctl_error_passes_through(monkeypatch):
+    monkeypatch.setattr(fswatch, "is_admin", lambda: True)
+    monkeypatch.setattr(fswatch.kernel32, "CreateFileW", lambda *a: 0x5678)
+    monkeypatch.setattr(fswatch.kernel32, "CloseHandle", lambda h: 1)
+
+    def fake_ioctl(*a):
+        ctypes.set_last_error(21)   # ERROR_NOT_READY: not a classified case
+        return 0
+
+    monkeypatch.setattr(fswatch.kernel32, "DeviceIoControl", fake_ioctl)
+    with pytest.raises(MoslabError) as exc:
+        fswatch.usn_read("C:", 5)
+    assert exc.value.code == "query_failed" and exc.value.detail["win32"] == 21

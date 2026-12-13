@@ -50,6 +50,25 @@ const POLL_MS = 800;
 const ROWS_MAX = 300;
 const SPARK_N = 60;
 
+const errKindText = {
+  journal_inactive: "此卷未启用变更日志",
+  access_denied: "拒绝访问",
+  query_failed: "查询失败",
+  not_found: "路径不存在",
+  invalid_path: "路径无效",
+  open_failed: "打开失败",
+};
+
+function errText(e) {
+  return translate(errKindText[e?.code] || e?.message || String(e));
+}
+
+function win32Note(e) {
+  return e?.detail?.win32 !== undefined
+    ? ` <span class="fw-ev-ts">win32 ${e.detail.win32}${e.detail.ioctl ? ` · ${e.detail.ioctl}` : ""}</span>`
+    : "";
+}
+
 export async function mount(el) {
   const handed = claim("fswatch");
   const handedPath = handed?.type === "path" ? String(handed.payload?.path || "") : "";
@@ -436,7 +455,11 @@ export async function mount(el) {
       $("fw-usn-table").innerHTML = usnTable(r.records);
       $("fw-usn-meta").textContent = `${translate("起点")} ${r.read_from}`;
     } catch (e) {
-      $("fw-usn-table").innerHTML = `<div class="fa-note">${esc(String(e?.message || e))}</div>`;
+      const tip = e?.code === "journal_inactive"
+        ? esc(translate("管理员可用 fsutil usn createjournal 在该卷启用后查询"))
+        : "";
+      $("fw-usn-table").innerHTML =
+        `<div class="fa-note"${tip ? ` title="${tip}"` : ""}>${esc(errText(e))}${win32Note(e)}</div>`;
     }
   });
 

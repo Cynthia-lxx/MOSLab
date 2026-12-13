@@ -404,8 +404,13 @@ def _device_ioctl(handle: int, code: int, inbuf, outsize: int) -> bytes:
     )
     if not ok:
         raise MoslabError("query_failed", "DeviceIoControl failed",
-                          {"win32": _win_err()})
+                          {"win32": _win_err(), "ioctl": f"0x{code:X}"})
     return outbuf.raw[:returned.value]
+
+
+ERROR_ACCESS_DENIED = 5
+ERROR_INVALID_PARAMETER = 87
+ERROR_JOURNAL_NOT_ACTIVE = 1172
 
 
 def volumes() -> list[dict]:
@@ -434,18 +439,34 @@ def volumes() -> list[dict]:
 def usn_read(letter: str, max_records: int = USN_RECORDS_MAX_DEFAULT) -> dict:
     """One-shot snapshot of the most recent journal records. Admin-gated:
     GENERIC_READ on \\\\.\\X: is what Windows restricts, so a non-admin
-    caller gets the restricted marker instead of raw noise."""
+    caller gets the restricted marker instead of raw noise. A denied FSCTL
+    maps to the same restricted marker; a volume without an active journal
+    gets its own neutral error instead of a raw DeviceIoControl failure."""
     letter = (letter or "").strip().rstrip("\\/")[:2] or "C:"
     if not is_admin():
         return {"restricted": True, "letter": letter, "records": []}
     max_records = max(1, min(int(max_records), 1000))
     handle = _open_volume(letter)
     try:
-        jdata = _device_ioctl(handle, FSCTL_QUERY_USN_JOURNAL, None, ctypes.sizeof(USN_JOURNAL_DATA))
+        try:
+            jdata = _device_ioctl(handle, FSCTL_QUERY_USN_JOURNAL, None, ctypes.sizeof(USN_JOURNAL_DATA))
+        except MoslabError as e:
+            code = e.detail.get("win32")
+            if code == ERROR_ACCESS_DENIED:
+                return {"restricted": True, "letter": letter, "records": []}
+            if code in (ERROR_INVALID_PARAMETER, ERROR_JOURNAL_NOT_ACTIVE):
+                raise MoslabError("journal_inactive", "The change journal is not active on this volume",
+                                  {"win32": code, "letter": letter}) from e
+            raise
         journal = USN_JOURNAL_DATA.from_buffer_copy(jdata)
         start_usn = max(journal.FirstUsn, journal.NextUsn - USN_READ_BYTES)
         params = READ_USN_JOURNAL_PARAMS(journal.UsnJournalID, start_usn)
-        blob = _device_ioctl(handle, FSCTL_READ_USN_JOURNAL, params, USN_READ_BYTES + 8)
+        try:
+            blob = _device_ioctl(handle, FSCTL_READ_USN_JOURNAL, params, USN_READ_BYTES + 8)
+        except MoslabError as e:
+            if e.detail.get("win32") == ERROR_ACCESS_DENIED:
+                return {"restricted": True, "letter": letter, "records": []}
+            raise
         records = _parse_usn_records(blob, max_records, start_usn)
         return {
             "restricted": False,
