@@ -67,8 +67,8 @@ export async function mount(el) {
               <button id="iv-tree-reload" type="button" class="as-btn" data-tip="${esc(translate("重新加载根层"))}">${translate("刷新")}</button>
               <span id="iv-err" class="vmp-err"></span>
             </div>
-            <div id="iv-detail" class="iv-detail" hidden>
-              <div class="fa-kv" id="iv-detail-kv"></div>
+            <div id="iv-detail" class="iv-detail">
+              <div id="iv-detail-body" class="iv-detail-body"></div>
             </div>
             <div id="iv-tree" class="iv-tree"></div>
           </div></div>
@@ -114,8 +114,7 @@ export async function mount(el) {
 
   const $ = (id) => el.querySelector("#" + id);
   const treeEl = $("iv-tree");
-  const detailEl = $("iv-detail");
-  const detailKv = $("iv-detail-kv");
+  const detailBody = $("iv-detail-body");
   const errEl = $("iv-err");
   const resTable = $("iv-res-table");
   const modTable = $("iv-mod-table");
@@ -258,21 +257,43 @@ export async function mount(el) {
   });
 
   $("iv-tree-reload").addEventListener("click", () => {
-    detailEl.hidden = true;
-    selectedIid = "";
+    resetDetail();
     openRoot();
   });
 
-  /* ---- device detail (ties the tree to the module table) ---- */
+  /* ---- device detail (ties the tree to the module table) ----
+     resident compact panel: two fields per row (long ids/paths take the full
+     width). The same 10-row grid renders in every state (empty table shows
+     dashes), so expand/collapse/select never shifts the tree */
   function statusText(n) {
     if (n.has_problem) return translate("问题");
     if (n.started) return translate("已启动");
     return translate("未启动");
   }
 
-  function kvRow(label, value, mono = false) {
-    return `<div class="fa-kv-row"><span class="k">${esc(label)}</span>` +
-      `<span class="v${mono ? " mono" : ""}">${value}</span></div>`;
+  function resetDetail() {
+    selectedIid = "";
+    hitModule = "";
+    renderDetail({});
+  }
+
+  function renderDetail(d) {
+    const dash = "—";
+    const row = (label, value, mono = false, full = false) =>
+      `<div class="fa-kv-row iv-d-row${full ? " iv-d-full" : ""}">` +
+      `<span class="k">${esc(label)}</span>` +
+      `<span class="v${mono ? " mono" : ""}" title="${value}">${value}</span></div>`;
+    detailBody.innerHTML =
+      row(translate("设备实例"), esc(d.id || dash), true, true)
+      + row(translate("描述"), esc(d.desc || dash))
+      + row(translate("友好名"), esc(d.friendly || dash))
+      + row(translate("类"), esc(d.cls || dash), true)
+      + row(translate("服务"), esc(d.service || dash), true)
+      + row(translate("制造商"), esc(d.mfg || dash))
+      + row(translate("位置"), esc(d.location || dash))
+      + row(translate("状态"), d.id ? esc(statusText(d)) : dash)
+      + row(translate("驱动模块"), esc(d.driver_module || dash), true)
+      + row(translate("驱动路径"), esc(d.driver_path || dash), true, true);
   }
 
   function applyModHit() {
@@ -290,29 +311,14 @@ export async function mount(el) {
     treeEl.querySelectorAll(".iv-sel").forEach((r) => r.classList.remove("iv-sel"));
     row.classList.add("iv-sel");
     selectedIid = row.dataset.iid;
-    detailEl.hidden = false;
-    detailKv.innerHTML = `<div class="fa-kv-row"><span class="k">…</span><span class="v"></span></div>`;
     hitModule = "";
     try {
       const d = await apiGet("/api/iodev/device", { iid: selectedIid });
       if (selectedIid !== d.id) return;   // the selection moved on while fetching
-      detailKv.innerHTML = [
-        [translate("设备实例"), esc(d.id), true],
-        [translate("描述"), esc(d.desc || "—")],
-        [translate("友好名"), esc(d.friendly || "—")],
-        [translate("类"), esc(d.cls || "—"), true],
-        [translate("服务"), esc(d.service || "—"), true],
-        [translate("制造商"), esc(d.mfg || "—")],
-        [translate("位置"), esc(d.location || "—")],
-        [translate("状态"), esc(statusText(d))],
-        [translate("驱动路径"), esc(d.driver_path || "—"), true],
-        [translate("驱动模块"), esc(d.driver_module || "—"), true],
-      ].map(([k, v, mono]) => kvRow(k, v, mono)).join("");
+      renderDetail(d);
       hitModule = d.driver_module || "";
       applyModHit();
-    } catch (e) {
-      detailKv.innerHTML = kvRow(translate("状态"), esc(errText(e)));
-    }
+    } catch { /* transient: keep the last rendered detail */ }
   }
 
   /* ---- resource allocation (WMI, seconds: first open + refresh button) ---- */
@@ -407,6 +413,7 @@ export async function mount(el) {
 
   /* ---- boot: the root layer is milliseconds-cheap, load it right away;
      the two costly sections wait for their first open ---- */
+  resetDetail();
   openRoot();
   applyAccordion();
 }

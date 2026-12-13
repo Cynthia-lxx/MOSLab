@@ -2928,7 +2928,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
               opacity calc(180ms * var(--motion-scale, 1)) cubic-bezier(0.16, 1, 0.3, 1);
 }
 .sync-sec.open .sync-sec-body { grid-template-rows: minmax(0, 1fr); opacity: 1; }
-.sync-sec-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.sync-sec-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding-top: 8px; }
 #sync-sec-scan .sync-sec-inner { flex: 1; min-height: 0; }
 .sync-cards { margin-top: 10px; }
 .sync-cards {
@@ -4413,13 +4413,20 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .iv-trunc { padding-left: calc(8px + var(--d, 0) * 16px); }
 
-/* detail panel: registry properties + service image, above the tree rows */
+/* detail panel: resident compact kv grid (two fields per row, long ids and
+   paths span the full width); constant height, so tree expand/collapse/select
+   never shifts the layout */
 .iv-detail {
-  margin-top: 8px; padding: 6px 10px;
+  flex: 0 0 auto;
+  margin-top: 2px; padding: 4px 12px 5px; min-height: 148px;
   border: 1px solid color-mix(in srgb, var(--ui-border, #222) 60%, transparent);
   border-radius: 8px;
+  display: flex; flex-direction: column; justify-content: center;
 }
-.iv-detail[hidden] { display: none; }
+.iv-detail-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-content: center; }
+.fa-kv-row.iv-d-row { grid-template-columns: 118px minmax(0, 1fr); gap: 10px; padding: 2px 0; }
+.fa-kv-row.iv-d-row .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fa-kv-row.iv-d-full { grid-column: 1 / -1; }
 
 /* tables: resources + modules, scroll inside the open section */
 .iv-table { flex: 1 1 auto; min-height: 120px; overflow-y: auto; margin-top: 8px; }
