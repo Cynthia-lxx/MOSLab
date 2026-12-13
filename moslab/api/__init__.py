@@ -33,7 +33,7 @@ _ROUTE_MODULES = [
     ("procs", "procs_api"), ("sched", "sched_api"), ("sharedmem", "sharedmem_api"),
     ("shell", "shell_api"), ("sync", "sync_api"), ("syscalls", "syscalls_api"),
     ("system", "system"), ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"),
-    ("wslab", "wslab_api"), ("wsview", "wsview_api"),
+    ("wslab", "wslab_api"), ("wsview", "wsview_api"), ("power", "power_api"),
 ]
 # +7: client dependency imports, FastAPI stack, app skeleton, core routes,
 # static assets, server thread ready, backend ready
@@ -71,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(iodev_api.router, prefix="/api/iodev", tags=["iodev"])
     app.include_router(diskio_api.router, prefix="/api/diskio", tags=["diskio"])
     app.include_router(inputdisp_api.router, prefix="/api/inputdisp", tags=["inputdisp"])
+    app.include_router(power_api.router, prefix="/api/power", tags=["power"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")
