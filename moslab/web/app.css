@@ -4549,3 +4549,61 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .pw-scheme-line { margin: 2px 0 10px; }
 .page--power .sync-sec.open .fa-thead { position: sticky; top: 0; z-index: 1;
   background: var(--ui-surface, #141414); }
+
+/* ---------------------------------------------------------------- armsched (disk-arm scheduling + I/O cost models, sim) */
+.page--armsched { overflow-y: auto; }
+.page--armsched .sync-sec { flex: 0 0 auto; margin-top: 0; }
+.page--armsched .sync-sec.open { flex: 0 1 auto; min-height: 0; }
+.ar-stage { margin-top: 8px; }
+.ar-queue-line { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.ar-chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; min-height: 24px; }
+.ar-chip {
+  font-size: 11px; padding: 1px 7px; border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #222) 80%, transparent);
+  color: var(--ui-text, #eee); background: var(--ui-surface-sunken, #101216);
+}
+.ar-chip.far { color: #e5534b; border-color: #e5534b; }
+.ar-lanes { display: flex; flex-direction: column; gap: 6px; }
+.ar-lane { display: grid; grid-template-columns: 72px minmax(0, 1fr) 150px; gap: 12px; align-items: center; }
+.ar-lane-name { font-size: 12px; font-weight: 600; color: var(--ui-text, #eee); text-align: right; }
+.ar-track {
+  position: relative; height: 30px;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #222) 60%, transparent);
+  border-radius: 5px; background: var(--ui-surface-sunken, #101216);
+}
+.ar-track-line { position: absolute; left: 4px; right: 4px; top: 50%; height: 2px;
+  background: color-mix(in srgb, var(--ui-border, #222) 70%, transparent); }
+.ar-pin {
+  position: absolute; top: 2px; bottom: 2px; width: 3px; margin-left: -1.5px;
+  background: #66ccff; border-radius: 2px;
+  transition: left 130ms ease;
+  box-shadow: 0 0 6px color-mix(in srgb, #66ccff 60%, transparent);
+}
+.ar-dots { position: absolute; inset: 0; }
+.ar-dot {
+  position: absolute; bottom: 3px; width: 5px; height: 5px; margin-left: -2.5px;
+  border-radius: 50%; background: #3fb26f; opacity: 0.85;
+}
+.ar-dot.far { background: #e5534b; }
+.ar-lane-seek { font-size: 11.5px; color: var(--ui-text-muted, #999); white-space: nowrap; }
+.fa-thead.ar-mono4, .fa-tr.ar-mono4 { grid-template-columns: 90px 110px 110px 110px; margin-top: 4px; }
+.ar-chart-wrap { margin-top: 8px; max-width: 720px; }
+.ar-chart { width: 100%; height: auto; display: block; }
+.ar-plot-bg { fill: var(--ui-surface-sunken, #101216); }
+.ar-grid { stroke: color-mix(in srgb, var(--ui-border, #222) 55%, transparent); stroke-width: 1; }
+.ar-axis { stroke: var(--ui-border, #222); stroke-width: 1.5; }
+.ar-line { fill: none; stroke-width: 2; }
+.ar-line.c-poll { stroke: #d8a03d; }
+.ar-line.c-int { stroke: #66ccff; }
+.ar-line.c-dma { stroke: #3fb26f; }
+.ar-cursor { stroke: var(--ui-text-muted, #999); stroke-width: 1; stroke-dasharray: 3 3; }
+.ar-pt { stroke-width: 1.5; fill: var(--ui-surface, #141414); }
+.ar-pt.c-poll { stroke: #d8a03d; }
+.ar-pt.c-int { stroke: #66ccff; }
+.ar-pt.c-dma { stroke: #3fb26f; }
+.ar-xing { stroke: #b07ce8; stroke-width: 1; stroke-dasharray: 4 3; }
+.ar-xing-pt { fill: #b07ce8; }
+.ar-ax-label { font-size: 10px; fill: var(--ui-text-muted, #888); font-family: var(--moslab-font-mono, monospace); }
+.ar-legend { display: flex; gap: 14px; margin: 4px 0 10px; font-size: 12px; }
+.ar-lg::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: currentColor; }
+.fa-thead.ar-io4, .fa-tr.ar-io4 { grid-template-columns: 110px 120px 110px 120px; margin-top: 4px; }
