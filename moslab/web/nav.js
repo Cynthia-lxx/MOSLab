@@ -74,6 +74,7 @@ export const NAV_TREE = [
       { route: "fileattr", ico: "file-info", labelKey: "nav.fs.fileattr" },
       { route: "dirtree", ico: "route", labelKey: "nav.fs.dirtree" },
       { route: "fswatch", ico: "history", labelKey: "nav.fs.fswatch" },
+      { route: "fsbench", ico: "gauge", labelKey: "nav.fs.fsbench" },
     ],
   },
   {

@@ -12,7 +12,8 @@
  *   addressspace=layout-grid, processes=list-details, syncobjects=arrows-exchange,
  *   scheduling=clock, wsview=zoom-scan, wslab=adjustments-horizontal,
  *   sharedmem=copy, vmpaging=route, fileattr=file-info, classicipc=message-2,
- *   pagereplace=replace, memalloc=blocks, server=server-2, appearance=palette.
+ *   pagereplace=replace, memalloc=blocks, server=server-2, appearance=palette,
+ *   fswatch=history, fslayout=database, fsbench=gauge.
  */
 
 const ICONS = {
@@ -41,6 +42,7 @@ const ICONS = {
   "history": `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 8l0 4l2 2"></path><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"></path></g>`,
   "server-2": `<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm0 8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm4-7v.01M7 16v.01M11 8h6m-6 8h6"></path>`,
   "palette": `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 21a9 9 0 0 1 0-18c4.97 0 9 3.582 9 8c0 1.06-.474 2.078-1.318 2.828S17.693 15 16.5 15H14a2 2 0 0 0-1 3.75A1.3 1.3 0 0 1 12 21"></path><path d="M7.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0-2 0m4-3a1 1 0 1 0 2 0a1 1 0 1 0-2 0m4 3a1 1 0 1 0 2 0a1 1 0 1 0-2 0"></path></g>`,
+  "gauge": `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M13.41 10.59l2.59 -2.59"></path><path d="M7 12a5 5 0 0 1 5 -5"></path></g>`,
 };
 
 /** One 24x24 stroke icon as inline SVG (empty string for unknown names). */

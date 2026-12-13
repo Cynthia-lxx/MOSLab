@@ -261,3 +261,50 @@ def get_usn_volumes():
 @router.post("/usn/read")
 def post_usn_read(body: _UsnBody):
     return fswatch.usn_read(body.letter, body.max_records)
+
+
+# ---------------------------------------------------------------- fsbench (MOS 4.3.7/4.4)
+
+from moslab.core import fsbench     # noqa: E402  (thin forwarding module)
+
+
+class _BootBody(BaseModel):
+    letter: str = "C:"
+
+
+class _BenchBody(BaseModel):
+    dir: str
+    size_mb: int = 64
+    block_kb: int = 1024
+    rand_ops: int = 256
+
+
+class _SlackBody(BaseModel):
+    path: str
+    force: bool = False
+
+
+@router.get("/bench/volumes")
+def get_bench_volumes():
+    return fsbench.volumes()
+
+
+@router.post("/bench/boot")
+def post_bench_boot(body: _BootBody):
+    return fsbench.boot_sector(body.letter)
+
+
+@router.post("/bench/io")
+def post_bench_io(body: _BenchBody):
+    return fsbench.io_bench(body.dir, size_mb=body.size_mb,
+                            block_kb=body.block_kb, rand_ops=body.rand_ops)
+
+
+@router.post("/bench/slack")
+def post_bench_slack(body: _SlackBody):
+    return fsbench.slack(body.path, force=body.force)
+
+
+@router.post("/bench/extents")
+def post_bench_extents(body: _PathBody):
+    return fsbench.extents(body.path)
