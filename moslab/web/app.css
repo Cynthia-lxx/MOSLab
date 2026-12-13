@@ -4474,3 +4474,56 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 #dk-health-table, #dk-drives-table, #dk-write-table { margin-top: 0; }
 .page--diskio .sync-sec.open .iv-table .fa-thead { position: sticky; top: 0; z-index: 1;
   background: var(--ui-surface, #141414); }
+
+/* ---------------------------------------------------------------- inputdisp (input & display, MOS 5.6 + 5.7) */
+.page--inputdisp { overflow-y: auto; }
+.page--inputdisp .sync-sec { flex: 0 0 auto; margin-top: 0; }
+.page--inputdisp .id-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page--inputdisp #id-cards { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.page--inputdisp .sync-sec.open { flex: 1 1 0; min-height: 150px; }
+
+.id-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 2px; }
+
+/* raw input stream */
+.id-events {
+  display: flex; flex-direction: column; gap: 2px; margin-top: 10px;
+  overflow-y: auto; min-height: 120px; flex: 1 1 auto;
+}
+.id-raw-ev {
+  display: grid; grid-template-columns: 74px 70px 1fr; gap: 10px;
+  align-items: baseline; font-size: 12.5px; padding: 2.5px 8px; border-radius: 6px;
+}
+.id-raw-ev:hover { background: var(--ui-hover, rgba(255, 255, 255, 0.04)); }
+.id-raw-ts { color: var(--ui-text-muted, #888); font-size: 11.5px; }
+.id-raw-badge { font-size: 11px; text-align: center; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.id-raw-detail { word-break: break-all; color: var(--ui-text, #ddd); }
+.id-raw-badge.id-k-mouse_move { color: #66ccff; }
+.id-raw-badge.id-k-mouse_button { color: #d8a03d; }
+.id-raw-badge.id-k-wheel { color: #b07ce8; }
+.id-raw-badge.id-k-key { color: #3fb26f; }
+
+/* HID device table */
+.fa-thead.id-hid, .fa-tr.id-hid { grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr) 60px; }
+.fa-tr.id-hid { align-items: center; }
+.id-hid-type { white-space: nowrap; }
+.id-hid-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text, #ddd); }
+#idh-kv { margin-top: 10px; }
+.id-dim { color: var(--ui-text-muted, #888); }
+
+/* monitor topology */
+.id-mon-block { margin-top: 10px; }
+.id-mon-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.id-mon-name { font-weight: 600; color: var(--ui-text, #eee); }
+.id-modes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.id-mode {
+  font-size: 11px; padding: 1px 8px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #222) 70%, transparent);
+  color: var(--ui-text-muted, #999);
+}
+
+/* RDP card */
+.fa-thead.id-rdp, .fa-tr.id-rdp { grid-template-columns: 50px minmax(0, 1fr) 90px minmax(0, 1fr) minmax(0, 1fr); }
+.fa-tr.id-rdp { align-items: center; }
+.id-remote-badge { margin: 4px 0 8px; }
+.page--inputdisp .sync-sec.open .fa-thead { position: sticky; top: 0; z-index: 1;
+  background: var(--ui-surface, #141414); }
