@@ -153,26 +153,17 @@ export async function mount(el) {
     body.innerHTML = `<div id="pwc-out"></div>`;
     const out = body.querySelector("#pwc-out");
 
-    function chip(on, label) {
-      return `<span class="pw-chip ${on ? "on" : "off"}">${esc(label)}<span class="pw-chip-state">${on ? translate("支持") : translate("不支持")}</span></span>`;
-    }
-
     function render(r) {
       const states = r.sleep_states || {};
-      const stateChips = ["s1", "s2", "s3"].map((k) =>
-        chip(states[k], k.toUpperCase())).join("")
-        + chip(states.s4, translate("S4（休眠）"))
-        + chip(states.s5, "S5")
-        + chip(r.s0_idle, translate("S0 低电量待机"));
-      const extraChips = [
-        [r.hiber_file, translate("休眠文件")],
-        [r.fast_startup, translate("快速启动")],
-        [r.s0_idle_connected, translate("连接待机")],
-        [r.thermal_control, translate("热控制")],
-        [r.wake_alarm, translate("唤醒警报")],
-        [r.batteries_present, translate("电池")],
-      ].map(([on, label]) => chip(on, label)).join("");
       const wake = r.wake_states || {};
+      /* standing rule: multi-field data renders as a table, not chips; two
+         kv pairs share one row to use the horizontal space */
+      const bool = (on, label) =>
+        `<div class="fa-kv-row"><span class="k">${esc(label)}</span>` +
+        `<span class="v ${on ? "pw-on" : "pw-off"}">${on ? translate("支持") : translate("不支持")}</span></div>`;
+      const wakeRow = (label, key) =>
+        `<div class="fa-kv-row"><span class="k">${esc(label)}</span>` +
+        `<span class="v">${esc(translate(WAKE_LABELS[wake[key]] || wake[key]))}</span></div>`;
       const throttle = r.processor_throttle
         ? `${r.processor_throttle_min}% · ${r.processor_throttle_max}%`
         : translate("不支持");
@@ -182,15 +173,25 @@ export async function mount(el) {
         r.lid_present ? translate("盖开关") : "",
       ].filter(Boolean).join(" · ") || "—";
       out.innerHTML = `
-        <div class="pw-chips">${stateChips}</div>
-        <div class="pw-chips">${extraChips}</div>
-        <div class="fa-kv">
-          ${kvRow(translate("交流唤醒最低状态"), esc(translate(WAKE_LABELS[wake.ac_online] || wake.ac_online)))}
-          ${kvRow(translate("RTC 唤醒最低状态"), esc(translate(WAKE_LABELS[wake.rtc] || wake.rtc)))}
-          ${kvRow(translate("设备唤醒最低状态"), esc(translate(WAKE_LABELS[wake.min_device] || wake.min_device)))}
-          ${kvRow(translate("低延迟默认唤醒"), esc(translate(WAKE_LABELS[wake.default_low_latency] || wake.default_low_latency)))}
-          ${kvRow(translate("处理器调频"), esc(throttle))}
-          ${kvRow(translate("按钮与开关"), esc(buttons))}
+        <div class="pw-caps">
+          ${bool(states.s1, "S1")}
+          ${bool(states.s2, "S2")}
+          ${bool(states.s3, "S3")}
+          ${bool(states.s4, translate("S4（休眠）"))}
+          ${bool(states.s5, "S5")}
+          ${bool(r.s0_idle, translate("S0 低电量待机"))}
+          ${bool(r.hiber_file, translate("休眠文件"))}
+          ${bool(r.fast_startup, translate("快速启动"))}
+          ${bool(r.s0_idle_connected, translate("连接待机"))}
+          ${bool(r.thermal_control, translate("热控制"))}
+          ${bool(r.wake_alarm, translate("唤醒警报"))}
+          ${bool(r.batteries_present, translate("电池"))}
+          ${wakeRow(translate("交流唤醒最低状态"), "ac_online")}
+          ${wakeRow(translate("RTC 唤醒最低状态"), "rtc")}
+          ${wakeRow(translate("设备唤醒最低状态"), "min_device")}
+          ${wakeRow(translate("低延迟默认唤醒"), "default_low_latency")}
+          <div class="fa-kv-row"><span class="k">${esc(translate("处理器调频"))}</span><span class="v mono">${esc(throttle)}</span></div>
+          <div class="fa-kv-row pw-caps-full"><span class="k">${esc(translate("按钮与开关"))}</span><span class="v mono">${esc(buttons)}</span></div>
         </div>`;
     }
 
