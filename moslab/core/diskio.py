@@ -66,9 +66,14 @@ def _ctl(dev: int, func: int, method: int = 0, access: int = 0) -> int:
     return (dev << 16) | (access << 14) | (func << 2) | method
 
 IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = _ctl(0x00000007, 0x0028)
-IOCTL_STORAGE_QUERY_PROPERTY = _ctl(0x0000002D, 0x0000)
+# func 0x0500 — a wrong function code yields an undefined ioctl that fails
+# with ERROR_INVALID_FUNCTION (1) for EVERY query; this was the real root
+# cause behind all storage probes failing with win32 1 (2026-12-14)
+IOCTL_STORAGE_QUERY_PROPERTY = _ctl(0x0000002D, 0x0500)
 SMART_RCV_DRIVE_DATA = _ctl(0x00000007, 0x220C, 0, 1)
-IOCTL_SCSI_PASS_THROUGH = _ctl(0x00000004, 0x0400, 0, 3)
+IOCTL_SCSI_PASS_THROUGH = _ctl(0x00000004, 0x0405, 0, 3)
+# func is 0x0000 — empirically verified on a live C: handle (2026-12-14):
+# 0x560000 returns extents, 0x560080 (func 0x20) fails with win32 1
 IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = _ctl(0x00000056, 0x0000)
 SCSI_IOCTL_DATA_IN = 0x40
 FSCTL_SET_COMPRESSION = _ctl(0x00000009, 0x0010, 0, 3)
@@ -281,7 +286,10 @@ def _ioctl(h, code: int, inbuf, outlen: int):
     ok = kernel32.DeviceIoControl(h, code, in_raw, in_len, out, outlen,
                                   ctypes.byref(ret), None)
     if not ok:
-        raise OSError(ctypes.get_last_error())
+        # 4-arg form so e.winerror carries the real code (plain OSError(int)
+        # leaves errno/winerror None on CPython)
+        werr = ctypes.get_last_error()
+        raise OSError(werr, "DeviceIoControl failed", None, werr)
     return out, ret.value
 
 
@@ -504,7 +512,9 @@ def _nvme_health(h) -> dict:
             raw = _attempt(prop_id, struct_at, ssize, data_off, sub)
             break
         except OSError as e:
-            code = getattr(e, "errno", None) or getattr(e, "winerror", "?")
+            # winerror carries the raw win32 code (errno is the winerror→errno
+            # mapping CPython derives on Windows)
+            code = getattr(e, "winerror", None) or getattr(e, "errno", None) or "?"
             errors.append(f"p{prop_id}@{struct_at}/s{ssize}/sub{sub & 0xFFFFFFFF:08x}:w{code}")
     if raw is None:
         raise OSError(1, "; ".join(errors) or "all layouts failed")
