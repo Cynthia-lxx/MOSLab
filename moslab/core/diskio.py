@@ -260,7 +260,7 @@ class _VOLUME_DISK_EXTENTS(ctypes.Structure):
 def _open_drive(index: int, access: int = 0):
     path = rf"\\.\PHYSICALDRIVE{index}"
     h = kernel32.CreateFileW(path, access,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE,
                              None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
     if h in (None, INVALID_HANDLE_VALUE):
         err = ctypes.get_last_error()
@@ -300,10 +300,11 @@ def _geometry(h) -> dict:
 
 
 def _descriptor(h) -> dict:
-    # the standard query wants exactly sizeof(STORAGE_PROPERTY_QUERY) as its
-    # input: extra bytes in the buffer are rejected outright on current
-    # builds (ERROR_INVALID_DEVICE_REQUEST -> OSError 1)
-    out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, bytes(12), 4096)
+    # CDI sends exactly sizeof(STORAGE_PROPERTY_QUERY) = 8 bytes for the
+    # standard device property (AtaSmart.cpp:2139). Anything longer is
+    # rejected with ERROR_INVALID_FUNCTION even on an elevated handle
+    # (12 bytes were tried first — the win32 1 in the field report).
+    out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, bytes(8), 4096)
     size = int.from_bytes(out.raw[4:8], "little")
     if size < 36:
         return {}
@@ -447,31 +448,67 @@ def drives(force: bool = False) -> dict:
 # ------------------------------------------------------------- health
 
 def _nvme_health(h) -> dict:
-    """NVMe health log page, byte-for-byte the CrystalDiskInfo storage query
-    contract: STORAGE_PROPERTY_QUERY + the 40-byte protocol specific struct in
-    one combined in/out buffer (adapter property id 49, protocol type 3, log
-    page request value 2, ProtocolDataOffset 40, length 4096); the 512-byte
-    health log lands right behind query header + protocol struct."""
-    def _attempt(prop_id: int, sub: int) -> bytes:
-        buf = bytearray(_PROTOCOL_QUERY_TOTAL)
-        buf[0:4] = int(prop_id).to_bytes(4, "little")          # PropertyId
-        buf[4:8] = int(0).to_bytes(4, "little")                # QueryType
-        ps = 8
-        buf[ps + 0:ps + 4] = int(STORAGE_PROTOCOL_TYPE_NVME).to_bytes(4, "little")
+    """NVMe health log page via IOCTL_STORAGE_QUERY_PROPERTY protocol query.
+    The kernel's expected buffer layout is not documented precisely enough to
+    trust one reading, so this walks a fallback ladder of byte layouts, all
+    anchored on CDI's real-world behavior (AtaSmart.cpp:9023):
+    - CDI layout: 8-byte query header + 40-byte protocol struct (DWORD
+      offset/length fields), data offset 40, adapter property 49;
+    - MS canonical: STORAGE_PROTOCOL_SPECIFIC_DATA is 48 bytes (DWORDLONG
+      offset/length), data offset 48, device property 50;
+    - both structs also tried anchored directly at AdditionalParameters
+      (offset 4) and with SubValue 0xFFFFFFFF.
+    First ioctl that succeeds wins; every failure's win32 code is collected
+    into the unsupported detail so a field report pins the layout."""
+
+    def _build(prop_id: int, struct_at: int, ssize: int, data_off: int,
+               sub: int) -> bytearray:
+        buf = bytearray(struct_at + ssize + 4096)
+        buf[0:4] = int(prop_id).to_bytes(4, "little")     # PropertyId
+        buf[4:8] = int(0).to_bytes(4, "little")           # QueryType / AdditionalParameters[0]
+        ps = struct_at
+        buf[ps:ps + 4] = int(STORAGE_PROTOCOL_TYPE_NVME).to_bytes(4, "little")
         buf[ps + 4:ps + 8] = int(NVME_DATATYPE_LOG_PAGE).to_bytes(4, "little")
         buf[ps + 8:ps + 12] = int(NVME_LOG_PAGE_HEALTH_INFO).to_bytes(4, "little")
-        buf[ps + 12:ps + 16] = int(sub).to_bytes(4, "little")  # RequestSubValue
-        buf[ps + 16:ps + 20] = int(_PROTOCOL_SPECIFIC_SIZE).to_bytes(4, "little")
-        buf[ps + 20:ps + 24] = (4096).to_bytes(4, "little")    # ProtocolDataLength
-        out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, buf, _PROTOCOL_QUERY_TOTAL)
-        return out.raw[_PROTOCOL_DATA_AT:_PROTOCOL_DATA_AT + 512]
-    try:
-        raw = _attempt(STORAGE_ADAPTER_PROTOCOL_SPECIFIC_PROPERTY, 0x00000000)
-    except OSError:
+        buf[ps + 12:ps + 16] = int(sub).to_bytes(4, "little")
+        # ProtocolDataOffset / ProtocolDataLength: DWORD (CDI 40B struct) or
+        # DWORDLONG (MS 48B struct), relative to the struct start
+        field_len = 8 if ssize == 48 else 4
+        buf[ps + 16:ps + 16 + field_len] = int(data_off).to_bytes(field_len, "little")
+        buf[ps + 16 + field_len:ps + 16 + 2 * field_len] = (4096).to_bytes(field_len, "little")
+        return buf
+
+    def _attempt(prop_id: int, struct_at: int, ssize: int, data_off: int,
+                 sub: int) -> bytes:
+        buf = _build(prop_id, struct_at, ssize, data_off, sub)
+        total = len(buf)
+        out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, buf, total)
+        at = struct_at + data_off
+        return out.raw[at:at + 512]
+
+    # (prop_id, struct_at, ssize, data_off, sub) — CDI-first, MS canonical next
+    LADDER = [
+        (49, 8, 40, 40, 0x00000000),
+        (49, 8, 40, 40, 0xFFFFFFFF),
+        (50, 8, 40, 40, 0x00000000),
+        (50, 8, 48, 48, 0x00000000),
+        (50, 8, 48, 48, 0xFFFFFFFF),
+        (49, 8, 48, 48, 0x00000000),
+        (50, 4, 48, 48, 0x00000000),
+        (49, 4, 40, 40, 0x00000000),
+    ]
+    errors: list[str] = []
+    raw = None
+    for prop_id, struct_at, ssize, data_off, sub in LADDER:
         try:
-            raw = _attempt(STORAGE_ADAPTER_PROTOCOL_SPECIFIC_PROPERTY, 0xFFFFFFFF)
-        except OSError:
-            raw = _attempt(STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY, 0x00000000)
+            raw = _attempt(prop_id, struct_at, ssize, data_off, sub)
+            break
+        except OSError as e:
+            code = getattr(e, "errno", None) or getattr(e, "winerror", "?")
+            errors.append(f"p{prop_id}@{struct_at}/s{ssize}/sub{sub & 0xFFFFFFFF:08x}:w{code}")
+    if raw is None:
+        raise OSError(1, "; ".join(errors) or "all layouts failed")
+
     def u(off: int, n: int = 1) -> int:
         return int.from_bytes(raw[off:off + n], "little")
     temp_k = u(1, 2)
