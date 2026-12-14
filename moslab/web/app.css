@@ -4264,8 +4264,19 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* ---------------- fsbench (volume & performance lab) ---------------- */
 .page--fsbench { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .page--fsbench .sync-sec { flex: 0 0 auto; }
-.page--fsbench .fb-wrap { display: flex; flex-direction: column; gap: 10px; }
-#fb-cards { display: flex; flex-direction: column; gap: 10px; }
+.page--fsbench .fb-wrap { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
+#fb-cards { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
+
+/* one-screen fill: an open section consumes the remaining viewport height,
+   its content scrolls inside (placeholder panel while idle). Same pattern as
+   syncobjects' scan section + fswatch's records table. */
+.page--fsbench .sync-sec.open { flex: 1 1 auto; min-height: 240px; }
+.page--fsbench .sync-sec.open .sync-sec-body { flex: 1 1 auto; }
+.page--fsbench .fb-out { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.page--fsbench .fb-out .fa-thead {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--ui-surface, #141414);
+}
 
 /* volume overview rows reuse fa-thead/fa-tr; this page needs six columns */
 .fa-thead.cols6-fb, .fa-tr.cols6-fb { grid-template-columns: 130px 90px 84px 118px minmax(0, 1fr) minmax(0, 1fr); }

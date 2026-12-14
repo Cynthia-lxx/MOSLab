@@ -101,7 +101,7 @@ export async function mount(el) {
             <span class="sync-scan-meta mono" id="fb-vols-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
-            <div id="fb-vols"></div>
+            <div id="fb-vols" class="fb-out"></div>
           </div></div>
         </section>
         <section class="sync-sec" data-size="lg" id="fb-sec-boot">
@@ -119,7 +119,7 @@ export async function mount(el) {
               <button id="fb-boot-go" type="button" class="as-btn" data-tip="${translate("读取该卷首扇区并按布局剖析")}">${translate("查询")}</button>
             </div>
             <div id="fb-boot-note"></div>
-            <div id="fb-boot-out"></div>
+            <div id="fb-boot-out" class="fb-out"></div>
           </div></div>
         </section>
         <section class="sync-sec" data-size="lg" id="fb-sec-io">
@@ -147,7 +147,7 @@ export async function mount(el) {
                       data-tip="${translate("在所选目录写入临时基准文件并计时，跑完自动删除")}">${translate("开始计时")}</button>
             </div>
             <div id="fb-io-note"></div>
-            <div id="fb-io-out"></div>
+            <div id="fb-io-out" class="fb-out"></div>
           </div></div>
         </section>
         <section class="sync-sec" data-size="sm" id="fb-sec-slack">
@@ -163,7 +163,7 @@ export async function mount(el) {
               <button id="fb-slack-again" type="button" class="as-btn" data-tip="${translate("忽略缓存重新抽样")}">${translate("重新抽样")}</button>
             </div>
             <div id="fb-slack-note"></div>
-            <div id="fb-slack-out"></div>
+            <div id="fb-slack-out" class="fb-out"></div>
           </div></div>
         </section>
         <section class="sync-sec" data-size="sm" id="fb-sec-extents">
@@ -179,7 +179,7 @@ export async function mount(el) {
               <button id="fb-ext-go" type="button" class="as-btn" data-tip="${translate("查询页头路径文件的 run 链，管理员权限受限时降级")}">${translate("查询")}</button>
             </div>
             <div id="fb-ext-note"></div>
-            <div id="fb-ext-out"></div>
+            <div id="fb-ext-out" class="fb-out"></div>
           </div></div>
         </section>
       </div>
@@ -188,6 +188,19 @@ export async function mount(el) {
   const $ = (id) => el.querySelector("#" + id);
   const errEl = $("fb-err");
   const pathInput = $("fb-path");
+
+  /* idle placeholder inside each output area (replaced by any result/note) */
+  const OUT_EMPTY = {
+    boot: ["database", "查询后显示剖析结果"],
+    io: ["gauge", "计时后显示结果"],
+    slack: ["blocks", "抽样后显示结果"],
+    ext: ["route", "查询后显示结果"],
+  };
+  function seedOut(key) {
+    const [ic, txt] = OUT_EMPTY[key];
+    $(`fb-${key}-out`).innerHTML =
+      `<div class="placeholder-panel"><span class="ph-ico">${icon(ic)}</span><span>${esc(translate(txt))}</span></div>`;
+  }
 
   /* ---- smart accordion (fatsim behavior: an open lg section collapses
      everything and merges the closed ones into the single bar; opening a
@@ -354,7 +367,7 @@ export async function mount(el) {
           `<div class="fa-note" title="${esc(translate("卷句柄需要 GENERIC_READ，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
           `<div class="ev-box">${restartEntry()}</div>`;
         wireRestart($("fb-boot-note"));
-        $("fb-boot-out").innerHTML = "";
+        seedOut("boot");
         return;
       }
       $("fb-boot-out").innerHTML =
@@ -484,13 +497,13 @@ export async function mount(el) {
           `<div class="fa-note" title="${esc(translate("FSCTL 查询被拒绝，Windows 只授予管理员令牌"))}">${esc(translate("管理员权限不可用，功能受限"))}</div>` +
           `<div class="ev-box">${restartEntry()}</div>`;
         wireRestart($("fb-ext-note"));
-        $("fb-ext-out").innerHTML = "";
+        seedOut("ext");
         return;
       }
       if (r.resident) {
         $("fb-ext-note").innerHTML =
           `<div class="fa-note">${esc(translate("文件常驻 MFT，无簇分配"))}</div>`;
-        $("fb-ext-out").innerHTML = "";
+        seedOut("ext");
         $("fb-ext-meta").textContent = translate("常驻");
         return;
       }
@@ -511,6 +524,10 @@ export async function mount(el) {
   });
 
   loadVolumes();
+  seedOut("boot");
+  seedOut("io");
+  seedOut("slack");
+  seedOut("ext");
   applyAccordion();
   assembleOnce(el.querySelector(".fb-wrap"), ":scope > .fa-row, :scope > #fb-cards > *");
 }
