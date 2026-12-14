@@ -152,6 +152,16 @@ export async function mount(el) {
               <span id="dk-write-err" class="vmp-err"></span>
             </div>
             <div id="dk-write-table" class="iv-table"></div>
+            <div class="dk-controls dk-wb-controls">
+              <span class="ipc-strat-label">${translate("数据")}</span>
+              <button id="dk-wb-pattern" type="button" class="as-btn">${translate("随机数据")}</button>
+              <span class="ipc-strat-label">${translate("时长")}</span>
+              <input id="dk-wb-duration" class="mono ipc-term" type="number" value="5" min="1" max="30">
+              <button id="dk-wb-go" type="button" class="as-btn" data-tip="${esc(translate("预置测试文件上四组队列与块大小的无缓存写测量"))}">${translate("写基准")}</button>
+              <span id="dk-wb-err" class="vmp-err"></span>
+            </div>
+            <div id="dk-wb-table" class="iv-table"></div>
+            <span id="dk-wb-meta" class="mono sync-scan-meta"></span>
           </div></div>
         </section>
       </div>
@@ -168,6 +178,9 @@ export async function mount(el) {
   const writeMeta = $("dk-write-meta");
   const errEl = $("dk-err");
   const writeErr = $("dk-write-err");
+  const wbTable = $("dk-wb-table");
+  const wbMeta = $("dk-wb-meta");
+  const wbErr = $("dk-wb-err");
 
   let driveItems = [];
 
@@ -387,6 +400,75 @@ export async function mount(el) {
     } catch (e) {
       writeTable.innerHTML = "";
       writeErr.textContent = errText(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* ---- write bench (CDM-style profiles, explicit run) ---- */
+  const WB_PROFILES = [
+    { key: "SEQ1M Q8 T1", block_kb: 1024, queue: 8, threads: 1, random: false },
+    { key: "SEQ1M Q1 T1", block_kb: 1024, queue: 1, threads: 1, random: false },
+    { key: "RND4K Q32 T1", block_kb: 4, queue: 32, threads: 1, random: true },
+    { key: "RND4K Q1 T1", block_kb: 4, queue: 1, threads: 1, random: true },
+  ];
+  let wbRows = [];
+  let wbPattern = "random";
+  let wbDuration = 5;
+  let wbTs = "";
+
+  function renderWb() {
+    if (!wbRows.length) {
+      wbTable.innerHTML = "";
+      wbMeta.textContent = "";
+      return;
+    }
+    wbTable.innerHTML =
+      `<div class="fa-thead cols6 dk-wb mono"><span>${translate("预设")}</span><span>MiB/s</span><span>${translate("延迟")}</span><span>${translate("已写入")}</span><span>${translate("队列")}</span><span>${translate("线程")}</span></div>`
+      + wbRows.map((r) => r.done
+        ? `<div class="fa-tr cols6 dk-wb mono">
+             <span>${r.key}</span>
+             <span class="dk-strong">${r.mib_s}</span>
+             <span>${r.lat} µs</span>
+             <span class="dk-dim">${fmtBytes(r.bytes)}</span>
+             <span class="dk-dim">Q${r.queue}</span>
+             <span class="dk-dim">T${r.threads}</span>
+           </div>`
+        : `<div class="fa-tr cols6 dk-wb mono"><span>${r.key}</span><span class="fa-dim">…</span></div>`).join("");
+    wbMeta.textContent = `${translate(wbPattern === "random" ? "随机数据" : "全零数据")} · ${wbDuration} s · ${wbTs}`;
+  }
+
+  $("dk-wb-pattern").addEventListener("click", () => {
+    wbPattern = wbPattern === "random" ? "zero" : "random";
+    $("dk-wb-pattern").textContent = translate(wbPattern === "random" ? "随机数据" : "全零数据");
+  });
+
+  $("dk-wb-go").addEventListener("click", async () => {
+    const duration = Math.max(1, Math.min(30, Number($("dk-wb-duration").value) || 5));
+    $("dk-wb-duration").value = duration;
+    wbDuration = duration;
+    wbErr.textContent = "";
+    wbRows = WB_PROFILES.map((p) => ({ ...p, done: false }));
+    renderWb();
+    const btn = $("dk-wb-go");
+    btn.disabled = true;
+    try {
+      for (const r of wbRows) {
+        const res = await apiPost("/api/diskio/writebench", {
+          block_kb: r.block_kb, queue: r.queue, threads: r.threads,
+          random: r.random, pattern: wbPattern, duration, runs: 1, size_mib: 1024,
+        });
+        r.done = true;
+        r.mib_s = res.best_mib_s;
+        r.lat = res.min_latency_us;
+        r.bytes = res.bytes;
+        wbTs = res.ts;
+        renderWb();
+      }
+    } catch (e) {
+      wbRows = [];
+      renderWb();
+      wbErr.textContent = errText(e);
     } finally {
       btn.disabled = false;
     }

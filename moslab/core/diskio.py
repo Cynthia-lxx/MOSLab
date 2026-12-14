@@ -71,6 +71,13 @@ SMART_RCV_DRIVE_DATA = _ctl(0x00000007, 0x220C, 0, 1)
 IOCTL_SCSI_PASS_THROUGH = _ctl(0x00000004, 0x0400, 0, 3)
 IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = _ctl(0x00000056, 0x0000)
 SCSI_IOCTL_DATA_IN = 0x40
+FSCTL_SET_COMPRESSION = _ctl(0x00000009, 0x0010, 0, 3)
+COMPRESSION_FORMAT_NONE = 0
+ERROR_IO_PENDING = 997
+WAIT_OBJECT_0 = 0
+WAIT_TIMEOUT = 0x102
+FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
+FILE_FLAG_OVERLAPPED = 0x40000000
 
 STORAGE_PROTOCOL_TYPE_NVME = 2
 STORAGE_PROTOCOL_NVME_LOG_PAGE = 1
@@ -120,6 +127,23 @@ kernel32.SetFilePointer.argtypes = (
 kernel32.SetFilePointer.restype = wintypes.DWORD
 kernel32.GetLogicalDrives.argtypes = ()
 kernel32.GetLogicalDrives.restype = wintypes.DWORD
+kernel32.CreateEventW.argtypes = (
+    wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+kernel32.CreateEventW.restype = wintypes.HANDLE
+kernel32.WaitForMultipleObjects.argtypes = (
+    wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE), wintypes.BOOL, wintypes.DWORD)
+kernel32.WaitForMultipleObjects.restype = wintypes.DWORD
+kernel32.CancelIoEx.argtypes = (wintypes.HANDLE, wintypes.LPVOID)
+kernel32.CancelIoEx.restype = wintypes.BOOL
+kernel32.SetFilePointerEx.argtypes = (
+    wintypes.HANDLE, ctypes.c_longlong, ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD)
+kernel32.SetFilePointerEx.restype = wintypes.BOOL
+kernel32.SetEndOfFile.argtypes = (wintypes.HANDLE,)
+kernel32.SetEndOfFile.restype = wintypes.BOOL
+kernel32.GetDiskFreeSpaceExW.argtypes = (
+    wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_ulonglong),
+    ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ulonglong))
+kernel32.GetDiskFreeSpaceExW.restype = wintypes.BOOL
 
 
 def _qpc() -> int:
@@ -895,3 +919,268 @@ def write_semantics(chunks: int = 64, chunk_kb: int = 64) -> dict:
         r["bytes"] = total
     return {"modes": results, "chunks": chunks, "chunk_kb": chunk_kb,
             "bytes": total, "target": str(target.resolve()), "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
+# ------------------------------------------------------- write bench (CDM semantics)
+#
+# Write benchmark ported from CrystalDiskMark's DiskBench (MIT License,
+# Copyright (c) hiyohiyo, https://crystalmark.info/), which itself drives
+# Microsoft diskspd: a pre-sized test file (SetEndOfFile prevents
+# fragmentation, FSCTL_SET_COMPRESSION NONE) is hammered with unbuffered
+# write-through OVERLAPPED writes at a given block size / queue depth /
+# thread count, timed by duration, warmed up once and scored best-of-N with
+# the average per-IO latency.
+
+class _OVERLAPPED(ctypes.Structure):
+    # the Pointer field overlays the Offset pair as a union; unused here, and
+    # keeping it would push hEvent past the real kernel layout
+    _fields_ = [
+        ("Internal", ctypes.c_void_p),
+        ("InternalHigh", ctypes.c_void_p),
+        ("Offset", wintypes.DWORD),
+        ("OffsetHigh", wintypes.DWORD),
+        ("hEvent", wintypes.HANDLE),
+    ]
+
+
+WB_BLOCK_KB = (4, 64, 512, 1024)
+WB_MIN_SIZE_MIB = 64
+WB_MAX_SIZE_MIB = 4096
+WB_MAX_QUEUE = 32
+WB_MAX_THREADS = 8
+WB_MAX_DURATION = 30
+WB_MAX_RUNS = 3
+_WB_CANCEL_AFTER_S = 30      # hard abort for stalled writes past the window
+_WB_BUF_MIB = 1
+
+
+def _wb_prepare(path: Path, size_mib: int, pattern: str) -> int:
+    """Pre-size the test file and fill it with the data pattern (CDM Init)."""
+    size = size_mib * 1048576
+    h = kernel32.CreateFileW(str(path), GENERIC_READ | 0x40000000, 0, None, 2,
+                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_NO_BUFFERING |
+                             FILE_FLAG_SEQUENTIAL_SCAN, None)
+    if h in (None, INVALID_HANDLE_VALUE):
+        raise MoslabError("open_failed", "Failed to create the bench file",
+                          {"win32": ctypes.get_last_error()})
+    try:
+        # SetEndOfFile up front: a contiguous-enough file fragments less
+        end = ctypes.c_longlong(size)
+        kernel32.SetFilePointerEx(h, end, None, 0)
+        if not kernel32.SetEndOfFile(h):
+            raise MoslabError("open_failed", "Failed to pre-size the bench file",
+                              {"win32": ctypes.get_last_error()})
+        kernel32.SetFilePointerEx(h, ctypes.c_longlong(0), None, 0)
+        # compression off, so sparse/compact volumes cannot flatter the score
+        fmt = ctypes.create_string_buffer(COMPRESSION_FORMAT_NONE.to_bytes(2, "little"), 2)
+        kernel32.DeviceIoControl(h, FSCTL_SET_COMPRESSION, fmt, 2, None, 0, None, None)
+        buf_size = _WB_BUF_MIB * 1048576
+        addr = kernel32.VirtualAlloc(None, buf_size, 0x3000, 0x04)
+        if not addr:
+            raise MoslabError("alloc_failed", "VirtualAlloc failed for the bench buffer")
+        src = ctypes.c_void_p(addr)
+        if pattern == "zero":
+            ctypes.memset(src, 0, buf_size)
+        else:
+            import random as _random
+            payload = _random.randbytes(buf_size)
+            ctypes.memmove(src, payload, buf_size)
+        written = wintypes.DWORD(0)
+        for _ in range(size_mib):
+            if not kernel32.WriteFile(h, src, buf_size, ctypes.byref(written), None) \
+                    or written.value != buf_size:
+                raise MoslabError("write_failed", "Failed to fill the bench file",
+                                  {"win32": ctypes.get_last_error()})
+        kernel32.VirtualFree(src, 0, 0x8000)
+    finally:
+        kernel32.CloseHandle(h)
+    return size
+
+
+def _wb_worker(h, block: int, queue: int, base: int, span: int,
+               random_mode: bool, lba_count: int, stop_qpc: int,
+               buf: ctypes.c_void_p, out: list) -> None:
+    """One thread: keep `queue` OVERLAPPED writes in flight until stop_qpc.
+    Only IOs submitted before the deadline are counted; stragglers are
+    cancelled after a grace period."""
+    import random as _random
+    rng = _random.Random(_random.random())
+    events = (wintypes.HANDLE * queue)()
+    ovls = []
+    for i in range(queue):
+        ev = kernel32.CreateEventW(None, False, False, None)   # auto-reset
+        events[i] = ev
+        ov = _OVERLAPPED()
+        ov.hEvent = ev
+        ovls.append(ov)
+    submit_qpc = [0] * queue
+    free = list(range(queue))
+    inflight = 0
+    counted = 0
+    lat_sum = 0
+    lat_n = 0
+    pos = base
+    span_end = base + span
+    hard_end = stop_qpc + int(_WB_CANCEL_AFTER_S * _qpc_hz())
+    try:
+        while True:
+            now = _qpc()
+            while free and now < stop_qpc:
+                slot = free.pop()
+                if random_mode:
+                    off = rng.randrange(lba_count) * block
+                else:
+                    off = pos
+                    pos += block
+                    if pos >= span_end:
+                        pos = base            # wrap within this thread's region
+                ovls[slot].Offset = off & 0xFFFFFFFF
+                ovls[slot].OffsetHigh = (off >> 32) & 0xFFFFFFFF
+                submit_qpc[slot] = _qpc()
+                if not kernel32.WriteFile(h, buf, block, None, ctypes.byref(ovls[slot])):
+                    err = ctypes.get_last_error()
+                    if err != ERROR_IO_PENDING:
+                        raise OSError(err)
+                inflight += 1
+                now = _qpc()
+            if inflight == 0:
+                if now >= stop_qpc:
+                    break
+                continue                   # window not open yet: spin briefly
+            timeout_ms = max(1, min(1000, int((hard_end - now) * 1000 / _qpc_hz())))
+            rc = kernel32.WaitForMultipleObjects(queue, events, False, timeout_ms)
+            if rc == WAIT_TIMEOUT:
+                if _qpc() > hard_end:
+                    kernel32.CancelIoEx(h, None)   # stuck IOs: abort uncounted
+                    break
+                continue
+            if not WAIT_OBJECT_0 <= rc < queue:
+                break
+            slot = rc
+            inflight -= 1
+            done = _qpc()
+            if submit_qpc[slot] < stop_qpc:    # submitted inside the window
+                counted += block
+                lat_sum += done - submit_qpc[slot]
+                lat_n += 1
+            free.append(slot)
+    except Exception as e:                     # noqa: BLE001 — surfaced to the caller
+        out.append({"error": repr(e), "bytes": counted,
+                    "lat_sum": lat_sum, "lat_n": lat_n})
+        return
+    finally:
+        for ev in events:
+            kernel32.CloseHandle(ev)
+    out.append({"bytes": counted, "lat_sum": lat_sum, "lat_n": lat_n})
+
+
+def _wb_run(path: Path, size: int, block: int, queue: int, threads: int,
+            random_mode: bool, stop_qpc: int, pattern: str) -> tuple[int, float]:
+    region = size // threads
+    lba_count = size // block
+    buf_size = _WB_BUF_MIB * 1048576
+    addr = kernel32.VirtualAlloc(None, buf_size, 0x3000, 0x04)
+    if not addr:
+        raise MoslabError("alloc_failed", "VirtualAlloc failed for the bench buffer")
+    buf = ctypes.c_void_p(addr)
+    if pattern == "zero":
+        ctypes.memset(buf, 0, buf_size)
+    else:
+        ctypes.memmove(buf, _rand_payload(buf_size), buf_size)
+    results = []
+    workers = []
+    try:
+        for tid in range(threads):
+            h = kernel32.CreateFileW(str(path), GENERIC_READ | 0x40000000,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE, None, 3,
+                                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_NO_BUFFERING |
+                                     FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OVERLAPPED,
+                                     None)
+            if h in (None, INVALID_HANDLE_VALUE):
+                raise MoslabError("open_failed", "Failed to open the bench file",
+                                  {"win32": ctypes.get_last_error()})
+            t = threading.Thread(target=_wb_worker, args=(
+                h, block, queue, tid * region, region, random_mode,
+                lba_count, stop_qpc, buf, results), daemon=True)
+            t.start()
+            workers.append((t, h))
+        for t, _ in workers:
+            t.join()
+        errors = [r.pop("error") for r in results if "error" in r]
+        if errors:
+            raise MoslabError("write_failed", "The bench worker failed",
+                              {"worker": errors[0]})
+    finally:
+        for _, h in workers:
+            kernel32.CloseHandle(h)
+        kernel32.VirtualFree(buf, 0, 0x8000)
+    total = sum(r["bytes"] for r in results)
+    lat_sum = sum(r["lat_sum"] for r in results)
+    lat_n = sum(r["lat_n"] for r in results)
+    lat_us = round(lat_sum * 1e6 / _qpc_hz() / lat_n, 1) if lat_n else None
+    return total, lat_us
+
+
+def _rand_payload(size: int) -> bytes:
+    import random as _random
+    return _random.randbytes(size)
+
+
+def write_bench(block_kb: int = 1024, queue: int = 8, threads: int = 1,
+                random: bool = False, pattern: str = "random",
+                duration: int = 5, runs: int = 1, size_mib: int = 1024) -> dict:
+    """CDM-style write benchmark over one pre-sized scratch file."""
+    if block_kb not in WB_BLOCK_KB:
+        raise MoslabError("bad_param", f"block_kb must be one of {WB_BLOCK_KB}")
+    if not 1 <= queue <= WB_MAX_QUEUE:
+        raise MoslabError("bad_param", f"queue must be 1-{WB_MAX_QUEUE}")
+    if not 1 <= threads <= WB_MAX_THREADS:
+        raise MoslabError("bad_param", f"threads must be 1-{WB_MAX_THREADS}")
+    if not 1 <= duration <= WB_MAX_DURATION:
+        raise MoslabError("bad_param", f"duration must be 1-{WB_MAX_DURATION}")
+    if not 1 <= runs <= WB_MAX_RUNS:
+        raise MoslabError("bad_param", f"runs must be 1-{WB_MAX_RUNS}")
+    if not WB_MIN_SIZE_MIB <= size_mib <= WB_MAX_SIZE_MIB:
+        raise MoslabError("bad_param",
+                          f"size_mib must be {WB_MIN_SIZE_MIB}-{WB_MAX_SIZE_MIB}")
+    if pattern not in ("random", "zero"):
+        raise MoslabError("bad_param", "pattern must be random or zero")
+    if size_mib % _WB_BUF_MIB:
+        raise MoslabError("bad_param", "size_mib must be a multiple of 1")
+
+    scratch = Path(tempfile.gettempdir())
+    free = ctypes.c_ulonglong(0)
+    total_bytes = ctypes.c_ulonglong(0)
+    total_free = ctypes.c_ulonglong(0)
+    kernel32.GetDiskFreeSpaceExW(str(scratch), ctypes.byref(free),
+                                 ctypes.byref(total_bytes), ctypes.byref(total_free))
+    if free.value < (size_mib + _WB_BUF_MIB) * 1048576:
+        raise MoslabError("no_space", "Not enough free space for the bench file")
+    target = scratch / "moslab_wb_target.tmp"
+    block = block_kb * 1024
+    try:
+        size = _wb_prepare(target, size_mib, pattern)
+        best_mib = None
+        best_bytes = 0
+        best_lat = None
+        for j in range(runs + 1):          # run 0 is the warmup, discarded
+            bytes_done, lat_us = _wb_run(target, size, block, queue, threads,
+                                         random, _qpc() + duration * _qpc_hz(),
+                                         pattern)
+            if j == 0:
+                continue
+            mib_s = round(bytes_done / 1048576 / duration, 1)
+            if best_mib is None or mib_s > best_mib:
+                best_mib, best_bytes = mib_s, bytes_done
+            if lat_us is not None and (best_lat is None or lat_us < best_lat):
+                best_lat = lat_us
+    finally:
+        try:
+            target.unlink()
+        except OSError:
+            pass
+    return {"block_kb": block_kb, "queue": queue, "threads": threads,
+            "random": random, "pattern": pattern, "duration_s": duration,
+            "runs": runs, "size_mib": size_mib, "best_mib_s": best_mib,
+            "min_latency_us": best_lat, "bytes": best_bytes,
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}

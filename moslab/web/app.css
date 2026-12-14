@@ -4467,6 +4467,9 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .fa-thead.dk-smart, .fa-tr.dk-smart { grid-template-columns: 50px minmax(0, 1fr) 60px 60px 60px 140px; }
 .fa-thead.dk-write, .fa-tr.dk-write { grid-template-columns: 110px 110px 90px 110px minmax(0, 1fr); }
 .fa-tr.dk-cols, .fa-tr.dk-smart, .fa-tr.dk-write { align-items: center; }
+.fa-thead.dk-wb, .fa-tr.dk-wb { grid-template-columns: 130px 120px 100px minmax(0, 1fr) 70px 60px; }
+.dk-wb-controls { margin-top: 10px; }
+.dk-strong { color: var(--ui-text, #eee); font-weight: 600; }
 .dk-drive-name { font-weight: 600; color: var(--ui-text, #eee); }
 .dk-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk-dim { color: var(--ui-text-muted, #888); }

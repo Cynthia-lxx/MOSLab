@@ -71,6 +71,32 @@ def test_write_semantics_params():
         diskio.write_semantics(chunks=8, chunk_kb=63)
 
 
+def test_write_bench_params():
+    with pytest.raises(Exception):
+        diskio.write_bench(block_kb=3)
+    with pytest.raises(Exception):
+        diskio.write_bench(queue=64)
+    with pytest.raises(Exception):
+        diskio.write_bench(threads=99)
+    with pytest.raises(Exception):
+        diskio.write_bench(duration=99)
+    with pytest.raises(Exception):
+        diskio.write_bench(runs=9)
+    with pytest.raises(Exception):
+        diskio.write_bench(size_mib=8)
+    with pytest.raises(Exception):
+        diskio.write_bench(pattern="fill")
+
+
+def test_write_bench_run():
+    r = diskio.write_bench(block_kb=1024, queue=2, threads=1,
+                           duration=1, runs=1, size_mib=64)
+    assert r["best_mib_s"] > 0
+    assert r["bytes"] > 0
+    assert r["min_latency_us"] > 0
+    assert r["block_kb"] == 1024 and r["queue"] == 2 and r["threads"] == 1
+
+
 def test_drives_descriptor_failure_degrades(monkeypatch):
     # admin-only path: a drive that rejects STORAGE_QUERY_PROPERTY even on a
     # readable handle (USB enclosures do this) must fall back to the WMI row
