@@ -69,23 +69,38 @@ def wait_pid_exit(pid: int, timeout_s: float) -> bool:
             return False
 
 
+def _project_root() -> str:
+    # .../moslab/core/elevate.py -> project root (main.py lives there)
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 def _replacement_params(wait_pid: int) -> tuple[str, str]:
-    """(target, parameters) for the elevated relaunch of the current entry."""
+    """(target, parameters) for the elevated relaunch of the current entry.
+    GUI mode keeps the windowed interpreter: a python.exe-launched client would
+    flash an elevated console, so the pythonw.exe sibling is preferred when it
+    exists (venv trampolines forward argv, same mechanism as _relaunch)."""
+    argv_extra = sys.argv[1:] + ["--wait-pid", str(wait_pid), "--no-browser"]
     if getattr(sys, "frozen", False):
-        return sys.executable, subprocess.list2cmdline(
-            sys.argv[1:] + ["--wait-pid", str(wait_pid), "--no-browser"])
+        return sys.executable, subprocess.list2cmdline(argv_extra)
     script = os.path.abspath(sys.argv[0])
-    params = subprocess.list2cmdline(
-        [script] + sys.argv[1:] + ["--wait-pid", str(wait_pid), "--no-browser"])
-    return sys.executable, params
+    if not os.path.isfile(script):
+        fallback = os.path.join(_project_root(), os.path.basename(sys.argv[0]))
+        if os.path.isfile(fallback):     # relative argv[0] + changed cwd (dev launcher)
+            script = fallback
+    target = sys.executable
+    if GUI_MODE_FLAG in sys.argv:
+        name = os.path.basename(sys.executable).lower()
+        sibling = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if name == "python.exe" and os.path.isfile(sibling):
+            target = sibling
+    return target, subprocess.list2cmdline([script] + argv_extra)
 
 
 def spawn_elevated(wait_pid: int | None = None) -> None:
-    """Relaunch the current entry elevated. Raises on a declined request or
-    when the entry has no online-restart path (GUI client)."""
-    if GUI_MODE_FLAG in sys.argv:
-        raise MoslabError("gui_not_supported",
-                          "The GUI client has no online restart path")
+    """Relaunch the current entry elevated — server mode and the GUI client
+    alike (the child re-enters main.py and honors the --wait-pid handshake;
+    in GUI mode the replacement opens its own window once this one exits).
+    Raises on a declined request."""
     if wait_pid is None:
         wait_pid = os.getpid()
     target, params = _replacement_params(wait_pid)

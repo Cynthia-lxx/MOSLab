@@ -44,7 +44,6 @@ export function restartEntry() {
 const ERR_TEXT = {
   elevation_declined: "未确认提权",
   elevation_failed: "提权启动失败",
-  gui_not_supported: "GUI 客户端不支持在线重启",
 };
 
 export function wireRestart(root) {
