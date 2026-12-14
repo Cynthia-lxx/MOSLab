@@ -63,6 +63,8 @@ register("power", () => import("./pages/power.js"));
 register("armsched", () => import("./pages/armsched.js"));
 register("fslayout", () => import("./pages/fslayout.js"));
 register("fatsim", () => import("./pages/fatsim.js"));
+register("dlock", () => import("./pages/dlock.js"));
+register("banker", () => import("./pages/banker.js"));
 register("home", () => import("./pages/home.js"));   // start screen, no nav entry
 
 /* ---- Sidebar footer: theme color dots + language switch (theme definitions reuse nav.js THEMES) ---- */

@@ -31,6 +31,7 @@ _ROUTE_MODULES = [
     ("diskio", "diskio_api"), ("fs", "fs_api"), ("inputdisp", "inputdisp_api"),
     ("iodev", "iodev_api"),
     ("procs", "procs_api"), ("sched", "sched_api"), ("sharedmem", "sharedmem_api"),
+    ("dlock", "dlock_api"),
     ("shell", "shell_api"), ("sync", "sync_api"), ("syscalls", "syscalls_api"),
     ("system", "system"), ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"),
     ("wslab", "wslab_api"), ("wsview", "wsview_api"), ("power", "power_api"),
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(diskio_api.router, prefix="/api/diskio", tags=["diskio"])
     app.include_router(inputdisp_api.router, prefix="/api/inputdisp", tags=["inputdisp"])
     app.include_router(power_api.router, prefix="/api/power", tags=["power"])
+    app.include_router(dlock_api.router, prefix="/api/dlock", tags=["dlock"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")

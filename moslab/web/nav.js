@@ -108,6 +108,17 @@ export const NAV_TREE = [
     ],
   },
   {
+    // Deadlock group (MOS chapter 6): the live deadlock lab + the banker sim
+    // (the sim entry carries the amber marker via sim: true)
+    key: "dl",
+    ico: "unlink",
+    labelKey: "nav.dl",
+    children: [
+      { route: "dlock", ico: "git-fork", labelKey: "nav.dl.dlock" },
+      { route: "banker", ico: "blocks", labelKey: "nav.dl.banker", sim: true },
+    ],
+  },
+  {
     key: "settings",
     ico: "settings",
     labelKey: "nav.settings",
