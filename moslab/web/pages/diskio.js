@@ -266,8 +266,10 @@ export async function mount(el) {
 
   /* ---- storage health (gated; neutral degradation) ---- */
   function kvRow(label, value, mono = false) {
+    // hover title shows the plain text (values may carry data-inspect spans)
+    const txt = typeof value === "string" ? value.replace(/<[^>]+>/g, "") : "";
     return `<div class="fa-kv-row"><span class="k">${esc(label)}</span>` +
-      `<span class="v${mono ? " mono" : ""}" title="${typeof value === "string" ? value : ""}">${value}</span></div>`;
+      `<span class="v${mono ? " mono" : ""}" title="${esc(txt)}">${value}</span></div>`;
   }
 
   function renderHealth(r) {
@@ -291,19 +293,26 @@ export async function mount(el) {
       healthMeta.textContent = `${r.model || "NVMe"} · ${r.bus || ""}`;
       healthNote.innerHTML = statusNote(r);
       const gb = (n) => n ? fmtBytes(n) : "—";
+      // every reading carries a quick-inspect payload (null/absent stays bare)
+      const insp = (payload, text) =>
+        payload === null || payload === undefined || payload === "" ? text
+          : `<span data-inspect="${payload}">${text}</span>`;
       healthKv.innerHTML = [
-        [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—" : `${r.temperature_c} °C`],
-        [translate("已用寿命"), `${r.percentage_used} %`],
-        [translate("可用备用"), `${r.available_spare_pct} %`],
-        [translate("备用阈值"), `${r.available_spare_threshold} %`],
-        [translate("严重警告"), r.critical_warning ? String(r.critical_warning) : "—"],
-        [translate("累计读取"), gb(r.data_units_read_bytes)],
-        [translate("累计写入"), gb(r.data_units_written_bytes)],
-        [translate("通电时长"), `${r.power_on_hours} h`],
-        [translate("上电次数"), String(r.power_cycles)],
-        [translate("非安全断电"), String(r.unsafe_shutdowns)],
-        [translate("介质错误"), String(r.media_errors)],
-        [translate("错误日志项"), String(r.error_log_entries)],
+        [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—"
+          : insp(`temp:${r.temperature_c}`, `${r.temperature_c} °C`)],
+        [translate("已用寿命"), insp(`n:${r.percentage_used}`, `${r.percentage_used} %`)],
+        [translate("可用备用"), insp(`n:${r.available_spare_pct}`, `${r.available_spare_pct} %`)],
+        [translate("备用阈值"), insp(`n:${r.available_spare_threshold}`, `${r.available_spare_threshold} %`)],
+        [translate("严重警告"), r.critical_warning ? insp(`n:${r.critical_warning}`, String(r.critical_warning)) : "—"],
+        [translate("累计读取"), r.data_units_read_bytes
+          ? insp(`s:${r.data_units_read_bytes}`, gb(r.data_units_read_bytes)) : "—"],
+        [translate("累计写入"), r.data_units_written_bytes
+          ? insp(`s:${r.data_units_written_bytes}`, gb(r.data_units_written_bytes)) : "—"],
+        [translate("通电时长"), insp(`dur:${r.power_on_hours}`, `${r.power_on_hours} h`)],
+        [translate("上电次数"), insp(`n:${r.power_cycles}`, String(r.power_cycles))],
+        [translate("非安全断电"), insp(`n:${r.unsafe_shutdowns}`, String(r.unsafe_shutdowns))],
+        [translate("介质错误"), insp(`n:${r.media_errors}`, String(r.media_errors))],
+        [translate("错误日志项"), insp(`n:${r.error_log_entries}`, String(r.error_log_entries))],
       ].map(([k, v]) => kvRow(k, v, false)).join("");
       return;
     }
@@ -320,21 +329,31 @@ export async function mount(el) {
       const feats = r.identify
         ? FEAT_KEYS.filter(([k]) => r.identify.features[k]).map(([, label]) => translate(label)).join(" · ")
         : "";
+      const insp = (payload, text) =>
+        payload === null || payload === undefined || payload === "" ? text
+          : `<span data-inspect="${payload}">${text}</span>`;
       const kv = [
-        [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—" : `${r.temperature_c} °C`],
+        [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—"
+          : insp(`temp:${r.temperature_c}`, `${r.temperature_c} °C`)],
       ];
       if (r.identify) {
         kv.push([translate("固件"), esc(r.identify.firmware || "—")]);
         kv.push([translate("序列号"), esc(r.identify.serial || "—")]);
-        if (r.identify.capacity_bytes) kv.push([translate("标称容量"), gb(r.identify.capacity_bytes)]);
+        if (r.identify.capacity_bytes) {
+          kv.push([translate("标称容量"), insp(`s:${r.identify.capacity_bytes}`, gb(r.identify.capacity_bytes))]);
+        }
         kv.push([translate("转速"),
           r.identify.is_ssd ? translate("固态盘")
-            : (r.identify.rotation_rpm ? `${r.identify.rotation_rpm} RPM` : "—")]);
+            : (r.identify.rotation_rpm ? insp(`n:${r.identify.rotation_rpm}`, `${r.identify.rotation_rpm} RPM`) : "—")]);
         if (feats) kv.push([translate("特性集"), feats]);
       }
-      if (amap[0x09]) kv.push([translate("通电时长"), `${amap[0x09].raw} h`]);
-      if (r.host_reads_lba !== undefined) kv.push([translate("主机读取"), gb(r.host_reads_lba * 512)]);
-      if (r.host_writes_lba !== undefined) kv.push([translate("主机写入"), gb(r.host_writes_lba * 512)]);
+      if (amap[0x09]) kv.push([translate("通电时长"), insp(`dur:${amap[0x09].raw}`, `${amap[0x09].raw} h`)]);
+      if (r.host_reads_lba !== undefined) {
+        kv.push([translate("主机读取"), insp(`s:${r.host_reads_lba * 512}`, gb(r.host_reads_lba * 512))]);
+      }
+      if (r.host_writes_lba !== undefined) {
+        kv.push([translate("主机写入"), insp(`s:${r.host_writes_lba * 512}`, gb(r.host_writes_lba * 512))]);
+      }
       healthKv.innerHTML = kv.map(([k, v]) => kvRow(k, v, false)).join("");
       healthTable.innerHTML =
         `<div class="fa-thead cols6 dk-smart mono"><span>ID</span><span>${translate("属性")}</span><span>${translate("当前")}</span><span>${translate("最差")}</span><span>${translate("阈值")}</span><span>${translate("原始值")}</span></div>`

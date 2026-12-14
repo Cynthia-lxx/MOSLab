@@ -14,6 +14,8 @@
  *   data-inspect="t:2025-08-31T13:40:05.173+00:00"  timestamp (ISO): local time, Unix s/ms, FILETIME ticks, age
  *   data-inspect="d:3.14159"      float: decimal, scientific notation, IEEE-754 bit patterns (binary64/32)
  *   data-inspect="r:12345.6"      per-second rate: per-minute total, mean per-item latency
+ *   data-inspect="temp:37"        celsius temperature: fahrenheit / kelvin conversions
+ *   data-inspect="dur:8760"       duration in hours: minutes / days / years conversions
  *   data-inspect="b:hello"        string: codepoint count, UTF-8/UTF-16 bytes, hex, codepoint list
  *   data-inspect="x:4D5A9000"     hex byte run: byte count, grouping, ASCII, UTF-8 decode, decimal bytes
  *   data-inspect="p:C:\path\file" filesystem path: async /api/fs/meta stat card + explorer reveal/copy
@@ -336,6 +338,34 @@ function renderRate(raw) {
   return rows;
 }
 
+function renderTemp(raw) {
+  const c = parseFloat(String(raw));
+  if (!Number.isFinite(c)) {
+    return `<div class="insp-empty">${translate("无法解析为摄氏温度")}</div>`;
+  }
+  let rows = "";
+  rows += kvRow("摄氏", `<span class="insp-accent">${c} °C</span>`);
+  rows += kvRow("华氏", `${(c * 9 / 5 + 32).toFixed(1)} °F`);
+  rows += kvRow("开尔文", `${(c + 273.15).toFixed(2)} K`);
+  return rows;
+}
+
+// Duration in hours (power-on time, uptime): conversions grow with magnitude,
+// days/years rows only appear once they read as more than the source unit.
+function renderDur(raw) {
+  const h = Number(String(raw).replace(/[() ]/g, ""));
+  if (!Number.isFinite(h) || h < 0) {
+    return `<div class="insp-empty">${translate("无法解析为小时数")}</div>`;
+  }
+  const days = h / 24;
+  let rows = "";
+  rows += kvRow("小时", `<span class="insp-accent">${fmtInt(Math.round(h))}</span>`);
+  rows += kvRow("分钟", fmtInt(Math.round(h * 60)));
+  rows += kvRow("换算（天）", days.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+  if (days >= 30) rows += kvRow("换算（年）", (h / 8760).toLocaleString("en-US", { maximumFractionDigits: 2 }));
+  return rows;
+}
+
 function renderString(raw) {
   const s = String(raw);
   if (!s) {
@@ -591,6 +621,8 @@ function openPop(anchor, type, value) {
   else if (type === "t") rows.innerHTML = renderTime(value);
   else if (type === "d") rows.innerHTML = renderFloat(value);
   else if (type === "r") rows.innerHTML = renderRate(value);
+  else if (type === "temp") rows.innerHTML = renderTemp(value);
+  else if (type === "dur") rows.innerHTML = renderDur(value);
   else if (type === "b") rows.innerHTML = renderString(value);
   else if (type === "x") rows.innerHTML = renderHexBytes(value);
   else if (type === "a") {
@@ -636,7 +668,10 @@ function onDocClick(e) {
     if (popEl && currentKey === key && anchorEl === trg) {
       closePop();               // tapping the same element = toggle
     } else {
-      openPop(trg, key.slice(0, 1), key.slice(2));
+      // type = up to the first colon (multi-letter types like temp/dur supported),
+      // value = everything after it (m:/p: values may themselves contain colons)
+      const i = key.indexOf(":");
+      openPop(trg, key.slice(0, i), key.slice(i + 1));
     }
     return;                     // no stopPropagation: row-level clicks (e.g. hex preview) still work
   }
