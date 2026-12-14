@@ -4481,6 +4481,18 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .fa-thead.dk-wb, .fa-tr.dk-wb { grid-template-columns: 130px 120px 100px minmax(0, 1fr) 70px 60px; }
 .dk-wb-controls { margin-top: 10px; }
 .dk-strong { color: var(--ui-text, #eee); font-weight: 600; }
+/* running profile row + live ms timer (visible "it's working, not frozen") */
+.dk-wb-run {
+  color: var(--ui-accent, #66ccff);
+  background: color-mix(in srgb, var(--ui-accent, #66ccff) 10%, transparent);
+}
+.dk-wb-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: currentColor; margin-right: 8px;
+  animation: dk-wb-pulse calc(1s * var(--motion-scale, 1)) ease infinite;
+}
+@keyframes dk-wb-pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+.dk-wb-live { color: var(--ui-accent, #66ccff); font-size: 12px; }
 .dk-drive-name { font-weight: 600; color: var(--ui-text, #eee); }
 .dk-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk-dim { color: var(--ui-text-muted, #888); }

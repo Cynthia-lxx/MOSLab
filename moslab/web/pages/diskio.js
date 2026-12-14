@@ -158,6 +158,7 @@ export async function mount(el) {
               <span class="ipc-strat-label">${translate("时长")}</span>
               <input id="dk-wb-duration" class="mono ipc-term" type="number" value="5" min="1" max="30">
               <button id="dk-wb-go" type="button" class="as-btn" data-tip="${esc(translate("预置测试文件上四组队列与块大小的无缓存写测量"))}">${translate("写基准")}</button>
+              <span id="dk-wb-live" class="mono dk-wb-live"></span>
               <span id="dk-wb-err" class="vmp-err"></span>
             </div>
             <div id="dk-wb-table" class="iv-table"></div>
@@ -416,6 +417,8 @@ export async function mount(el) {
   let wbPattern = "random";
   let wbDuration = 5;
   let wbTs = "";
+  let wbCur = null;   /* { key, idx, t0 } — the profile currently measured */
+  let wbTimer = null;
 
   function renderWb() {
     if (!wbRows.length) {
@@ -434,8 +437,21 @@ export async function mount(el) {
              <span class="dk-dim">Q${r.queue}</span>
              <span class="dk-dim">T${r.threads}</span>
            </div>`
-        : `<div class="fa-tr cols6 dk-wb mono"><span>${r.key}</span><span class="fa-dim">…</span></div>`).join("");
+        : r.key === wbCur?.key
+          ? `<div class="fa-tr cols6 dk-wb mono dk-wb-run">
+               <span><span class="dk-wb-dot"></span>${r.key}</span>
+               <span class="fa-dim">…</span>
+             </div>`
+          : `<div class="fa-tr cols6 dk-wb mono"><span>${r.key}</span><span class="fa-dim">…</span></div>`).join("");
     wbMeta.textContent = `${translate(wbPattern === "random" ? "随机数据" : "全零数据")} · ${wbDuration} s · ${wbTs}`;
+  }
+
+  /* live ms timer for the running profile; text-only updates, no table rebuild */
+  function wbTick() {
+    if (!wbCur) return;
+    const live = $("dk-wb-live");
+    if (!live?.isConnected) { clearInterval(wbTimer); wbTimer = null; return; }
+    live.textContent = `${wbCur.key} · ${wbCur.idx}/${wbRows.length} · ${((performance.now() - wbCur.t0) / 1000).toFixed(2)} s`;
   }
 
   $("dk-wb-pattern").addEventListener("click", () => {
@@ -453,7 +469,12 @@ export async function mount(el) {
     const btn = $("dk-wb-go");
     btn.disabled = true;
     try {
+      let idx = 0;
       for (const r of wbRows) {
+        idx++;
+        wbCur = { key: r.key, idx, t0: performance.now() };
+        if (!wbTimer) wbTimer = setInterval(wbTick, 100);
+        renderWb();
         const res = await apiPost("/api/diskio/writebench", {
           block_kb: r.block_kb, queue: r.queue, threads: r.threads,
           random: r.random, pattern: wbPattern, duration, runs: 1, size_mib: 1024,
@@ -470,6 +491,9 @@ export async function mount(el) {
       renderWb();
       wbErr.textContent = errText(e);
     } finally {
+      wbCur = null;
+      if (wbTimer) { clearInterval(wbTimer); wbTimer = null; }
+      $("dk-wb-live").textContent = "";
       btn.disabled = false;
     }
   });
