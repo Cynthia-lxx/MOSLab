@@ -74,11 +74,43 @@ def _project_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def _venv_root() -> str | None:
+    """The venv this process runs from, when discoverable. sys.prefix marks it
+    directly; a re-exec'd base interpreter (uv trampoline relaunch, seen live:
+    process image C:\\Python312\\python.exe) only carries the venv through
+    sys.path, so walk that for pyvenv.cfg too. Without this the replacement
+    would resolve to the bare base interpreter, which cannot import the
+    third-party deps (webview / uvicorn) — the elevated child would die
+    silently right after UAC and nothing visible would happen."""
+    if os.path.normcase(sys.prefix) != os.path.normcase(getattr(sys, "base_prefix", sys.prefix)):
+        return sys.prefix
+    for entry in sys.path:
+        if entry and os.path.basename(entry).lower() == "site-packages":
+            root = os.path.dirname(os.path.dirname(entry))   # .venv/Lib/site-packages -> .venv
+            if os.path.isfile(os.path.join(root, "pyvenv.cfg")):
+                return root
+    return None
+
+
+def _interpreter_target(gui_mode: bool) -> str:
+    """Interpreter for the elevated replacement. The venv interpreter is
+    preferred whenever the venv is discoverable; GUI relaunches use the
+    console-less flavor so no terminal flashes over the new window."""
+    root = _venv_root()
+    if root:
+        candidate = os.path.join(root, "Scripts", "pythonw.exe" if gui_mode else "python.exe")
+        if os.path.isfile(candidate):
+            return candidate
+        return sys.executable
+    if gui_mode:
+        sibling = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if os.path.basename(sys.executable).lower() == "python.exe" and os.path.isfile(sibling):
+            return sibling
+    return sys.executable
+
+
 def _replacement_params(wait_pid: int) -> tuple[str, str]:
-    """(target, parameters) for the elevated relaunch of the current entry.
-    GUI mode keeps the windowed interpreter: a python.exe-launched client would
-    flash an elevated console, so the pythonw.exe sibling is preferred when it
-    exists (venv trampolines forward argv, same mechanism as _relaunch)."""
+    """(target, parameters) for the elevated relaunch of the current entry."""
     argv_extra = sys.argv[1:] + ["--wait-pid", str(wait_pid), "--no-browser"]
     if getattr(sys, "frozen", False):
         return sys.executable, subprocess.list2cmdline(argv_extra)
@@ -87,12 +119,7 @@ def _replacement_params(wait_pid: int) -> tuple[str, str]:
         fallback = os.path.join(_project_root(), os.path.basename(sys.argv[0]))
         if os.path.isfile(fallback):     # relative argv[0] + changed cwd (dev launcher)
             script = fallback
-    target = sys.executable
-    if GUI_MODE_FLAG in sys.argv:
-        name = os.path.basename(sys.executable).lower()
-        sibling = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        if name == "python.exe" and os.path.isfile(sibling):
-            target = sibling
+    target = _interpreter_target(GUI_MODE_FLAG in sys.argv)
     return target, subprocess.list2cmdline([script] + argv_extra)
 
 

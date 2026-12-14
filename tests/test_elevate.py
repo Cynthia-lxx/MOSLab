@@ -44,24 +44,51 @@ def test_spawn_elevated_declined(monkeypatch):
 
 
 def test_replacement_params_gui_windowed_target(monkeypatch):
-    # GUI dev launch: the replacement prefers the console-less interpreter so
-    # the elevated client does not flash a terminal (pythonw sibling exists in
-    # venvs; the dev launcher exe keeps sys.executable)
+    # GUI dev launch: the replacement prefers the venv pythonw (console-less,
+    # full dependency context); a bare base interpreter cannot import deps
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(elevate.__file__))))
     monkeypatch.setattr(sys, "argv", [os.path.join(root, "main.py"), "--gui"])
     target, params = elevate._replacement_params(12345)
-    sibling = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-    if os.path.basename(sys.executable).lower() == "python.exe" and os.path.isfile(sibling):
-        assert target.lower() == sibling.lower()
+    venv_pw = os.path.join(sys.prefix, "Scripts", "pythonw.exe")
+    if os.path.isfile(venv_pw):
+        assert target.lower() == venv_pw.lower()
     else:
         assert target.lower() == sys.executable.lower()
     assert "--gui" in params and "--wait-pid" in params and " 12345" in params
+
+    # server mode keeps the console flavor of the same venv
+    monkeypatch.setattr(sys, "argv", [os.path.join(root, "main.py")])
+    target, _ = elevate._replacement_params(1)
+    assert target.lower() == os.path.join(sys.prefix, "Scripts", "python.exe").lower() \
+        if os.path.isfile(os.path.join(sys.prefix, "Scripts", "python.exe")) \
+        else target == sys.executable
 
     # relative argv[0] + changed cwd (dev launcher) still resolves the script
     monkeypatch.setattr(sys, "argv", ["main.py", "--gui"])
     monkeypatch.chdir(os.path.dirname(root))    # cwd without main.py
     _t, params = elevate._replacement_params(9)
     assert os.path.join(root, "main.py") in params
+
+
+def test_venv_root_recovers_reexec_base_interpreter(monkeypatch):
+    # live shape: the process image is the base interpreter (uv trampoline
+    # re-exec); the venv is only reachable through sys.path — the walk must
+    # recover it, otherwise the elevated child would die on imports
+    real_sp = None
+    for entry in sys.path:
+        if entry and os.path.basename(entry).lower() == "site-packages" and \
+                os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(entry)), "pyvenv.cfg")):
+            real_sp = entry
+            break
+    if real_sp is None:
+        pytest.skip("test interpreter is not a venv")
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)          # re-exec'd base: prefix == base
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if p] + [real_sp])
+    assert os.path.normcase(elevate._venv_root() or "") == os.path.normcase(os.path.dirname(os.path.dirname(real_sp)))
+    # and the target becomes the venv interpreter, not the bare base
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(elevate.__file__))))
+    monkeypatch.setattr(sys, "argv", [os.path.join(root, "main.py"), "--gui"])
+    assert elevate._interpreter_target(True).lower().endswith("pythonw.exe")
 
 
 def test_replacement_params():
