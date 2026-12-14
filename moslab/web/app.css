@@ -4673,3 +4673,10 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 :where(.fa-tr, .fa-kv-row, .kv-row):hover { background: color-mix(in srgb, var(--ui-accent) 7%, transparent); }
 :where(.proc-table, .as-mini-table, .sc-x-table, .sc-rtable, .as-table) tbody tr { transition: background-color calc(120ms * var(--motion-scale, 1)) ease-out; }
 :where(.proc-table, .as-mini-table, .sc-x-table, .sc-rtable, .as-table) tbody tr:hover { background: color-mix(in srgb, var(--ui-accent) 7%, transparent); }
+
+/* ---------------------------------------------------------------- elevate (admin chip inline status)
+   Elevate outcomes surface as explicit text here, not only in the chip tooltip. */
+.admin-status { font-size: 11.5px; color: var(--ui-text-muted, #888); padding: 0 0 6px;
+  overflow-wrap: anywhere;
+  animation: ev-status-in calc(140ms * var(--motion-scale, 1)) ease-out; }
+@keyframes ev-status-in { from { opacity: 0; transform: translateY(4px); } }

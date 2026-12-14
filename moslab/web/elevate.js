@@ -89,9 +89,27 @@ async function pollAdmin(attempts) {
   return false;
 }
 
+/* Explicit inline status under the sidebar controls: elevate outcomes land here
+   as visible text, never only in the chip tooltip. */
+function adminStatus(text) {
+  const el = document.getElementById("admin-status");
+  if (!el) return;
+  if (text) {
+    el.textContent = text;
+    el.hidden = false;
+    el.style.animation = "none";
+    void el.offsetWidth;          // restart the entrance animation on each update
+    el.style.animation = "";
+  } else {
+    el.textContent = "";
+    el.hidden = true;
+  }
+}
+
 /* Global entry in the sidebar footer: the 管理员 chip, visible while this is
-   a non-admin instance. Click = UAC restart; the outcome lands in the
-   tooltip (confirmed / declined / timeout). Hidden when already admin. */
+   a non-admin instance. Click = UAC restart; the outcome (waiting / error /
+   timeout) lands in the inline status line; confirmed restart reloads the
+   page into the elevated instance. Hidden when already admin. */
 export async function initAdminButton() {
   const btn = document.getElementById("admin-btn");
   if (!btn) return;
@@ -107,10 +125,12 @@ export async function initAdminButton() {
     if (btn.disabled) return;
     btn.disabled = true;
     btn.title = translate("正在等待管理员实例");
+    adminStatus(translate("正在等待管理员实例"));
     try {
       const r = await apiPost("/api/system/elevate", {});
       if (r.admin) {
         btn.title = translate("已是管理员实例");
+        adminStatus(translate("已是管理员实例"));
         btn.disabled = false;
         return;
       }
@@ -119,10 +139,13 @@ export async function initAdminButton() {
         location.reload();
       } else {
         btn.title = translate("管理员实例未就绪");
+        adminStatus(translate("管理员实例未就绪"));
         btn.disabled = false;
       }
     } catch (e) {
-      btn.title = translate(ERR_TEXT[e?.code] || "重启未完成");
+      const text = translate(ERR_TEXT[e?.code] || "重启未完成");
+      btn.title = text;
+      adminStatus(text);
       btn.disabled = false;
     }
   });
