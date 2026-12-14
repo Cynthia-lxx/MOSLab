@@ -79,11 +79,17 @@ WAIT_TIMEOUT = 0x102
 FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
 FILE_FLAG_OVERLAPPED = 0x40000000
 
-STORAGE_PROTOCOL_TYPE_NVME = 2
-STORAGE_PROTOCOL_NVME_LOG_PAGE = 1
+STORAGE_PROTOCOL_TYPE_NVME = 3   # CDI TStroageProtocolType: Scsi 1, Ata 2, Nvme 3
+STORAGE_ADAPTER_PROTOCOL_SPECIFIC_PROPERTY = 49
+STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY = 50
+NVME_DATATYPE_LOG_PAGE = 2
 NVME_LOG_PAGE_HEALTH_INFO = 2
 StorageDeviceProperty = 0
-StorageDeviceProtocolSpecificProperty = 48
+# the 40-byte protocol specific struct (RequestValue/SubValue/Offset/Length/
+# FixedProtocolReturnData/Reserved), and its data offset inside the query
+_PROTOCOL_SPECIFIC_SIZE = 40
+_PROTOCOL_QUERY_TOTAL = 8 + _PROTOCOL_SPECIFIC_SIZE + 4096
+_PROTOCOL_DATA_AT = 8 + _PROTOCOL_SPECIFIC_SIZE
 
 BUS_NAMES = {
     1: "SCSI", 2: "ATAPI", 3: "ATA", 4: "SMARTFD", 5: "Virtual",
@@ -294,10 +300,10 @@ def _geometry(h) -> dict:
 
 
 def _descriptor(h) -> dict:
-    q = _STORAGE_PROPERTY_QUERY()
-    q.PropertyId = StorageDeviceProperty
-    q.QueryType = 0
-    out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, q, 2048)
+    # the standard query wants exactly sizeof(STORAGE_PROPERTY_QUERY) as its
+    # input: extra bytes in the buffer are rejected outright on current
+    # builds (ERROR_INVALID_DEVICE_REQUEST -> OSError 1)
+    out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, bytes(12), 4096)
     size = int.from_bytes(out.raw[4:8], "little")
     if size < 36:
         return {}
@@ -403,7 +409,7 @@ def drives(force: bool = False) -> dict:
                 # (USB towers among them) reject STORAGE_QUERY_PROPERTY even
                 # on a readable handle — degrade to the WMI row, never 500.
                 try:
-                    hr = _open_drive(idx, GENERIC_READ)
+                    hr = _open_drive(idx, GENERIC_READ | 0x40000000)
                 except MoslabError:
                     hr = None
                 if hr is not None:
@@ -441,20 +447,31 @@ def drives(force: bool = False) -> dict:
 # ------------------------------------------------------------- health
 
 def _nvme_health(h) -> dict:
-    q = _STORAGE_PROPERTY_QUERY()
-    q.PropertyId = StorageDeviceProtocolSpecificProperty
-    q.QueryType = 0
-    pq = q.AdditionalParameters
-    def _set_u32(off: int, val: int) -> None:
-        pq[off:off + 4] = int(val).to_bytes(4, "little")
-    _set_u32(0, STORAGE_PROTOCOL_TYPE_NVME)     # ProtocolType
-    _set_u32(4, STORAGE_PROTOCOL_NVME_LOG_PAGE) # DataType
-    _set_u32(8, NVME_LOG_PAGE_HEALTH_INFO)      # ProtocolDataRequestValue
-    _set_u32(12, 28)                            # ProtocolDataRequestOffset
-    _set_u32(16, 512)                           # ProtocolDataLength
-    out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, q, 8 + 28 + 512 + 64)
-    base = 8 + 28   # STORAGE_PROPERTY_QUERY header + STORAGE_PROTOCOL_QUERY
-    raw = out.raw[base:base + 512]
+    """NVMe health log page, byte-for-byte the CrystalDiskInfo storage query
+    contract: STORAGE_PROPERTY_QUERY + the 40-byte protocol specific struct in
+    one combined in/out buffer (adapter property id 49, protocol type 3, log
+    page request value 2, ProtocolDataOffset 40, length 4096); the 512-byte
+    health log lands right behind query header + protocol struct."""
+    def _attempt(prop_id: int, sub: int) -> bytes:
+        buf = bytearray(_PROTOCOL_QUERY_TOTAL)
+        buf[0:4] = int(prop_id).to_bytes(4, "little")          # PropertyId
+        buf[4:8] = int(0).to_bytes(4, "little")                # QueryType
+        ps = 8
+        buf[ps + 0:ps + 4] = int(STORAGE_PROTOCOL_TYPE_NVME).to_bytes(4, "little")
+        buf[ps + 4:ps + 8] = int(NVME_DATATYPE_LOG_PAGE).to_bytes(4, "little")
+        buf[ps + 8:ps + 12] = int(NVME_LOG_PAGE_HEALTH_INFO).to_bytes(4, "little")
+        buf[ps + 12:ps + 16] = int(sub).to_bytes(4, "little")  # RequestSubValue
+        buf[ps + 16:ps + 20] = int(_PROTOCOL_SPECIFIC_SIZE).to_bytes(4, "little")
+        buf[ps + 20:ps + 24] = (4096).to_bytes(4, "little")    # ProtocolDataLength
+        out, _ = _ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, buf, _PROTOCOL_QUERY_TOTAL)
+        return out.raw[_PROTOCOL_DATA_AT:_PROTOCOL_DATA_AT + 512]
+    try:
+        raw = _attempt(STORAGE_ADAPTER_PROTOCOL_SPECIFIC_PROPERTY, 0x00000000)
+    except OSError:
+        try:
+            raw = _attempt(STORAGE_ADAPTER_PROTOCOL_SPECIFIC_PROPERTY, 0xFFFFFFFF)
+        except OSError:
+            raw = _attempt(STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY, 0x00000000)
     def u(off: int, n: int = 1) -> int:
         return int.from_bytes(raw[off:off + n], "little")
     temp_k = u(1, 2)
@@ -790,7 +807,9 @@ def health(index: int) -> dict:
                 "model": f"{desc.get('vendor', '')} {desc.get('product', '')}".strip() or desc.get("model", "")}
 
     try:
-        h = _open_drive(index, GENERIC_READ)
+        # CDI opens the drive with GENERIC_READ | GENERIC_WRITE: the protocol
+        # specific property queries require the write bit on current builds
+        h = _open_drive(index, GENERIC_READ | 0x40000000)
     except MoslabError as e:
         if e.code == "access_denied":
             return {"restricted": True, **_meta({})}
