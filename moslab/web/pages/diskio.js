@@ -431,9 +431,9 @@ export async function mount(el) {
       + wbRows.map((r) => r.done
         ? `<div class="fa-tr cols6 dk-wb mono">
              <span>${r.key}</span>
-             <span class="dk-strong">${r.mib_s}</span>
-             <span>${r.lat} µs</span>
-             <span class="dk-dim">${fmtBytes(r.bytes)}</span>
+             <span class="dk-strong" data-inspect="r:${r.mib_s}">${r.mib_s}</span>
+             <span data-inspect="d:${r.lat}">${r.lat} µs</span>
+             <span class="dk-dim" data-inspect="s:${r.bytes}">${fmtBytes(r.bytes)}</span>
              <span class="dk-dim">Q${r.queue}</span>
              <span class="dk-dim">T${r.threads}</span>
            </div>`
@@ -443,7 +443,9 @@ export async function mount(el) {
                <span class="fa-dim">…</span>
              </div>`
           : `<div class="fa-tr cols6 dk-wb mono"><span>${r.key}</span><span class="fa-dim">…</span></div>`).join("");
-    wbMeta.textContent = `${translate(wbPattern === "random" ? "随机数据" : "全零数据")} · ${wbDuration} s · ${wbTs}`;
+    wbMeta.innerHTML = `<span>${esc(translate(wbPattern === "random" ? "随机数据" : "全零数据"))}</span>`
+      + ` · <span data-inspect="d:${wbDuration}" class="mono">${wbDuration} s</span>`
+      + (wbTs ? ` · <span data-inspect="t:${esc(wbTs)}" class="mono">${esc(wbTs)}</span>` : "");
   }
 
   /* live ms timer for the running profile; text-only updates, no table rebuild */
