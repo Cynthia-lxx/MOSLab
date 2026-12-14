@@ -454,19 +454,31 @@ def _nvme_health(h) -> dict:
 
 
 def _smart_health(h) -> dict:
-    """SMART page: attributes + thresholds + temperature + the CDI-style
-    status judgment. Raises through to the caller so the NVMe fallback can
-    run when the sector path is dead."""
+    """SMART page: attributes + thresholds + identify info + temperature +
+    the CDI-style status judgment. Raises through to the caller so the NVMe
+    fallback can run when the sector path is dead."""
     data = _smart_attrs(h)
     attrs = data["attrs"]
     thr = _smart_thresholds(h)
-    # SSD heuristic: these ioctls never expose identify word 217 (nominal
-    # rotational rate), so a vendor life attribute is the available hint
-    is_ssd = any(a["id"] in _SSD_LIFE_IDS for a in attrs)
+    ident = _sat_identify(h)
+    # SSD: word 217 (nominal rotational rate) when the identify is available,
+    # the vendor life attribute presence otherwise (no identify channel)
+    if ident is not None:
+        is_ssd = ident["is_ssd"]
+    else:
+        is_ssd = any(a["id"] in _SSD_LIFE_IDS for a in attrs)
     status, reasons = _judge_smart(attrs, thr, is_ssd)
-    return {"kind": "smart", "attrs": attrs,
-            "temperature_c": _smart_temperature(attrs),
-            "status": status, "reasons": reasons}
+    out = {"kind": "smart", "attrs": attrs, "thresholds": thr,
+           "temperature_c": _smart_temperature(attrs),
+           "status": status, "reasons": reasons, "is_ssd": is_ssd}
+    if ident is not None:
+        out["identify"] = ident
+        amap = {a["id"]: a for a in attrs}
+        # 0xF1/0xF2 host totals (vendor raw LBA counts; 241 written, 242 read)
+        for key, aid in (("host_writes_lba", 0xF1), ("host_reads_lba", 0xF2)):
+            if aid in amap:
+                out[key] = amap[aid]["raw"]
+    return out
 
 
 _SMART_NAMES = {
@@ -486,40 +498,53 @@ _SMART_NAMES = {
 }
 
 
-def _sat_ata_in(h, features: int, command: int = 0xB0, lba_mid: int = 0x4F,
-                lba_high: int = 0xC2, device: int = 0xA0) -> bytes:
-    """ATA PASS-THROUGH(12) over SCSI PASS-THROUGH, the SAT channel USB
-    bridges expose (CrystalDiskInfo's USB path). Reads one 512-byte sector
-    back; the sense area sits between the header and the data buffer, so one
-    combined buffer carries header + sense + data."""
+def _sat_cdb(h, cdb: bytes) -> bytes:
+    """One SCSI PASS-THROUGH round trip with a prebuilt ATA CDB; returns the
+    512-byte data sector."""
     spt_size = ctypes.sizeof(_SCSI_PASS_THROUGH)   # 56 on x64
     data_off = 96
     total = data_off + 512
     buf = ctypes.create_string_buffer(total)
     spt = _SCSI_PASS_THROUGH.from_buffer(buf)
     spt.Length = spt_size
-    spt.CdbLength = 12
+    spt.CdbLength = len(cdb)
     spt.SenseInfoLength = 32
     spt.DataIn = SCSI_IOCTL_DATA_IN
     spt.DataTransferLength = 512
     spt.TimeOutValue = 30
     spt.SenseInfoOffset = spt_size
     spt.DataBufferOffset = data_off
-    cdb = spt.Cdb                      # first 12 bytes of the 16-byte field
-    cdb[0] = 0xA1                      # ATA PASS-THROUGH (12)
-    cdb[1] = 0x09                      # protocol PIO data-in
-    cdb[2] = 0x0C                      # byt_blok + t_dir data-in
-    cdb[3] = features
-    cdb[4] = 1                         # sector count
-    cdb[5] = 0x00                      # lba low
-    cdb[6] = lba_mid                   # SMART signature 0x4F
-    cdb[7] = lba_high                  # SMART signature 0xC2
-    cdb[8] = device
-    cdb[9] = command                   # 0xB0 SMART
+    for i, b in enumerate(cdb):
+        spt.Cdb[i] = b
     out, _ = _ioctl(h, IOCTL_SCSI_PASS_THROUGH, buf, total)
     if out.raw[2] != 0:                # ScsiStatus != GOOD
         raise OSError(out.raw[2])
     return out.raw[data_off:data_off + 512]
+
+
+def _sat_ata_in(h, features: int, command: int = 0xB0, lba_mid: int = 0x4F,
+                lba_high: int = 0xC2, device: int = 0xA0) -> bytes:
+    """ATA register read over the SAT channel (CrystalDiskInfo's USB path):
+    ATA PASS-THROUGH(12) first, (16) as the fallback — real bridges implement
+    one or the other. Returns the 512-byte data sector."""
+    try:
+        cdb = bytes([0xA1,        # ATA PASS-THROUGH (12)
+                     0x09,        # protocol PIO data-in
+                     0x0C,        # byt_blok + t_dir data-in
+                     features, 1, 0x00, lba_mid, lba_high, device, command,
+                     0, 0])
+        return _sat_cdb(h, cdb)
+    except OSError:
+        cdb = bytes([0x85,        # ATA PASS-THROUGH (16)
+                     0x08,        # protocol PIO data-in
+                     0x88,        # byt_blok + t_dir data-in
+                     0x00, features,
+                     0x00, 1,     # sector count (hi, lo)
+                     0x00, 0x00,  # lba low (hi, lo)
+                     0x00, lba_mid,
+                     0x00, lba_high,
+                     device, command, 0])
+        return _sat_cdb(h, cdb)
 
 
 def _smart_rcv_sector(h, features: int) -> bytes:
@@ -549,6 +574,49 @@ def _smart_sector(h, features: int) -> bytes:
         return _smart_rcv_sector(h, features)
     except OSError:
         return _sat_ata_in(h, features)
+
+
+def _sat_identify(h) -> dict | None:
+    """ATA IDENTIFY DEVICE (0xEC) over SAT — the disk-information panel data:
+    model, serial, firmware, nominal size, rotation rate (word 217, 0x0001 =
+    no rotation -> SSD) and the enabled feature flags. None when the bridge
+    rejects both CDB widths or the reply is garbage."""
+    try:
+        sector = _sat_ata_in(h, 0x00, command=0xEC, lba_mid=0, lba_high=0)
+    except (OSError, MoslabError):
+        return None
+
+    def w(i: int) -> int:
+        return int.from_bytes(sector[2 * i:2 * i + 2], "little")
+
+    def swapped(i0: int, i1: int) -> str:
+        raw = bytearray()
+        for i in range(i0, i1 + 1):        # ATA strings are byte-swapped pairs
+            raw += sector[2 * i:2 * i + 2][::-1]
+        return raw.decode("ascii", "replace").replace("\x00", "").strip()
+
+    model = swapped(27, 46)
+    if not model:
+        return None
+    lba48 = w(100) | (w(101) << 16) | (w(102) << 32) | (w(103) << 48)
+    lba28 = w(60) | (w(61) << 16)
+    lba = lba48 if lba48 > 0 else lba28
+    rot = w(217)
+    return {
+        "model": model,
+        "serial": swapped(10, 19),
+        "firmware": swapped(23, 26),
+        "capacity_bytes": lba * 512 if lba > 0 else None,
+        "rotation_rpm": None if rot == 1 else (rot or None),
+        "is_ssd": rot == 1,
+        "features": {
+            "smart_enabled": bool(w(85) & 0x0001),
+            "write_cache_enabled": bool(w(85) & 0x0020),
+            "read_ahead_enabled": bool(w(85) & 0x0040),
+            "apm_supported": bool(w(83) & 0x0008),
+            "apm_enabled": bool(w(86) & 0x0008),
+        },
+    }
 
 
 def _smart_attrs(h) -> dict:
@@ -727,6 +795,8 @@ def health(index: int) -> dict:
             try:
                 r = fn(h)
                 r.update(_meta(desc))
+                if not r.get("model") and (r.get("identify") or {}).get("model"):
+                    r["model"] = r["identify"]["model"]
                 return r
             except (OSError, MoslabError) as e:
                 last = e

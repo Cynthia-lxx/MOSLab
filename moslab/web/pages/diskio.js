@@ -269,7 +269,8 @@ export async function mount(el) {
       return;
     }
     if (r.unsupported) {
-      healthNote.innerHTML = `<div class="fa-note">${esc(translate("该盘不支持此查询"))}</div>`;
+      healthNote.innerHTML =
+        `<div class="fa-note" title="${esc(r.detail || "")}">${esc(translate("该盘不支持此查询"))}</div>`;
       return;
     }
     if (r.kind === "nvme") {
@@ -295,19 +296,51 @@ export async function mount(el) {
     if (r.kind === "smart") {
       healthMeta.textContent = `${r.model || "SMART"} · ${r.bus || ""}`;
       healthNote.innerHTML = statusNote(r);
-      healthKv.innerHTML = [
+      const thr = r.thresholds || {};
+      const isSsd = !!r.is_ssd;
+      const amap = {};
+      for (const a of r.attrs) amap[a.id] = a;
+      const gb = (n) => n ? fmtBytes(n) : "—";
+      const FEAT_KEYS = [["smart_enabled", "SMART"], ["write_cache_enabled", "写缓存"],
+                         ["read_ahead_enabled", "预读"], ["apm_enabled", "APM"]];
+      const feats = r.identify
+        ? FEAT_KEYS.filter(([k]) => r.identify.features[k]).map(([, label]) => translate(label)).join(" · ")
+        : "";
+      const kv = [
         [translate("温度"), r.temperature_c === null || r.temperature_c === undefined ? "—" : `${r.temperature_c} °C`],
-      ].map(([k, v]) => kvRow(k, v, false)).join("");
+      ];
+      if (r.identify) {
+        kv.push([translate("固件"), esc(r.identify.firmware || "—")]);
+        kv.push([translate("序列号"), esc(r.identify.serial || "—")]);
+        if (r.identify.capacity_bytes) kv.push([translate("标称容量"), gb(r.identify.capacity_bytes)]);
+        kv.push([translate("转速"),
+          r.identify.is_ssd ? translate("固态盘")
+            : (r.identify.rotation_rpm ? `${r.identify.rotation_rpm} RPM` : "—")]);
+        if (feats) kv.push([translate("特性集"), feats]);
+      }
+      if (amap[0x09]) kv.push([translate("通电时长"), `${amap[0x09].raw} h`]);
+      if (r.host_reads_lba !== undefined) kv.push([translate("主机读取"), gb(r.host_reads_lba * 512)]);
+      if (r.host_writes_lba !== undefined) kv.push([translate("主机写入"), gb(r.host_writes_lba * 512)]);
+      healthKv.innerHTML = kv.map(([k, v]) => kvRow(k, v, false)).join("");
       healthTable.innerHTML =
-        `<div class="fa-thead cols5 dk-smart mono"><span>ID</span><span>${translate("属性")}</span><span>${translate("当前")}</span><span>${translate("最差")}</span><span>${translate("原始值")}</span></div>`
-        + r.attrs.map((a) => `
-          <div class="fa-tr cols5 dk-smart mono">
+        `<div class="fa-thead cols6 dk-smart mono"><span>ID</span><span>${translate("属性")}</span><span>${translate("当前")}</span><span>${translate("最差")}</span><span>${translate("阈值")}</span><span>${translate("原始值")}</span></div>`
+        + r.attrs.map((a) => {
+          const t = thr[a.id];
+          let cls = "";
+          if (t && a.value > 0 && a.value < t) cls = "dk-bad";
+          else if (!isSsd && (a.id === 5 || a.id === 197 || a.id === 198) && (a.raw & 0xFFFF) > 0) cls = "dk-caution";
+          else if (isSsd && [169, 173, 177, 202, 231, 233].includes(a.id) &&
+                   a.value > 0 && a.value <= 10) cls = "dk-caution";
+          return `
+          <div class="fa-tr cols6 dk-smart mono${cls ? " " + cls : ""}">
             <span>${a.id}</span>
             <span class="dk-model">${esc(a.name)}</span>
             <span>${a.value}</span>
             <span>${a.worst}</span>
+            <span>${t === undefined ? "—" : t}</span>
             <span class="dk-dim">0x${a.raw.toString(16).toUpperCase()}</span>
-          </div>`).join("");
+          </div>`;
+        }).join("");
     }
   }
 

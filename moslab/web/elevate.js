@@ -89,3 +89,42 @@ async function pollAdmin(attempts) {
   }
   return false;
 }
+
+/* Global entry in the sidebar footer: the 管理员 chip, visible while this is
+   a non-admin instance. Click = UAC restart; the outcome lands in the
+   tooltip (confirmed / declined / timeout). Hidden when already admin. */
+export async function initAdminButton() {
+  const btn = document.getElementById("admin-btn");
+  if (!btn) return;
+  if (await isAdmin()) return;
+  const syncLabel = () => {
+    btn.textContent = translate("管理员");
+    if (!btn.disabled) btn.title = translate("以管理员重启");
+  };
+  syncLabel();
+  document.addEventListener("ui-i18n-change", syncLabel);
+  btn.hidden = false;
+  btn.addEventListener("click", async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.title = translate("正在等待管理员实例");
+    try {
+      const r = await apiPost("/api/system/elevate", {});
+      if (r.admin) {
+        btn.title = translate("已是管理员实例");
+        btn.disabled = false;
+        return;
+      }
+      const ok = await pollAdmin(90);
+      if (ok) {
+        location.reload();
+      } else {
+        btn.title = translate("管理员实例未就绪");
+        btn.disabled = false;
+      }
+    } catch (e) {
+      btn.title = translate(ERR_TEXT[e?.code] || "重启未完成");
+      btn.disabled = false;
+    }
+  });
+}

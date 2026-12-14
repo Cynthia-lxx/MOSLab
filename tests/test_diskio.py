@@ -188,6 +188,96 @@ def test_smart_sector_sat_fallback(monkeypatch):
     assert r["attrs"][0]["value"] == 100 and r["attrs"][0]["raw"] == 7
 
 
+def test_sat_cdb_width_fallback(monkeypatch):
+    # some bridges implement only one of the two CDB widths: (12) fails ->
+    # (16) must serve the sector with the same register payload
+    seen = {}
+    def cdb16_ok(h, cdb):
+        seen["cdb16"] = bytes(cdb).hex()
+        return b"\xa5\x00" + b"\x00" * 510
+    calls = {"n": 0}
+    def router(h, cdb):
+        calls["n"] += 1
+        if len(cdb) == 12:
+            seen["cdb12"] = bytes(cdb).hex()
+            raise OSError(1)
+        return cdb16_ok(h, cdb)
+    monkeypatch.setattr(diskio, "_sat_cdb", router)
+    sector = diskio._sat_ata_in(object(), 0xDA)
+    assert sector[0:2] == b"\xa5\x00"
+    assert seen["cdb12"][:4] == "a109" and seen["cdb12"][6:8] == "da"
+    assert seen["cdb16"][:4] == "8508" and seen["cdb16"][8:10] == "da"
+    assert calls["n"] == 2
+
+
+def _make_identify(model=b"WDC TEST DRIVE    ", rotation=0x0001):
+    sec = bytearray(512)
+    def putw(i, v):
+        sec[2 * i:2 * i + 2] = v.to_bytes(2, "little")
+    def putstr(i0, s):
+        assert len(s) % 2 == 0
+        for k, i in enumerate(range(i0, i0 + len(s) // 2)):
+            putw(i, (s[2 * k] << 8) | s[2 * k + 1])
+    putstr(27, model)
+    putstr(10, b"SER123ABC         ")
+    putstr(23, b"FW01.02 ")
+    putw(60, 0xFFFF); putw(61, 0x0F)
+    putw(82, 0x0001); putw(83, 0x0008)
+    putw(85, 0x0061); putw(86, 0x0008)
+    putw(217, rotation)
+    return bytes(sec)
+
+
+def test_sat_identify_parse(monkeypatch):
+    monkeypatch.setattr(diskio, "_sat_ata_in",
+                        lambda h, f, **kw: _make_identify())
+    ident = diskio._sat_identify(object())
+    assert ident["model"] == "WDC TEST DRIVE"
+    assert ident["serial"] == "SER123ABC" and ident["firmware"] == "FW01.02"
+    assert ident["capacity_bytes"] == (0xFFFF | 0x0F << 16) * 512
+    assert ident["is_ssd"] is True and ident["rotation_rpm"] is None
+    assert ident["features"]["smart_enabled"] and ident["features"]["apm_enabled"]
+
+
+def test_sat_identify_hdd_rotation(monkeypatch):
+    sec = _make_identify(model=b"ST1000DM001-9YN1", rotation=7200)
+    sec = bytearray(sec)
+    sec[200:204] = (0x3D27).to_bytes(2, "little") + (0x01DE).to_bytes(2, "little")
+    monkeypatch.setattr(diskio, "_sat_ata_in", lambda h, f, **kw: bytes(sec))
+    ident = diskio._sat_identify(object())
+    assert ident["is_ssd"] is False and ident["rotation_rpm"] == 7200
+    assert ident["capacity_bytes"] == (0x3D27 | 0x01DE << 16) * 512
+
+
+def test_smart_health_payload(monkeypatch):
+    # full SMART page payload: thresholds + is_ssd + identify + host totals
+    def attrs_ok(h):
+        return {"attrs": [
+            {"id": 0x05, "name": "Reallocated Sectors", "value": 100,
+             "worst": 100, "raw": 0},
+            {"id": 0x09, "name": "Power-On Hours", "value": 80,
+             "worst": 60, "raw": 12345},
+            {"id": 0xF1, "name": "Host Writes", "value": 90,
+             "worst": 90, "raw": 777777},
+            {"id": 0xF2, "name": "Host Reads", "value": 90,
+             "worst": 90, "raw": 111111},
+        ]}
+    monkeypatch.setattr(diskio, "_smart_attrs", attrs_ok)
+    monkeypatch.setattr(diskio, "_smart_thresholds", lambda h: {0x05: 1})
+    monkeypatch.setattr(diskio, "_sat_identify",
+                        lambda h: {"model": "M", "serial": "S",
+                                   "firmware": "F", "capacity_bytes": 1000,
+                                   "rotation_rpm": None, "is_ssd": False,
+                                   "features": {}})
+    r = diskio._smart_health(object())
+    assert r["kind"] == "smart" and r["is_ssd"] is False
+    assert r["thresholds"] == {0x05: 1}
+    assert r["identify"]["model"] == "M"
+    assert r["host_writes_lba"] == 777777
+    assert r["host_reads_lba"] == 111111
+    assert r["temperature_c"] is None
+
+
 def test_volume_map_shape():
     m = diskio._volume_map()
     assert isinstance(m, dict)

@@ -19,6 +19,7 @@ import { buildNav, THEMES } from "./nav.js";
 import { installInspector } from "./inspector.js";
 import { installTooltip } from "./tooltip.js";
 import { installHandoff } from "./handoff.js";
+import { initAdminButton } from "./elevate.js";
 
 /* Inspector cards: installed once globally (document-level delegation, [data-inspect]
    elements on any page pop a card on tap) */
@@ -113,6 +114,7 @@ buildNav(document.getElementById("nav"));
 
 applyDom();
 initSidebarControls();
+initAdminButton();   // sidebar 管理员 chip (UAC restart), hidden when already admin
 boot.stage();        // (2) UI skeleton ready
 
 const content = document.getElementById("content");
