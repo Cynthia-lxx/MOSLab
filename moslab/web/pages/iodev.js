@@ -15,6 +15,7 @@
  */
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
+import { spinnerHTML } from "../spinner.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -148,7 +149,9 @@ export async function mount(el) {
       const b = e.target.closest("[data-open]");
       if (!b) return;
       for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open.replace("iv-sec-", "")].classList.add("open");
+      const sec = sections[b.dataset.open.replace("iv-sec-", "")];
+      sec.classList.add("open");
+      ensureLoaded(sec);
       applyAccordion();
     });
     el.querySelector(".iv-wrap").appendChild(bar);
@@ -160,14 +163,20 @@ export async function mount(el) {
       if (!wasOpen) {
         for (const s of Object.values(sections)) s.classList.remove("open");
         sec.classList.add("open");
-        if (sec === sections.res && !resLoaded) loadResources();
-        if (sec === sections.mod && !modLoaded) loadModules();
+        ensureLoaded(sec);
       } else {
         sec.classList.remove("open");
       }
       applyAccordion();
     });
   }
+
+  /* both open paths (head click and the collapse bar) must trigger the first
+     load of the costly sections — the bar path once skipped it */
+  const ensureLoaded = (sec) => {
+    if (sec === sections.res && !resLoaded) loadResources();
+    if (sec === sections.mod && !modLoaded) loadModules();
+  };
 
   /* ---- PnP device tree ---- */
   function nodeStatus(n) {
@@ -346,7 +355,7 @@ export async function mount(el) {
 
   async function loadResources(force = false) {
     resLoaded = true;
-    resTable.innerHTML = `<span class="fa-dim">…</span>`;
+    resTable.innerHTML = spinnerHTML();
     resMeta.textContent = "";
     try {
       const r = await apiGet("/api/iodev/resources", force ? { force: 1 } : {});
@@ -396,7 +405,7 @@ export async function mount(el) {
 
   async function loadModules(force = false) {
     modLoaded = true;
-    modTable.innerHTML = `<span class="fa-dim">…</span>`;
+    modTable.innerHTML = spinnerHTML();
     modMeta.textContent = "";
     try {
       const r = await apiGet("/api/iodev/modules", force ? { force: 1 } : {});
