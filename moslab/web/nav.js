@@ -92,9 +92,19 @@ export const NAV_TREE = [
     ],
   },
   {
+    // Deadlock group (MOS chapter 6): the live deadlock lab (real probing).
+    key: "dl",
+    ico: "unlink",
+    labelKey: "nav.dl",
+    children: [
+      { route: "dlock", ico: "git-fork", labelKey: "nav.dl.dlock" },
+    ],
+  },
+  {
     // Dedicated group for pure-simulation entries (no real system interaction):
-    // kept apart from the real-probing groups so the sidebar states the project's
-    // value proposition at a glance. Amber-styled via app.css [data-group="sim"].
+    // all simulation-nature features live here (amber-styled via app.css
+    // [data-group="sim"]); the group stays just above Settings; three-level
+    // grouping is deferred until it actually gets crowded.
     key: "sim",
     ico: "flask-2",
     labelKey: "nav.sim",
@@ -105,17 +115,7 @@ export const NAV_TREE = [
       { route: "fslayout", ico: "database", labelKey: "nav.fs.fslayout", sim: true },
       { route: "fatsim", ico: "arrows-exchange", labelKey: "nav.fs.fatsim", sim: true },
       { route: "armsched", ico: "arrows-horizontal", labelKey: "nav.io.armsched", sim: true },
-    ],
-  },
-  {
-    // Deadlock group (MOS chapter 6): the live deadlock lab + the banker sim
-    // (the sim entry carries the amber marker via sim: true)
-    key: "dl",
-    ico: "unlink",
-    labelKey: "nav.dl",
-    children: [
-      { route: "dlock", ico: "git-fork", labelKey: "nav.dl.dlock" },
-      { route: "banker", ico: "blocks", labelKey: "nav.dl.banker", sim: true },
+      { route: "banker", ico: "coins", labelKey: "nav.dl.banker", sim: true },
     ],
   },
   {

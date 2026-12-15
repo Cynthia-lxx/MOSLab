@@ -38,6 +38,7 @@ const DICTS = {
     "nav.fs.dirtree": "目录与路径",
     "nav.fs.fswatch": "变更日志",
     "nav.fs.fslayout": "分配结构",
+    "nav.fs.fatsim": "FAT 文件系统实验室",
     "fs.fileattr.title": "文件档案",
     "fs.fileattr.sub": "文件元数据、命名流、硬链接与 MFT 记录剖析。",
     "fs.fswatch.title": "变更日志",
