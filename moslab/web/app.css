@@ -4684,6 +4684,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* ---------------------------------------------------------------- dlock (deadlock lab)
    Scene picker, config line, observation table, wait-chain visualization,
    detection matrices. Row hover comes from the global fa-tr rules. */
+.page--dlock { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .dl-scenes { display: flex; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
 .dl-scene { flex: 1 1 150px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   text-align: left; opacity: 0.82; }
@@ -4721,6 +4722,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 /* ---------------------------------------------------------------- banker (safe state sim)
    Trajectory plane (SVG), single-resource banker table, multi-resource
    matrices and the two-path comparison. */
+.page--banker { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .bk-plane-row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
 .bk-plane-wrap { flex: 0 0 auto; }
 .bk-plane-side { flex: 1 1 260px; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
