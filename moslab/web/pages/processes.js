@@ -214,69 +214,251 @@ export async function mount(el) {
     });
   }
 
-  /* ---- Deep tier: full-screen overlay (osu! style) showing thread details ---- */
+  /* ---- Deep tier: full-screen overlay (osu! style), five lazy tabs ----
+   * Each tab pulls its own endpoint on first open (explicit-request tier,
+   * nothing is batched into the fast tier); results are cached per pid+tab. */
+  const OV_TABS = [
+    ["threads", "线程"],
+    ["token", "Token"],
+    ["env", "环境变量"],
+    ["meters", "内存与 I/O"],
+    ["job", "作业"],
+  ];
+  const TAB_LOADERS = {
+    threads: (pid) => apiGet(`/api/procs/threads?pid=${pid}`),
+    token: (pid) => apiGet(`/api/procs/token?pid=${pid}`),
+    env: (pid) => apiGet(`/api/procs/env?pid=${pid}&limit=512`),
+    meters: (pid) => apiGet(`/api/procs/meters?pid=${pid}`),
+    job: (pid) => apiGet(`/api/procs/job?pid=${pid}`),
+  };
+  let ovTab = "threads";
+  const tabCache = new Map();   // `${pid}:${tab}` → payload
+
+  const hex32 = (v) => `0x${(v >>> 0).toString(16)}`;
+  const onOff = (v) => (v === undefined || v === null ? "—" : (v ? translate("启用") : translate("禁用")));
+
   async function openDetail(pid) {
     selPid = pid;
+    ovTab = "threads";
     renderList();
     overlayEl.hidden = false;
     requestAnimationFrame(() => overlayEl.classList.add("open"));
+    const it = items.find((x) => x.pid === pid);
     overlayEl.innerHTML = `
       <div class="proc-ov-bar">
         <button id="proc-ov-back" type="button" class="as-btn" data-tip="${translate("回到进程列表")}">${translate("返回")}</button>
         <div class="proc-ov-title">
-          <h3 class="mono">${esc("…")} <span class="pid-tag"><span data-inspect="n:${pid}">${pid}</span></span></h3>
+          <h3 class="mono">${esc(it?.name ?? "…")} <span class="pid-tag"><span data-inspect="n:${pid}">${pid}</span></span></h3>
           <p class="proc-ov-path mono"></p>
           <p class="proc-ov-meta"></p>
         </div>
       </div>
+      <div class="proc-ov-tabs"></div>
       <div class="proc-ov-body"><div class="loading-row">${translate("加载中…")}</div></div>`;
     overlayEl.querySelector("#proc-ov-back").addEventListener("click", closeDetail);
+    const tabbar = overlayEl.querySelector(".proc-ov-tabs");
+    tabbar.innerHTML = OV_TABS.map(([id, label]) =>
+      `<button type="button" class="proc-ov-tab${id === ovTab ? " on" : ""}" data-tab="${id}">${translate(label)}</button>`).join("");
+    tabbar.querySelectorAll(".proc-ov-tab").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (ovTab === b.dataset.tab) return;
+        ovTab = b.dataset.tab;
+        tabbar.querySelectorAll(".proc-ov-tab").forEach((x) => x.classList.toggle("on", x.dataset.tab === ovTab));
+        loadTab(pid);
+      });
+    });
+    loadTab(pid);
+  }
+
+  async function loadTab(pid) {
+    const body = overlayEl.querySelector(".proc-ov-body");
+    body.innerHTML = `<div class="loading-row">${translate("加载中…")}</div>`;
     try {
-      const d = await apiGet(`/api/procs/threads?pid=${pid}`);
-      if (selPid !== pid) return;   // the user switched/closed while waiting
-      const rows = d.threads.map((th) => `
-        <tr>
-          <td class="mono"><span data-inspect="n:${th.tid}">${th.tid}</span></td>
-          <td class="mono">${THREAD_STATES[th.state] ?? th.state}</td>
-          <td class="mono">${th.waitReason === null || th.waitReason === undefined
-            ? "—" : (WAIT_REASONS[th.waitReason] ?? `#${th.waitReason}`)}</td>
-          <td class="mono num"><span data-inspect="n:${th.priority}">${th.priority}</span></td>
-          <td class="mono num"><span data-inspect="n:${th.basePriority}">${th.basePriority}</span></td>
-          <td class="mono num"><span data-inspect="n:${th.contextSwitches}">${th.contextSwitches.toLocaleString()}</span></td>
-          <td class="mono"><span data-inspect="a:${th.startAddress}">${th.startAddress}</span></td>
-          <td class="mono">${th.module
-            ? `${esc(th.module)} <span class="mod-off">+${th.offset}</span>` : "—"}</td>
-          <td class="mono num"><span data-inspect="d:${th.kernelTime + th.userTime}">${(th.kernelTime + th.userTime).toFixed(3)}</span></td>
-        </tr>`).join("");
-      overlayEl.querySelector("h3").innerHTML =
-        `${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span>`;
-      const pathEl = overlayEl.querySelector(".proc-ov-path");
-      pathEl.textContent = d.path || "—";
-      if (d.path) pathEl.title = d.path;
-      overlayEl.querySelector(".proc-ov-meta").innerHTML = `
-        ${translate("基本优先级")} <b class="mono"><span data-inspect="n:${d.basePriority}">${d.basePriority}</span></b>
-        · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
-        · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
-        · ${translate("线程")} <b class="mono">${d.threads.length}</b>`;
-      const bodyEl = overlayEl.querySelector(".proc-ov-body");
-      bodyEl.innerHTML = `
-        <table class="proc-table mono">
-          <thead><tr>
-            <th>${translate("TID")}</th><th>${translate("状态")}</th><th>${translate("等待原因")}</th>
-            <th>${translate("优先级")}</th><th>${translate("基本")}</th><th>${translate("上下文切换")}</th>
-            <th>${translate("起始地址")}</th><th>${translate("模块归属")}</th><th>${translate("CPU 秒")}</th>
-          </tr></thead>
-          <tbody>${rows}</tbody>
-        </table>`;
-      appear(bodyEl);
+      let d = tabCache.get(`${pid}:${ovTab}`);
+      if (!d) {
+        d = await TAB_LOADERS[ovTab](pid);
+        if (selPid !== pid) return;   // the user switched/closed while waiting
+        tabCache.set(`${pid}:${ovTab}`, d);
+      }
+      if (ovTab === "threads") renderThreads(d, body);
+      else if (ovTab === "token") body.innerHTML = renderToken(d);
+      else if (ovTab === "env") renderEnv(d, body);
+      else if (ovTab === "meters") body.innerHTML = renderMeters(d);
+      else body.innerHTML = renderJob(d);
+      appear(body);
     } catch (err) {
-      overlayEl.querySelector(".proc-ov-body").innerHTML =
+      body.innerHTML =
         `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     }
   }
 
+  function renderThreads(d, body) {
+    const rows = d.threads.map((th) => `
+      <tr>
+        <td class="mono"><span data-inspect="n:${th.tid}">${th.tid}</span></td>
+        <td class="mono">${THREAD_STATES[th.state] ?? th.state}</td>
+        <td class="mono">${th.waitReason === null || th.waitReason === undefined
+          ? "—" : (WAIT_REASONS[th.waitReason] ?? `#${th.waitReason}`)}</td>
+        <td class="mono num"><span data-inspect="n:${th.priority}">${th.priority}</span></td>
+        <td class="mono num"><span data-inspect="n:${th.basePriority}">${th.basePriority}</span></td>
+        <td class="mono num"><span data-inspect="n:${th.contextSwitches}">${th.contextSwitches.toLocaleString()}</span></td>
+        <td class="mono"><span data-inspect="a:${th.startAddress}">${th.startAddress}</span></td>
+        <td class="mono">${th.module
+          ? `${esc(th.module)} <span class="mod-off">+${th.offset}</span>` : "—"}</td>
+        <td class="mono num"><span data-inspect="d:${th.kernelTime + th.userTime}">${(th.kernelTime + th.userTime).toFixed(3)}</span></td>
+      </tr>`).join("");
+    overlayEl.querySelector("h3").innerHTML =
+      `${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span>`;
+    const pathEl = overlayEl.querySelector(".proc-ov-path");
+    pathEl.textContent = d.path || "—";
+    if (d.path) pathEl.title = d.path;
+    overlayEl.querySelector(".proc-ov-meta").innerHTML = `
+      ${translate("基本优先级")} <b class="mono"><span data-inspect="n:${d.basePriority}">${d.basePriority}</span></b>
+      · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
+      · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
+      · ${translate("线程")} <b class="mono">${d.threads.length}</b>`;
+    body.innerHTML = `
+      <table class="proc-table mono">
+        <thead><tr>
+          <th>${translate("TID")}</th><th>${translate("状态")}</th><th>${translate("等待原因")}</th>
+          <th>${translate("优先级")}</th><th>${translate("基本")}</th><th>${translate("上下文切换")}</th>
+          <th>${translate("起始地址")}</th><th>${translate("模块归属")}</th><th>${translate("CPU 秒")}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  function renderToken(d) {
+    const grows = (d.groups ?? []).map((g) => `
+      <tr><td>${esc(g.name ?? "—")}</td>
+          <td class="num"><span data-inspect="n:${g.attributes}">${hex32(g.attributes)}</span></td></tr>`).join("");
+    const prows = (d.privileges ?? []).map((p) => `
+      <tr><td>${esc(p.name ?? "—")}</td>
+          <td class="num">${(p.attributes & 2) ? translate("启用") : translate("禁用")}</td>
+          <td class="num"><span data-inspect="n:${p.attributes}">${hex32(p.attributes)}</span></td></tr>`).join("");
+    const kv = [
+      [translate("完整性"), esc(d.integrity ?? "—")],
+      [translate("提升类型"), esc(d.elevationType ?? "—")],
+      [translate("UAC 虚拟化"), onOff(d.virtualization)],
+      ["UIAccess", onOff(d.uiAccess)],
+      [translate("会话"), d.session === undefined || d.session === null ? "—"
+        : `<span data-inspect="n:${d.session}">${d.session}</span>`],
+    ].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
+    return `
+      <div class="proc-kv">${kv}</div>
+      <h4>${translate("组")} <span class="mono">${d.groups?.length ?? 0}</span>${d.groupsTruncated ? ` <span class="ov-note">${translate("已截断")}</span>` : ""}</h4>
+      <table class="proc-table mono"><thead><tr>
+        <th>${translate("名称")}</th><th class="num">${translate("属性")}</th></tr></thead>
+        <tbody>${grows}</tbody></table>
+      <h4>${translate("特权")} <span class="mono">${d.privileges?.length ?? 0}</span>${d.privilegesTruncated ? ` <span class="ov-note">${translate("已截断")}</span>` : ""}</h4>
+      <table class="proc-table mono"><thead><tr>
+        <th>${translate("名称")}</th><th class="num">${translate("状态")}</th><th class="num">${translate("属性")}</th></tr></thead>
+        <tbody>${prows}</tbody></table>`;
+  }
+
+  function envRows(items, q) {
+    const f = q ? items.filter((x) =>
+      x.key.toLowerCase().includes(q) || x.value.toLowerCase().includes(q)) : items;
+    return f.map((x) => `
+      <tr><td>${esc(x.key)}</td><td>${esc(x.value)}</td></tr>`).join("");
+  }
+
+  function renderEnv(d, body) {
+    const q = { v: "" };
+    body.innerHTML = `
+      <div class="proc-env-bar">
+        <input id="proc-env-filter" class="dbg-input" spellcheck="false"
+               placeholder="${translate("筛选名称或值")}">
+        <span class="proc-env-count mono">${translate("共 {n} 条变量", { n: d.count })}${d.truncated ? ` · ${translate("已截断")}` : ""}${d.wow64 ? " · WOW64" : ""}</span>
+      </div>
+      <table class="proc-table mono proc-env-table">
+        <thead><tr><th style="width:280px">${translate("名称")}</th><th>${translate("值")}</th></tr></thead>
+        <tbody id="proc-env-rows">${envRows(d.items, "")}</tbody>
+      </table>`;
+    body.querySelector("#proc-env-filter").addEventListener("input", (e) => {
+      q.v = e.target.value.trim().toLowerCase();
+      body.querySelector("#proc-env-rows").innerHTML = envRows(d.items, q.v);
+    });
+  }
+
+  function renderMeters(d) {
+    const io = d.io ?? {};
+    const pools = d.pools ?? {};
+    const ws = d.ws;
+    const wsHtml = ws ? `
+      <table class="proc-table mono"><tbody>
+        <tr><td>${translate("工作集页")}</td><td class="num"><span data-inspect="n:${ws.pages}">${ws.pages.toLocaleString()}</span></td></tr>
+        <tr><td>${translate("私有")}</td><td class="num"><span data-inspect="s:${ws.private}">${fmtBytes(ws.private)}</span></td></tr>
+        <tr><td>${translate("共享")}</td><td class="num"><span data-inspect="s:${ws.shared}">${fmtBytes(ws.shared)}</span></td></tr>
+        <tr><td>${translate("可共享")}</td><td class="num"><span data-inspect="s:${ws.shareable}">${fmtBytes(ws.shareable)}</span></td></tr>
+      </tbody></table>`
+      : `<div class="ov-note">${translate("工作集分类不可用")}${d.wsStatus ? ` <span class="mono">${esc(d.wsStatus)}</span>` : ""}</div>`;
+    return `
+      <div class="proc-mgrid">
+        <section>
+          <h4>${translate("I/O 计数")}</h4>
+          <table class="proc-table mono">
+            <thead><tr><th></th><th>${translate("字节")}</th><th class="num">${translate("操作数")}</th></tr></thead>
+            <tbody>
+              <tr><td>${translate("读取")}</td>
+                  <td><span data-inspect="s:${io.readBytes ?? 0}">${fmtBytes(io.readBytes)}</span></td>
+                  <td class="num"><span data-inspect="n:${io.readOps ?? 0}">${(io.readOps ?? 0).toLocaleString()}</span></td></tr>
+              <tr><td>${translate("写入")}</td>
+                  <td><span data-inspect="s:${io.writeBytes ?? 0}">${fmtBytes(io.writeBytes)}</span></td>
+                  <td class="num"><span data-inspect="n:${io.writeOps ?? 0}">${(io.writeOps ?? 0).toLocaleString()}</span></td></tr>
+              <tr><td>${translate("其他")}</td><td>—</td>
+                  <td class="num"><span data-inspect="n:${io.otherOps ?? 0}">${(io.otherOps ?? 0).toLocaleString()}</span></td></tr>
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h4>${translate("内存池")}</h4>
+          <table class="proc-table mono"><tbody>
+            <tr><td>${translate("分页池")}</td><td class="num"><span data-inspect="s:${pools.paged ?? 0}">${fmtBytes(pools.paged)}</span></td></tr>
+            <tr><td>${translate("非分页池")}</td><td class="num"><span data-inspect="s:${pools.nonPaged ?? 0}">${fmtBytes(pools.nonPaged)}</span></td></tr>
+            <tr><td>${translate("私有内存")}</td><td class="num"><span data-inspect="s:${pools.private ?? 0}">${fmtBytes(pools.private)}</span></td></tr>
+            <tr><td>${translate("页错误")}</td><td class="num"><span data-inspect="n:${pools.pagefaults ?? 0}">${(pools.pagefaults ?? 0).toLocaleString()}</span></td></tr>
+          </tbody></table>
+        </section>
+        <section>
+          <h4>${translate("工作集分类")}</h4>
+          ${wsHtml}
+        </section>
+      </div>`;
+  }
+
+  function renderJob(d) {
+    if (!d.jobs?.length) {
+      return `<div class="ov-note">${d.restricted ? translate("进程受限, 句柄复制被拒") : translate("无关联作业")}</div>`;
+    }
+    const kvRow = (k, v) => `<span>${k}</span><b>${v}</b>`;
+    return d.jobs.map((j) => `
+      <section class="proc-job">
+        <h4 class="mono">${esc(j.name ?? translate("未命名作业"))}</h4>
+        <div class="proc-kv">
+          ${kvRow(translate("句柄"), `<span data-inspect="a:${j.handle}">${esc(j.handle)}</span>`)}
+          ${kvRow(translate("限额"), j.limitFlags?.length ? esc(j.limitFlags.join(", ")) : "—")}
+          ${kvRow(translate("关闭时终止"), j.killOnClose ? translate("是") : translate("否"))}
+          ${j.activeProcesses != null ? kvRow(translate("活跃进程上限"), `<span data-inspect="n:${j.activeProcesses}">${j.activeProcesses}</span>`) : ""}
+          ${j.minWorkingSet ? kvRow(translate("最小工作集"), `<span data-inspect="s:${j.minWorkingSet}">${fmtBytes(j.minWorkingSet)}</span>`) : ""}
+          ${j.maxWorkingSet ? kvRow(translate("最大工作集"), `<span data-inspect="s:${j.maxWorkingSet}">${fmtBytes(j.maxWorkingSet)}</span>`) : ""}
+          ${j.priorityClass != null ? kvRow(translate("优先级类"), `<span data-inspect="n:${j.priorityClass}">${j.priorityClass}</span>`) : ""}
+          ${j.processMemoryLimit != null ? kvRow(translate("进程内存限额"), `<span data-inspect="s:${j.processMemoryLimit}">${fmtBytes(j.processMemoryLimit)}</span>`) : ""}
+          ${j.jobMemoryLimit != null ? kvRow(translate("作业内存限额"), `<span data-inspect="s:${j.jobMemoryLimit}">${fmtBytes(j.jobMemoryLimit)}</span>`) : ""}
+          ${kvRow(translate("进程内存峰值"), `<span data-inspect="s:${j.peakProcessMemory}">${fmtBytes(j.peakProcessMemory)}</span>`)}
+          ${kvRow(translate("作业内存峰值"), `<span data-inspect="s:${j.peakJobMemory}">${fmtBytes(j.peakJobMemory)}</span>`)}
+          ${kvRow(translate("I/O 字节"), `${fmtBytes(j.io?.readBytes)} / ${fmtBytes(j.io?.writeBytes)}`)}
+          ${kvRow(translate("成员"), j.members?.length
+            ? j.members.map((m) => `<span class="pid-tag mono"><span data-inspect="n:${m}">${m}</span></span>`).join(" ")
+            : "—")}
+        </div>
+      </section>`).join("");
+  }
+
   function closeDetail() {
     selPid = null;
+    ovTab = "threads";
+    tabCache.clear();
     renderList();
     overlayEl.classList.remove("open");
     setTimeout(() => { overlayEl.hidden = true; overlayEl.innerHTML = ""; }, 90);
