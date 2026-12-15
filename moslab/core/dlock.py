@@ -304,9 +304,18 @@ def wct(tid: int | None = None) -> dict:
     sess = _adv.OpenThreadWaitChainSession(0, None)
     if not sess:
         raise DlockError("OpenThreadWaitChainSession failed")
+    try:
+        return _walk_thread(sess, tid)
+    finally:
+        _adv.CloseThreadWaitChainSession(sess)
+
+
+def _walk_thread(sess, tid: int) -> dict:
+    """One WCT walk on an open session (shared by the scene walk and the
+    cross-process patrol)."""
     h = _k32.OpenThread(_THREAD_QUERY_INFORMATION, False, tid)
     if not h:
-        raise DlockError("OpenThread failed", {"tid": tid})
+        raise DlockError("thread open denied", {"tid": tid, "err": ctypes.get_last_error()})
     try:
         count = wt.DWORD(_MAX_NODES)
         buf = (ctypes.c_ubyte * _BUF_BYTES)()
@@ -329,7 +338,57 @@ def wct(tid: int | None = None) -> dict:
         }
     finally:
         _k32.CloseHandle(h)
+
+
+INSPECT_THREAD_CAP = 64
+
+
+def inspect_process(pid: int, limit: int = 16) -> dict:
+    """Cross-process wait-chain patrol (plan-dl batch 4): walk the WCT chain
+    of every walkable thread of a real system process. Explicit request tier,
+    thread count capped (compute discipline); restricted threads (access
+    denied on OpenThread / walk) are reported honestly instead of hidden —
+    a normal observation for system processes."""
+    pid = int(pid)
+    if pid <= 0:
+        raise DlockError("invalid pid", {"pid": pid})
+    item = next((it for it in procs._snapshot_raw() if it["pid"] == pid), None)
+    if item is None:
+        raise DlockError("process not in the system snapshot", {"pid": pid})
+    name = item.get("name") or ""
+    try:
+        all_tids = [t["tid"] for t in procs.threads(pid)["threads"]]
+    except Exception as exc:
+        raise DlockError("thread enumeration failed (restricted process)",
+                         {"pid": pid, "err": str(exc)})
+    limit = max(1, min(int(limit or 16), INSPECT_THREAD_CAP))
+    walked = all_tids[:limit]
+
+    sess = _adv.OpenThreadWaitChainSession(0, None)
+    if not sess:
+        raise DlockError("OpenThreadWaitChainSession failed")
+    chains, restricted = [], []
+    try:
+        for tid in walked:
+            try:
+                chains.append(_walk_thread(sess, tid))
+            except DlockError as exc:
+                restricted.append({"tid": tid, "err": exc.message,
+                                   "detail": exc.detail})
+    finally:
         _adv.CloseThreadWaitChainSession(sess)
+    deadlocked = [c["tid"] for c in chains if c["deadlock"]]
+    return {
+        "pid": pid,
+        "name": name,
+        "totalThreads": len(all_tids),
+        "truncated": len(all_tids) > len(walked),
+        "limit": limit,
+        "chains": chains,
+        "restricted": restricted,
+        "deadlock": bool(deadlocked),
+        "deadlockTids": deadlocked,
+    }
 
 
 def _parse_nodes(raw: bytes, count: int) -> list[dict]:

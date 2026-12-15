@@ -34,6 +34,13 @@ def get_wct(tid: int | None = None) -> dict:
     return dlock.wct(tid)
 
 
+@router.get("/inspect")
+def get_inspect(pid: int, limit: int = 16) -> dict:
+    """Cross-process wait-chain patrol (batch 4): walk a real process's
+    threads; restricted threads are reported, not hidden."""
+    return dlock.inspect_process(pid, limit)
+
+
 @router.get("/detect")
 def get_detect() -> dict:
     return dlock.detect()

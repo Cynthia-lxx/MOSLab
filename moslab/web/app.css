@@ -4714,6 +4714,9 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .dl-mat-title { font-size: 11.5px; margin: 6px 0 2px; }
 .dl-own { color: var(--ui-accent, #d8a03d); }
 .dl-step { grid-template-columns: 50px 140px; }
+.dl-sys-row { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; font-size: 12px; padding: 2px 0; }
+.dl-sys-tid { min-width: 84px; color: var(--ui-accent, #d8a03d); }
+.dl-sys-row .dl-chain { margin: 0; }
 
 /* ---------------------------------------------------------------- banker (safe state sim)
    Trajectory plane (SVG), single-resource banker table, multi-resource

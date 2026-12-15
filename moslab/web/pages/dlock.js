@@ -18,6 +18,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
+import { createProcPicker } from "../procPicker.js";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -563,6 +564,66 @@ export async function mount(el) {
     }
   });
   body4.querySelector(".dl-live-obs").addEventListener("click", refreshLive);
+
+  /* ================================================================ section 5: cross-process wait-chain patrol (batch 4) */
+  const body5 = makeSection("dl-sec-sys", "sys", translate("真机等待链巡检"), "", false);
+  body5.innerHTML = `
+    <div class="dl-cfg">
+      <span id="dl-sys-pick"></span>
+      <button type="button" class="as-btn dl-sys-btn">${esc(translate("巡检等待链"))}</button>
+      <span class="fa-dim">${esc(translate("对目标进程的线程逐个走等待链, 受限线程如实显示"))}</span>
+    </div>
+    <div id="dl-sys" class="dl-fade"></div>`;
+  const sysBox = body5.querySelector("#dl-sys");
+  const sysPicker = createProcPicker({ host: body5.querySelector("#dl-sys-pick"), lazy: true });
+
+  function sysNode(n, i, total) {
+    const inner = n.typeName === "Thread"
+      ? `${esc(translate("线程"))} ${n.tid}`
+      : `${esc(n.typeName)}${n.name ? ` · ${esc(n.name)}` : ""}`;
+    return `<span class="dl-node${n.typeName === "Thread" ? " dl-node-thread" : " dl-node-lock"}" title="${esc(translate("状态代码"))} ${n.status}">${inner}</span>`
+      + (i < total - 1 ? `<span class="dl-arrow">→</span>` : "");
+  }
+
+  function renderInspect(d) {
+    const chainRows = (d.chains || []).map((c) => `
+      <div class="dl-sys-row mono">
+        <span class="dl-sys-tid">TID ${c.tid}</span>
+        <span class="dl-chain">${(c.nodes || []).map((n, i) => sysNode(n, i, (c.nodes || []).length)).join("") || `<span class="fa-dim">${esc(translate("无链数据"))}</span>`}</span>
+      </div>`).join("");
+    const restrictChips = (d.restricted || []).map((r) =>
+      `<span class="iv-kbadge iv-cls" title="${esc(r.err || "")}">${esc(translate("受限"))} TID ${r.tid}</span>`).join("");
+    const truncNote = d.truncated
+      ? `<span class="fa-dim">${esc(translate("线程多于走查上限, 已覆盖前 {n} 个", { n: d.limit }))}</span>` : "";
+    sysBox.innerHTML = `
+      <div class="dl-verdict">
+        <span class="iv-kbadge ${d.deadlock ? "iv-k-mem" : "iv-cls"}">${d.deadlock ? esc(translate("死锁成立")) : esc(translate("未见环"))}</span>
+        <span class="mono">${esc(translate("线程总数"))} ${d.totalThreads} · ${esc(translate("走查"))} ${(d.chains || []).length} · ${esc(translate("受限"))} ${(d.restricted || []).length}</span>
+        ${d.deadlock ? `<span class="mono">${esc(translate("死锁线程"))} ${(d.deadlockTids || []).join(", ")}</span>` : ""}
+      </div>
+      ${chainRows || `<div class="fa-dim">${esc(translate("无线程数据"))}</div>`}
+      ${restrictChips ? `<div class="dl-book-row"><span class="fa-dim">${esc(translate("受限线程"))}</span>${restrictChips}</div>` : ""}
+      ${truncNote}
+      <div class="fa-dim dl-note">${esc(translate("系统进程与其他会话进程受限属正常观察, 打开失败的线程不参与判环"))}</div>`;
+  }
+
+  body5.querySelector(".dl-sys-btn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const { pid } = sysPicker.getTarget();
+    sysBox.innerHTML = `<span class="fa-dim">…</span>`;
+    if (!pid) {
+      sysBox.innerHTML = `<span class="fa-dim">${esc(translate("先选择目标进程"))}</span>`;
+      return;
+    }
+    btn.disabled = true;
+    try {
+      renderInspect(await apiGet(`/api/dlock/inspect?pid=${pid}&limit=16`));
+    } catch (e) {
+      sysBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   /* restore session state on mount */
   try {

@@ -164,3 +164,37 @@ def test_rw_starvation_readings():
     assert ex["writer"] >= 1
     assert "writer_wait_max_ms" in ex
     dlock.kill()
+
+
+def test_inspect_own_process_walks():
+    """Batch 4 cross-process patrol on the service's own process: every own
+    thread opens, chains are non-empty, no cycle, nothing restricted."""
+    import os
+    r = dlock.inspect_process(os.getpid(), 8)
+    assert r["pid"] == os.getpid() and r["name"]
+    assert r["chains"], "own threads must be walkable"
+    assert all(c["nodes"] for c in r["chains"])
+    assert not r["deadlock"] and not r["restricted"]
+
+
+def test_inspect_restricted_reported():
+    """A protected system process (lsass): its threads are enumerable from
+    the snapshot but opening them needs privileges a non-admin service does
+    not hold — the patrol reports them restricted (a normal observation,
+    not hidden). Skipped if no such process is around."""
+    import os
+    hit = next((it for it in dlock.procs._snapshot_raw()
+                if (it.get("name") or "").lower() == "lsass.exe"), None)
+    if hit is None:
+        pytest.skip("no lsass process on this machine")
+    r = dlock.inspect_process(hit["pid"], 8)
+    assert r["pid"] == hit["pid"] and r["totalThreads"] > 0
+    assert r["restricted"], "protected-process threads must be restricted"
+    assert not r["chains"] and not r["deadlock"]
+
+
+def test_inspect_invalid_and_missing_pid():
+    with pytest.raises(dlock.DlockError):
+        dlock.inspect_process(0)
+    with pytest.raises(dlock.DlockError):
+        dlock.inspect_process(999999)
