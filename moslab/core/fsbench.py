@@ -33,6 +33,7 @@ codes pass through with their codes intact.
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes as wt
 import os
 import random
 import struct
@@ -432,98 +433,328 @@ def boot_sector(letter: str) -> dict:
 
 
 # ---------------------------------------------------------------- I/O benchmark
+#
+# CDM methodology port (Refs/CrystalDiskMark, DiskBench.cpp): the measurement
+# unit is one phase (profile x direction x round); a scratch file is prepared
+# once (pre-allocated, compression stripped, capacity pre-checked) and reused
+# across phases. Warmup rounds are executed but never scored; the frontend
+# aggregates best-case (max MB/s, min latency) across scored rounds.
+
+FILE_FLAG_NO_BUFFERING = 0x20000000
+FILE_FLAG_OVERLAPPED = 0x40000000
+GENERIC_WRITE = 0x40000000
+ERROR_IO_PENDING = 997
+FSCTL_SET_COMPRESSION = 0x0009C040
+COMPRESSION_FORMAT_NONE = 0
+MEM_COMMIT_RESERVE = 0x3000
+MEM_RELEASE = 0x8000
+PAGE_READWRITE = 0x04
+INFINITE = 0xFFFFFFFF
+IO_SESSION_TTL = 15 * 60        # a prepared scratch file expires after 15 idle minutes
+IO_BUFFER_BUDGET = 256 << 20    # max total in-flight buffer bytes across all threads
+
+IO_PROFILES = {
+    "seq1m-q8t1":    {"block_kb": 1024, "queue": 8,  "threads": 1,  "pattern": "seq"},
+    "seq1m-q1t1":    {"block_kb": 1024, "queue": 1,  "threads": 1,  "pattern": "seq"},
+    "rnd4k-q32t1":   {"block_kb": 4,    "queue": 32, "threads": 1,  "pattern": "rand"},
+    "rnd4k-q1t1":    {"block_kb": 4,    "queue": 1,  "threads": 1,  "pattern": "rand"},
+    "seq128k-q32t1": {"block_kb": 128,  "queue": 32, "threads": 1,  "pattern": "seq"},
+    "rnd4k-q32t16":  {"block_kb": 4,    "queue": 32, "threads": 16, "pattern": "rand"},
+}
+
+_IO_SESSIONS: dict = {}
 
 
-def _rw_all(handle: int, buf: ctypes.Array, write: bool) -> None:
-    fn = kernel32.WriteFile if write else kernel32.ReadFile
-    done = ctypes.c_uint32(0)
-    if not fn(handle, buf, len(buf), ctypes.byref(done), None) or done.value != len(buf):
-        raise MoslabError("io_failed", "The scratch file operation failed",
-                          {"win32": _win_err(), "write": write})
+class _OVERLAPPED(ctypes.Structure):
+    _fields_ = [("Internal", ctypes.c_ulonglong), ("InternalHigh", ctypes.c_ulonglong),
+                ("Offset", ctypes.c_uint32), ("OffsetHigh", ctypes.c_uint32),
+                ("hEvent", ctypes.c_void_p)]
 
 
-def io_bench(dirpath: str, size_mb: int = 64, block_kb: int = 1024,
-             rand_ops: int = 256) -> dict:
-    """Explicit-trigger scratch benchmark: sequential write, sequential
-    read twice (cache effect), random reads; the scratch file is removed
-    afterwards. Everything is one caller-visible operation, no caching."""
+# Private kernel32 instance: the shared one from moslab.core.fs is argtype-free
+# and other sections call it positionally (boot_sector passes 7 args), so the
+# engine keeps its own typed bindings instead of mutating the shared object.
+_iok32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_iok32.CreateFileW.restype = ctypes.c_void_p
+_iok32.CreateFileW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p,
+                               wt.DWORD, wt.DWORD, wt.HANDLE)
+_iok32.CreateEventW.restype = ctypes.c_void_p
+_iok32.CreateEventW.argtypes = (ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
+_iok32.WaitForMultipleObjects.restype = wt.DWORD
+_iok32.WaitForMultipleObjects.argtypes = (wt.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                                          wt.BOOL, wt.DWORD)
+_iok32.GetOverlappedResult.restype = wt.BOOL
+_iok32.GetOverlappedResult.argtypes = (wt.HANDLE, ctypes.POINTER(_OVERLAPPED),
+                                       ctypes.POINTER(wt.DWORD), wt.BOOL)
+_iok32.VirtualAlloc.restype = ctypes.c_void_p
+_iok32.VirtualAlloc.argtypes = (ctypes.c_void_p, ctypes.c_size_t, wt.DWORD, wt.DWORD)
+_iok32.VirtualFree.argtypes = (wt.HANDLE, ctypes.c_size_t, wt.DWORD)
+_iok32.DeviceIoControl.argtypes = (wt.HANDLE, wt.DWORD, ctypes.c_void_p, wt.DWORD,
+                                   ctypes.c_void_p, wt.DWORD,
+                                   ctypes.POINTER(wt.DWORD), ctypes.c_void_p)
+_iok32.GetDiskFreeSpaceExW.argtypes = (wt.LPCWSTR, ctypes.POINTER(ctypes.c_longlong),
+                                       ctypes.POINTER(ctypes.c_longlong),
+                                       ctypes.POINTER(ctypes.c_longlong))
+_iok32.GetDiskFreeSpaceW.argtypes = (wt.LPCWSTR, ctypes.POINTER(wt.DWORD),
+                                     ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.DWORD),
+                                     ctypes.POINTER(wt.DWORD))
+
+
+def _io_sector_bytes(root: str) -> int:
+    s = wt.DWORD(0)
+    c, t, f = wt.DWORD(0), wt.DWORD(0), wt.DWORD(0)
+    if _iok32.GetDiskFreeSpaceW(ctypes.c_wchar_p(root), ctypes.byref(c),
+                                ctypes.byref(s), ctypes.byref(t), ctypes.byref(f)):
+        return s.value or 512
+    return 512
+
+
+def _io_open(path: str, unbuffered: bool, overlapped: bool, create: bool) -> int:
+    access = GENERIC_READ | GENERIC_WRITE
+    flags = FILE_ATTRIBUTE_NORMAL
+    if unbuffered:
+        flags |= FILE_FLAG_NO_BUFFERING
+    if overlapped:
+        flags |= FILE_FLAG_OVERLAPPED
+    # multiple threads open the same scratch file concurrently — must allow
+    # full sharing or the second exclusive open fails with ERROR_SHARING_VIOLATION
+    h = _iok32.CreateFileW(path, access, 0x7, None,
+                           CREATE_ALWAYS if create else OPEN_EXISTING, flags, None)
+    # c_void_p restype turns INVALID_HANDLE_VALUE (-1) into a truthy int —
+    # compare explicitly or sharing-violation failures sneak through
+    if not h or h == INVALID_HANDLE:
+        code = _win_err()
+        raise MoslabError(_win32_open_error(code), "The scratch file cannot be created",
+                          {"win32": code, "path": path})
+    return h
+
+
+def _io_offsets(pattern: str, filesize: int, block: int, threads: int,
+                seed: int) -> list:
+    """Block byte offsets per thread: sequential partition (round-robin) or a
+    shuffled full-file sweep (each block read/written exactly once per phase)."""
+    blocks = filesize // block
+    per: list = [[] for _ in range(threads)]
+    for i in range(blocks):
+        per[i % threads].append(i * block)
+    if pattern == "rand":
+        for t, lst in enumerate(per):
+            random.Random(seed ^ (0x9E3779B9 * (t + 1))).shuffle(lst)
+    return per
+
+
+def _io_phase(handle: int, offsets: list, block: int, queue: int, write: bool,
+              random_data: bool, buffer_base: int, t0: float) -> dict:
+    """One thread's pass over its offset list with `queue` requests in flight.
+    Latency = per-request submit-to-completion QPC delta (queue wait included,
+    the same accounting diskspd reports)."""
+    events = [_iok32.CreateEventW(None, False, False, None) for _ in range(queue)]
+    ev_arr = (ctypes.c_void_p * queue)(*events)
+    ovl = [_OVERLAPPED() for _ in range(queue)]
+    done = wt.DWORD()
+    lat_us: list = []
+    perf = time.perf_counter
+    readfn = kernel32.ReadFile
+    writefn = kernel32.WriteFile
+    h = wt.HANDLE(handle)
+    try:
+        for start in range(0, len(offsets), queue):
+            batch = offsets[start:start + queue]
+            if write and random_data:
+                view = (ctypes.c_char * (len(batch) * block)).from_address(buffer_base)
+                view[:] = os.urandom(len(batch) * block)
+            submits = []
+            for j, off in enumerate(batch):
+                ov = ovl[j]
+                ov.Offset = off & 0xFFFFFFFF
+                ov.OffsetHigh = (off >> 32) & 0xFFFFFFFF
+                ov.hEvent = events[j]
+                submits.append(perf())
+                ok = (writefn if write else readfn)(
+                    h, ctypes.c_void_p(buffer_base + j * block), block, None,
+                    ctypes.byref(ov))
+                if not ok:
+                    err = _win_err()
+                    if err != ERROR_IO_PENDING:
+                        raise MoslabError("io_failed", "The scratch file operation failed",
+                                          {"win32": err, "write": write})
+            _iok32.WaitForMultipleObjects(len(batch), ev_arr, True, INFINITE)
+            for j, off in enumerate(batch):
+                ov = ovl[j]
+                if ov.Internal != 0 or not _iok32.GetOverlappedResult(
+                        h, ctypes.byref(ov), ctypes.byref(done), False) \
+                        or done.value != block:
+                    raise MoslabError("io_failed", "The scratch file operation failed",
+                                      {"win32": _win_err(), "offset": off, "write": write})
+                lat_us.append((perf() - submits[j]) * 1_000_000)
+    finally:
+        for ev in events:
+            kernel32.CloseHandle(ev)
+    return {"ops": len(offsets), "lat_us": lat_us,
+            "wall_ms": (time.perf_counter() - t0) * 1000}
+
+
+def io_prepare(dirpath: str, size_mb: int = 256, write_mode: str = "random",
+               unbuffered: bool = True) -> dict:
+    """Pre-allocate the scratch file (SetEndOfFile, filesystem compression
+    stripped, capacity pre-checked), fill it so read phases measure real
+    storage, and register a session for the run/cleanup pair."""
     p = _norm(dirpath)
     if not os.path.isdir(p):
         raise NotFoundError("The directory does not exist", {"path": p})
-    size_mb = max(IO_SIZE_MB_MIN, min(int(size_mb), IO_SIZE_MB_MAX))
-    if int(block_kb) not in IO_BLOCK_KB_CHOICES:
-        raise InvalidPathError("Unsupported block size",
-                               {"block_kb": block_kb,
-                                "choices": list(IO_BLOCK_KB_CHOICES)})
-    block_kb = int(block_kb)
-    rand_ops = max(16, min(int(rand_ops), IO_RAND_OPS_MAX))
-
-    block = block_kb * 1024
-    total_bytes = size_mb * 1024 * 1024
-    blocks = total_bytes // block
+    size_mb = max(IO_SIZE_MB_MIN, min(int(size_mb), 2048))
+    if write_mode not in ("random", "zero"):
+        raise InvalidPathError("Unsupported write mode", {"write_mode": write_mode})
+    root = _volume_root(p)
+    free = ctypes.c_longlong(0)
+    total = ctypes.c_longlong(0)
+    nfree = ctypes.c_longlong(0)
+    _iok32.GetDiskFreeSpaceExW(ctypes.c_wchar_p(root), ctypes.byref(nfree),
+                               ctypes.byref(total), ctypes.byref(free))
+    need = size_mb << 20
+    if free.value < 2 * need:
+        raise MoslabError("fs_no_space", "Not enough free space for the scratch file",
+                          {"free_bytes": free.value, "need_bytes": 2 * need})
+    # compression governance: a compressed volume inflates measured throughput,
+    # so the scratch file gets FSCTL_SET_COMPRESSION = NONE and the volume flag
+    # is reported alongside (CDM DiskBench.cpp:608-663)
+    compressed = False
+    for v in volumes():
+        if v["letter"].startswith(root[0]) and v.get("flags", {}).get("volume_is_compressed"):
+            compressed = True
     scratch = os.path.join(p, f"MOSLab-iobench-{os.getpid()}.bin")
-    payload = ctypes.create_string_buffer(b"\xA5" * block)
-    gen = random.Random(0xF5AC)          # deterministic offsets for reproducible runs
-
-    handle = kernel32.CreateFileW(
-        scratch, GENERIC_READ | 0x40000000, 0, None, CREATE_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL, None,   # GENERIC_WRITE | GENERIC_READ on a fresh scratch file
-    )
-    if handle == INVALID_HANDLE or handle is None:
-        code = _win_err()
-        raise MoslabError(_win32_open_error(code), "The scratch file cannot be created",
-                          {"win32": code, "path": scratch})
+    handle = _io_open(scratch, unbuffered, overlapped=False, create=True)
     try:
-        with _Qpc() as q:
-            for _ in range(blocks):
-                _rw_all(handle, payload, write=True)
-        write_ms = q.ms
-        kernel32.FlushFileBuffers(handle)
-        kernel32.CloseHandle(handle)
-
-        handle = kernel32.CreateFileW(
-            scratch, GENERIC_READ, 0, None, OPEN_EXISTING, 0x80, None)
-        if handle == INVALID_HANDLE or handle is None:
-            code = _win_err()
-            raise MoslabError(_win32_open_error(code), "The scratch file cannot be reopened",
-                              {"win32": code})
-        rbuf = ctypes.create_string_buffer(block)
-        passes = []
-        for _pass in range(2):
-            with _Qpc() as q:
-                for i in range(blocks):
-                    pos = ctypes.c_longlong(i * block)
-                    kernel32.SetFilePointerEx(handle, pos, None, FILE_BEGIN)
-                    _rw_all(handle, rbuf, write=False)
-            passes.append({"pass": _pass + 1, "ms": round(q.ms, 2),
-                           "mbps": round(total_bytes / 1048576 / (q.ms / 1000), 1)})
-        with _Qpc() as q:
-            for off in gen.sample(range(blocks), min(rand_ops, blocks)):
-                pos = ctypes.c_longlong(off * block)
-                kernel32.SetFilePointerEx(handle, pos, None, FILE_BEGIN)
-                _rw_all(handle, rbuf, write=False)
-        rand_ms = q.ms
-    finally:
-        kernel32.CloseHandle(handle)
+        _iok32.SetFilePointerEx(wt.HANDLE(handle), ctypes.c_longlong(need), None, 0)
+        if not _iok32.SetEndOfFile(wt.HANDLE(handle)):
+            raise MoslabError("io_failed", "The scratch file cannot be pre-allocated",
+                              {"win32": _win_err()})
+        fmt = wt.USHORT(COMPRESSION_FORMAT_NONE)
+        _iok32.DeviceIoControl(wt.HANDLE(handle), FSCTL_SET_COMPRESSION,
+                               ctypes.byref(fmt), ctypes.sizeof(fmt), None, 0,
+                               None, None)   # unsupported FS volumes report 87 — fine
+        # fill the file so read phases measure real storage (1 MiB chunks,
+        # sector-aligned because the handle may be opened NO_BUFFERING)
+        chunk = 1 << 20
+        slab = _iok32.VirtualAlloc(None, chunk, MEM_COMMIT_RESERVE, PAGE_READWRITE)
+        if not slab:
+            raise MoslabError("io_failed", "The scratch buffer cannot be allocated", {})
         try:
-            os.remove(scratch)
-        except OSError:
-            pass
-
-    rand_count = min(rand_ops, blocks)
-    return {
-        "file": scratch,
-        "size_bytes": total_bytes,
-        "block_bytes": block,
-        "blocks": blocks,
-        "cluster_bytes": (_cluster_geometry(_volume_root(p)) or (None, None))[0],
-        "seq_write": {"ms": round(write_ms, 2),
-                      "mbps": round(total_bytes / 1048576 / (write_ms / 1000), 1)},
-        "seq_read": passes,
-        "rand_read": {"ops": rand_count, "ms": round(rand_ms, 2),
-                      "iops": round(rand_count / (rand_ms / 1000), 1) if rand_ms else 0,
-                      "avg_us": round(rand_ms * 1000 / rand_count, 1) if rand_count else 0},
+            written = 0
+            while written < need:
+                n = min(chunk, need - written)
+                view = (ctypes.c_char * n).from_address(slab)
+                view[:] = os.urandom(n) if write_mode == "random" else b"\x00" * n
+                _iok32.SetFilePointerEx(wt.HANDLE(handle), ctypes.c_longlong(written), None, 0)
+                done = wt.DWORD(0)
+                if not kernel32.WriteFile(wt.HANDLE(handle), ctypes.c_void_p(slab), n,
+                                          ctypes.byref(done), None) or done.value != n:
+                    raise MoslabError("io_failed", "The scratch file fill failed",
+                                      {"win32": _win_err()})
+                written += n
+            kernel32.FlushFileBuffers(wt.HANDLE(handle))
+        finally:
+            _iok32.VirtualFree(wt.HANDLE(slab), 0, MEM_RELEASE)
+    finally:
+        kernel32.CloseHandle(wt.HANDLE(handle))
+    token = os.urandom(8).hex()
+    g = _cluster_geometry(root) or (None, None)
+    _IO_SESSIONS[token] = {
+        "path": scratch, "dir": p, "size_bytes": need, "write_mode": write_mode,
+        "unbuffered": bool(unbuffered), "created": time.monotonic(),
+        "compressed": compressed, "sector_bytes": _io_sector_bytes(root),
+        "cluster_bytes": g[0], "free_before": free.value,
     }
+    return {"session": token, "size_bytes": need, "path": scratch,
+            "compressed": compressed, "cluster_bytes": g[0],
+            "free_bytes": free.value, "write_mode": write_mode, "unbuffered": unbuffered}
+
+
+def io_run(session: str, profile: str = "seq1m-q1t1", direction: str = "read",
+           warmup: bool = False, round_index: int = 0) -> dict:
+    """One measurement phase: profile x direction, one pass over the whole
+    scratch file (warmup rounds run unscored). Overlapped I/O with the
+    profile's queue depth, threads as separate handles. Offsets are
+    deterministic per (session round, direction, thread)."""
+    sess = _IO_SESSIONS.get(session)
+    if sess is None:
+        raise NotFoundError("The benchmark session does not exist", {"session": session})
+    if time.monotonic() - sess["created"] > IO_SESSION_TTL:
+        io_cleanup(session)
+        raise MoslabError("io_session_expired", "The benchmark session has expired",
+                          {"ttl_s": IO_SESSION_TTL})
+    prof = IO_PROFILES.get(profile)
+    if prof is None:
+        raise InvalidPathError("Unsupported profile", {"profile": profile,
+                                                       "choices": list(IO_PROFILES)})
+    if direction not in ("read", "write"):
+        raise InvalidPathError("Unsupported direction", {"direction": direction})
+    block = prof["block_kb"] * 1024
+    if block % sess["sector_bytes"]:
+        raise InvalidPathError("Block size is not sector-aligned",
+                               {"block_kb": prof["block_kb"],
+                                "sector_bytes": sess["sector_bytes"]})
+    queue, threads, pattern = prof["queue"], prof["threads"], prof["pattern"]
+    if queue * block * threads > IO_BUFFER_BUDGET:
+        raise InvalidPathError("In-flight buffers exceed the memory budget",
+                               {"bytes": queue * block * threads})
+    filesize = sess["size_bytes"]
+    seed = 0xF00D + round_index * 7919 + (direction == "write") * 104729
+    per_thread = _io_offsets(pattern, filesize, block, threads, seed)
+    random_data = sess["write_mode"] == "random"
+
+    slab_base = _iok32.VirtualAlloc(None, queue * block, MEM_COMMIT_RESERVE, PAGE_READWRITE)
+    if not slab_base:
+        raise MoslabError("io_failed", "The scratch buffer cannot be allocated", {})
+    t0 = time.perf_counter()
+    results: list = []
+
+    def worker(handle: int, offs: list) -> None:
+        results.append(_io_phase(handle, offs, block, queue, direction == "write",
+                                 random_data, slab_base, t0))
+
+    handles = []
+    try:
+        handles = [_io_open(sess["path"], sess["unbuffered"], overlapped=queue > 1,
+                            create=False)
+                   for _ in range(threads)]
+        ths = [threading.Thread(target=worker, args=(h, offs))
+               for h, offs in zip(handles, per_thread)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+    finally:
+        for h in handles:
+            kernel32.CloseHandle(wt.HANDLE(h))
+        _iok32.VirtualFree(wt.HANDLE(slab_base), 0, MEM_RELEASE)
+
+    wall_ms = max((r["wall_ms"] for r in results), default=0.0)
+    lat = [v for r in results for v in r["lat_us"]]
+    ops = sum(r["ops"] for r in results)
+    total_bytes = ops * block
+    mbps = total_bytes / 1048576 / (wall_ms / 1000) if wall_ms else 0.0
+    return {
+        "session": session, "profile": profile, "direction": direction,
+        "warmup": bool(warmup), "round": round_index, "ops": ops,
+        "ms": round(wall_ms, 2), "mbps": round(mbps, 1),
+        "iops": round(ops / (wall_ms / 1000), 1) if wall_ms else 0.0,
+        "avg_us": round(sum(lat) / len(lat), 1) if lat else 0.0,
+        "unbuffered": sess["unbuffered"],
+    }
+
+
+def io_cleanup(session: str) -> dict:
+    """Delete the scratch file and drop the session (frontend calls this in
+    its finally path, including on cancel)."""
+    sess = _IO_SESSIONS.pop(session, None)
+    if sess is None:
+        return {"session": session, "removed": False}
+    try:
+        os.remove(sess["path"])
+    except OSError:
+        pass
+    return {"session": session, "removed": True}
 
 
 # ---------------------------------------------------------------- cluster slack

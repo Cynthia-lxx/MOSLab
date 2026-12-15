@@ -272,11 +272,23 @@ class _BootBody(BaseModel):
     letter: str = "C:"
 
 
-class _BenchBody(BaseModel):
+class _BenchPrepareBody(BaseModel):
     dir: str
     size_mb: int = 64
-    block_kb: int = 1024
-    rand_ops: int = 256
+    write_mode: str = "random"      # random | zeros
+    unbuffered: bool = True
+
+
+class _BenchRunBody(BaseModel):
+    session: str
+    profile: str = "seq1m-q1t1"
+    direction: str = "read"         # read | write
+    warmup: bool = False
+    round_index: int = 0
+
+
+class _BenchCleanupBody(BaseModel):
+    session: str
 
 
 class _SlackBody(BaseModel):
@@ -294,10 +306,22 @@ def post_bench_boot(body: _BootBody):
     return fsbench.boot_sector(body.letter)
 
 
-@router.post("/bench/io")
-def post_bench_io(body: _BenchBody):
-    return fsbench.io_bench(body.dir, size_mb=body.size_mb,
-                            block_kb=body.block_kb, rand_ops=body.rand_ops)
+@router.post("/bench/io/prepare")
+def post_bench_io_prepare(body: _BenchPrepareBody):
+    return fsbench.io_prepare(body.dir, size_mb=body.size_mb,
+                              write_mode=body.write_mode, unbuffered=body.unbuffered)
+
+
+@router.post("/bench/io/run")
+def post_bench_io_run(body: _BenchRunBody):
+    return fsbench.io_run(body.session, profile=body.profile,
+                          direction=body.direction, warmup=body.warmup,
+                          round_index=body.round_index)
+
+
+@router.post("/bench/io/cleanup")
+def post_bench_io_cleanup(body: _BenchCleanupBody):
+    return fsbench.io_cleanup(body.session)
 
 
 @router.post("/bench/slack")

@@ -10,7 +10,7 @@ import struct
 import pytest
 
 from moslab.core import fsbench
-from moslab.core.errors import MoslabError
+from moslab.core.errors import MoslabError, NotFoundError
 
 
 # ---------------------------------------------------------------- NTFS BPB fixture
@@ -146,22 +146,47 @@ def test_boot_sector_unsupported_volume():
     assert exc.value.code in ("unsupported_fs", "open_failed", "query_failed")
 
 
-# ---------------------------------------------------------------- io bench (real, small)
+# ---------------------------------------------------------------- io bench sessions (real, small)
 
-def test_io_bench_real_run_and_cleanup(tmp_path):
-    r = fsbench.io_bench(str(tmp_path), size_mb=8, block_kb=1024, rand_ops=64)
-    assert r["size_bytes"] == 8 * 1024 * 1024
-    assert r["blocks"] == 8
-    assert r["seq_write"]["ms"] > 0 and r["seq_write"]["mbps"] > 0
-    assert [p["pass"] for p in r["seq_read"]] == [1, 2]
-    assert all(p["ms"] > 0 for p in r["seq_read"])
-    assert r["rand_read"]["ops"] >= 1 and r["rand_read"]["avg_us"] > 0
-    assert not os.path.exists(r["file"]), "scratch file must be removed"
+def test_io_session_prepare_run_cleanup(tmp_path):
+    s = fsbench.io_prepare(str(tmp_path), size_mb=8, write_mode="random", unbuffered=True)
+    assert s["size_bytes"] == 8 * 1024 * 1024
+    assert s["write_mode"] == "random" and s["unbuffered"] is True
+    assert os.path.exists(s["path"])
+    w = fsbench.io_run(s["session"], profile="seq1m-q1t1", direction="write",
+                       warmup=True, round_index=0)
+    assert w["warmup"] is True and w["ops"] == 8 and w["mbps"] > 0
+    r = fsbench.io_run(s["session"], profile="seq1m-q1t1", direction="read",
+                       warmup=False, round_index=1)
+    assert r["warmup"] is False and r["ops"] == 8
+    assert r["ms"] > 0 and r["mbps"] > 0 and r["avg_us"] > 0
+    c = fsbench.io_cleanup(s["session"])
+    assert c["removed"] is True
+    assert not os.path.exists(s["path"]), "scratch file must be removed"
+    with pytest.raises(NotFoundError):
+        fsbench.io_run(s["session"])
 
 
-def test_io_bench_rejects_bad_block(tmp_path):
-    with pytest.raises(MoslabError):
-        fsbench.io_bench(str(tmp_path), block_kb=7)
+def test_io_session_multithread_profile_full_sweep(tmp_path):
+    s = fsbench.io_prepare(str(tmp_path), size_mb=16, write_mode="zero", unbuffered=True)
+    try:
+        r = fsbench.io_run(s["session"], profile="rnd4k-q32t16", direction="read")
+        # 16 threads sweep the whole 16 MiB file in 4 KiB blocks, each once
+        assert r["ops"] == 4096
+        assert r["mbps"] > 0 and r["avg_us"] > 0
+    finally:
+        fsbench.io_cleanup(s["session"])
+
+
+def test_io_run_rejects_unknown_profile(tmp_path):
+    s = fsbench.io_prepare(str(tmp_path), size_mb=8)
+    try:
+        with pytest.raises(MoslabError):
+            fsbench.io_run(s["session"], profile="nope")
+        with pytest.raises(MoslabError):
+            fsbench.io_run(s["session"], direction="append")
+    finally:
+        fsbench.io_cleanup(s["session"])
 
 
 # ---------------------------------------------------------------- slack

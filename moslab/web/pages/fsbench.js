@@ -7,9 +7,10 @@
  * - Boot sector: admin-gated read of \\.\X: sector 0, the BPB dissected
  *   per NTFS / FAT / exFAT layout; a field row click highlights its bytes
  *   in the hex view. Non-admin callers get the one-line neutral note.
- * - I/O timing: sequential write, sequential read twice (the cache effect
- *   is visible as pass 2 vs pass 1), then random reads — explicit trigger
- *   on a scratch file that the server removes afterwards.
+ * - I/O benchmark: CrystalDiskMark-style profiles (six tiers, four defaults
+ *   plus two NVMe presets) on a scratch session file — prepare / run / cleanup
+ *   driven phase by phase from the frontend, warmup passes unscored, rounds
+ *   aggregated to best throughput and lowest latency, explicit stop.
  * - Cluster slack: one-pass directory sample (session-cached server-side,
  *   resample forces a fresh pass) -> logical vs on-disk usage.
  * - Extents: FSCTL run chain for one file, admin-gated like fswatch's USN.
@@ -60,8 +61,15 @@ function win32Note(e) {
     : "";
 }
 
-const IO_SIZES = [32, 64, 128, 256];
-const IO_BLOCKS = [[4, "4 KiB"], [64, "64 KiB"], [1024, "1 MiB"]];
+const IO_SIZES = [64, 256, 1024, 4096];
+const IO_PROFILES = [
+  { id: "seq1m-q8t1", label: "SEQ1M Q8T1" },
+  { id: "seq1m-q1t1", label: "SEQ1M Q1T1" },
+  { id: "rnd4k-q32t1", label: "RND4K Q32T1" },
+  { id: "rnd4k-q1t1", label: "RND4K Q1T1" },
+  { id: "seq128k-q32t1", label: "SEQ128K Q32T1", tip: "NVMe 预设" },
+  { id: "rnd4k-q32t16", label: "RND4K Q32T16", tip: "NVMe 预设" },
+];
 
 /* semantic color class for a BPB field name (f-* classes from fatsim) */
 function clsOf(name) {
@@ -125,8 +133,8 @@ export async function mount(el) {
         <section class="sync-sec" data-size="lg" id="fb-sec-io">
           <div class="sync-sec-head" data-sec="io">
             <span class="sync-chevron"></span>
-            <h2>${translate("I/O 计时")}</h2>
-            <span class="sync-sec-hint">${translate("顺序与随机读写计时，临时文件用后即删")}</span>
+            <h2>${translate("I/O 基准")}</h2>
+            <span class="sync-sec-hint">${translate("标准档位多轮计时，取最优吞吐与最低延迟")}</span>
             <span class="sync-scan-meta mono" id="fb-io-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -138,14 +146,34 @@ export async function mount(el) {
             </div>
             <div class="ipc-controls">
               <span class="ipc-strat-label">${translate("文件大小")}</span>
-              <select id="fb-io-size" class="ipc-speed">${IO_SIZES.map((s) => `<option value="${s}" ${s === 64 ? "selected" : ""}>${s} MiB</option>`).join("")}</select>
-              <span class="ipc-strat-label">${translate("块大小")}</span>
-              <select id="fb-io-block" class="ipc-speed">${IO_BLOCKS.map(([v, l]) => `<option value="${v}" ${v === 1024 ? "selected" : ""}>${l}</option>`).join("")}</select>
-              <span class="ipc-strat-label">${translate("随机次数")}</span>
-              <input id="fb-io-rand" class="mono ipc-term" type="number" value="256" min="16" max="4096" title="${translate("随机读的取样次数")}">
-              <button id="fb-io-go" type="button" class="as-btn risk-mid"
-                      data-tip="${translate("在所选目录写入临时基准文件并计时，跑完自动删除")}">${translate("开始计时")}</button>
+              <select id="fb-io-size" class="ipc-speed">${IO_SIZES.map((s) => `<option value="${s}" ${s === 256 ? "selected" : ""}>${s} MiB</option>`).join("")}</select>
+              <span class="ipc-strat-label">${translate("写模式")}</span>
+              <select id="fb-io-wmode" class="ipc-speed">
+                <option value="random" selected>${translate("随机数据")}</option>
+                <option value="zero">${translate("全零填充")}</option>
+              </select>
+              <span class="ipc-strat-label">${translate("轮数")}</span>
+              <input id="fb-io-rounds" class="mono ipc-term" type="number" value="3" min="1" max="10" title="${translate("每档位每方向的计时轮数，取最优")}">
+              <span class="ipc-strat-label">${translate("间隔")}</span>
+              <input id="fb-io-gap" class="mono ipc-term" type="number" value="1" min="0" max="30" title="${translate("测项之间的等待秒数")}">
+              <label class="fb-io-unbuf" title="${esc(translate("绕过系统缓存直接读写，对齐要求由服务端处理"))}">
+                <input id="fb-io-unbuf" type="checkbox" checked> ${translate("无缓冲")}
+              </label>
             </div>
+            <div class="fb-io-profiles" id="fb-io-profiles">
+              ${IO_PROFILES.map((p) => `
+                <label class="fb-io-profile" title="${p.tip ? esc(translate(p.tip)) : ""}">
+                  <input type="checkbox" value="${p.id}" ${p.tip ? "" : "checked"}>
+                  <span class="mono">${p.label}</span>
+                </label>`).join("")}
+            </div>
+            <div class="ipc-controls">
+              <button id="fb-io-go" type="button" class="as-btn risk-mid"
+                      data-tip="${translate("依次跑所选档位，预热轮不计分，结果取多轮最优")}">${translate("开始计时")}</button>
+              <button id="fb-io-stop" type="button" class="as-btn" hidden
+                      data-tip="${translate("中止剩余测项并删除临时文件")}">${translate("停止")}</button>
+            </div>
+            <div id="fb-io-progress" class="fb-io-progress"></div>
             <div id="fb-io-note"></div>
             <div id="fb-io-out" class="fb-out"></div>
           </div></div>
@@ -380,8 +408,10 @@ export async function mount(el) {
     }
   });
 
-  /* ---- section 3: I/O timing ---- */
-  const ioBtn = $("fb-io-go");
+  /* ---- section 3: CDM-style I/O benchmark (prepare / run / cleanup session) ---- */
+  const ioGoBtn = $("fb-io-go");
+  const ioStopBtn = $("fb-io-stop");
+  let ioAbort = false;
   $("fb-io-pick").addEventListener("click", async () => {
     const btn = $("fb-io-pick");
     btn.disabled = true;
@@ -391,51 +421,141 @@ export async function mount(el) {
     } catch (e) { errEl.textContent = String(e?.message || e); }
     finally { btn.disabled = false; }
   });
-  function ioResult(r) {
-    const rd = r.seq_read;
-    const speedup = rd[0].ms > 0 ? (rd[1].ms > 0 ? rd[0].ms / rd[1].ms : 0) : 0;
-    const kv = [
-      [translate("顺序写"), `${r.seq_write.mbps} MB/s`, true, "r:" + r.seq_write.mbps],
-      [`${translate("顺序读")} · ${translate("第 {n} 遍", { n: 1 })}`, `${rd[0].mbps} MB/s`, true, "r:" + rd[0].mbps],
-      [`${translate("顺序读")} · ${translate("第 {n} 遍", { n: 2 })}`, `${rd[1].mbps} MB/s`, true, "r:" + rd[1].mbps],
-      [translate("缓存效应"), `×${speedup.toFixed(2)}`, false, "d:" + speedup],
-      [translate("随机读"), `${r.rand_read.iops} IOPS`, true, "r:" + r.rand_read.iops],
-      [translate("平均延迟"), `${r.rand_read.avg_us} µs`, true, "d:" + r.rand_read.avg_us],
-      [translate("簇大小"), fmtBytes(r.cluster_bytes), true, r.cluster_bytes ? "s:" + r.cluster_bytes : ""],
-      [translate("文件大小"), fmtBytes(r.size_bytes), true, "s:" + r.size_bytes],
-    ];
-    return `<div class="kv-table">` + kv.map(([k, v, mono, insp]) =>
-      `<div class="kv-row"><span class="k">${esc(k)}</span><span class="v${mono ? " mono" : ""}"${insp ? ` data-inspect="${insp}"` : ""}>${esc(v)}</span></div>`
-    ).join("") + `</div>
-    <div class="fb-io-strip row-in"><span class="k">${translate("单遍耗时")}</span>
-      ${[`w ${r.seq_write.ms}ms`, `r1 ${rd[0].ms}ms`, `r2 ${rd[1].ms}ms`, `rand ${r.rand_read.ms}ms`].map((s, i) =>
-        `<span class="fb-io-chip mono" style="animation-delay: ${i * 20}ms">${esc(s)}</span>`).join("")}
-    </div>`;
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  function fmtMbps(v) {
+    return v >= 1000 ? (v / 1000).toFixed(2) + " GB/s" : v.toFixed(1) + " MB/s";
   }
-  ioBtn.addEventListener("click", async () => {
+  /* best-case aggregation: max throughput + min latency per profile/direction */
+  function bestRows(results) {
+    const agg = new Map();
+    for (const r of results) {
+      if (r.warmup) continue;
+      let a = agg.get(r.profile);
+      if (!a) { a = {}; agg.set(r.profile, a); }
+      const d = a[r.direction] || (a[r.direction] = { mbps: 0, us: null });
+      if (r.mbps > d.mbps) d.mbps = r.mbps;
+      if (r.avg_us != null && (d.us == null || r.avg_us < d.us)) d.us = r.avg_us;
+    }
+    return IO_PROFILES.filter((p) => agg.has(p.id))
+      .map((p) => ({ label: p.label, read: agg.get(p.id).read, write: agg.get(p.id).write }));
+  }
+  function bestTable(results) {
+    const rows = bestRows(results);
+    if (!rows.length) return `<div class="fa-note">${esc(translate("没有完成的测项"))}</div>`;
+    const cell = (d) => (d ? fmtMbps(d.mbps) : "—");
+    const lat = (d) => (d && d.us != null ? `${Math.round(d.us)} µs` : "—");
+    return `<div class="fa-thead cols5-fb"><span>${translate("档位")}</span><span>${translate("读吞吐")}</span><span>${translate("读延迟")}</span><span>${translate("写吞吐")}</span><span>${translate("写延迟")}</span></div>`
+      + rows.map((r, i) => `
+        <div class="fa-tr cols5-fb mono row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms">
+          <span>${r.label}</span>
+          <span${r.read ? ` data-inspect="r:${r.read.mbps}"` : ""}>${cell(r.read)}</span>
+          <span>${lat(r.read)}</span>
+          <span${r.write ? ` data-inspect="r:${r.write.mbps}"` : ""}>${cell(r.write)}</span>
+          <span>${lat(r.write)}</span>
+        </div>`).join("");
+  }
+  ioGoBtn.addEventListener("click", async () => {
     const dir = $("fb-io-dir").value.trim();
     if (!dir) { errEl.textContent = translate("目标目录"); return; }
+    const profiles = [...$("fb-io-profiles").querySelectorAll("input:checked")].map((c) => c.value);
+    if (!profiles.length) { errEl.textContent = translate("至少选一个档位"); return; }
     errEl.textContent = "";
-    ioBtn.disabled = true;
-    ioBtn.textContent = translate("计时中");
+    const rounds = Math.max(1, Math.min(10, Number($("fb-io-rounds").value) || 3));
+    const gapS = Math.max(0, Math.min(30, Number($("fb-io-gap").value) || 0));
+    const sizeMb = Number($("fb-io-size").value) || 256;
+    const wmode = $("fb-io-wmode").value;
+    const unbuf = $("fb-io-unbuf").checked;
+    ioAbort = false;
+    ioGoBtn.disabled = true;
+    ioStopBtn.hidden = false;
+    ioStopBtn.disabled = false;
     $("fb-io-note").innerHTML = "";
     $("fb-io-out").innerHTML = `<span class="fa-dim">…</span>`;
     $("fb-io-meta").textContent = "";
+    const prog = $("fb-io-progress");
+    prog.innerHTML = "";
+    /* fixed DOM: rows are created once with a staggered entrance, then only
+       textContent / class change (innerHTML per step would kill transitions) */
+    const rows = new Map();
+    let li = 0;
+    const mkRow = (key, label) => {
+      const div = document.createElement("div");
+      div.className = "fb-io-pline mono row-in";
+      div.style.animationDelay = `${Math.min(li++, 16) * 20}ms`;
+      const st = document.createElement("span");
+      st.className = "st";
+      const tx = document.createElement("span");
+      tx.className = "tx";
+      tx.textContent = label;
+      div.append(st, tx);
+      prog.appendChild(div);
+      rows.set(key, div);
+      return div;
+    };
+    const finishRow = (row, mark, text) => {
+      row.classList.add(mark === "✕" || mark === "‖" ? "err" : "done");
+      row.querySelector(".st").textContent = mark;
+      row.querySelector(".tx").textContent = text;
+    };
+    mkRow("prepare", translate("准备临时文件"));
+    const results = [];
+    let session = null;
     try {
-      const r = await apiPost("/api/fs/bench/io", {
-        dir,
-        size_mb: Number($("fb-io-size").value) || 64,
-        block_kb: Number($("fb-io-block").value) || 1024,
-        rand_ops: Number($("fb-io-rand").value) || 256,
-      });
-      $("fb-io-out").innerHTML = ioResult(r);
-      $("fb-io-meta").textContent = `${r.size_bytes / 1048576} MiB · ${r.block_bytes / 1024} KiB`;
+      const prep = await apiPost("/api/fs/bench/io/prepare",
+        { dir, size_mb: sizeMb, write_mode: wmode, unbuffered: unbuf });
+      session = prep.session;
+      finishRow(rows.get("prepare"), "✓",
+        `${translate("准备临时文件")} · ${fmtBytes(prep.size_bytes)}`
+        + (prep.compressed ? ` · ${translate("压缩卷")}` : ""));
+      for (const pid of profiles) {
+        const meta = IO_PROFILES.find((p) => p.id === pid);
+        for (const d of ["read", "write"]) {
+          const dWord = d === "read" ? translate("读") : translate("写");
+          const key = `${pid}:${d}`;
+          const row = mkRow(key, `${meta.label} ${dWord}`);
+          try {
+            await apiPost("/api/fs/bench/io/run",
+              { session, profile: pid, direction: d, warmup: true, round_index: 0 });
+            let last = null;
+            for (let r = 1; r <= rounds; r++) {
+              if (ioAbort) throw new Error("aborted");
+              row.querySelector(".tx").textContent = `${meta.label} ${dWord} ${r}/${rounds}`;
+              last = await apiPost("/api/fs/bench/io/run",
+                { session, profile: pid, direction: d, warmup: false, round_index: r });
+              results.push(last);
+              if (r < rounds && gapS > 0) await sleep(gapS * 1000);
+            }
+            finishRow(row, "✓", `${meta.label} ${dWord} · ${fmtMbps(last.mbps)}`
+              + (last.avg_us != null ? ` · ${Math.round(last.avg_us)} µs` : ""));
+          } catch (e) {
+            finishRow(row, ioAbort ? "‖" : "✕",
+              ioAbort ? `${meta.label} ${dWord} · ${translate("已中止")}` : `${meta.label} ${dWord} · ${errText(e)}`);
+            if (ioAbort) throw e;
+          }
+        }
+      }
+      $("fb-io-out").innerHTML = bestTable(results);
+      $("fb-io-meta").textContent =
+        `${sizeMb} MiB · ${rounds} ${translate("轮")}${unbuf ? " · " + translate("无缓冲") : ""}`;
     } catch (e) {
-      $("fb-io-out").innerHTML = `<div class="fa-note">${esc(errText(e))}${win32Note(e)}</div>`;
+      if (!ioAbort) {
+        $("fb-io-out").innerHTML = `<div class="fa-note">${esc(errText(e))}${win32Note(e)}</div>`;
+      }
     } finally {
-      ioBtn.disabled = false;
-      ioBtn.textContent = translate("开始计时");
+      const crow = mkRow("cleanup", translate("删除临时文件"));
+      try {
+        if (session) await apiPost("/api/fs/bench/io/cleanup", { session });
+        finishRow(crow, "✓", translate("删除临时文件"));
+      } catch (e) {
+        finishRow(crow, "✕", `${translate("删除临时文件")} · ${errText(e)}`);
+      }
+      ioGoBtn.disabled = false;
+      ioStopBtn.hidden = true;
     }
+  });
+  ioStopBtn.addEventListener("click", () => {
+    ioAbort = true;
+    ioStopBtn.disabled = true;
   });
 
   /* ---- section 4: cluster slack ---- */
