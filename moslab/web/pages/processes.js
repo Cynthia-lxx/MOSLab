@@ -74,6 +74,20 @@ export async function mount(el) {
     <div class="proc-layout" style="--proc-cols:${cols}">
       <section class="proc-left"><div id="proc-rows" class="proc-rows"></div></section>
     </div>
+    <div class="proc-extra">
+      <div class="proc-extra-bar">
+        <div class="proc-extra-tabs">
+          <button type="button" class="proc-extra-tab on" data-tab="net">${translate("网络连接")}</button>
+          <button type="button" class="proc-extra-tab" data-tab="wnd">${translate("窗口")}</button>
+        </div>
+        <input id="proc-extra-filter" class="dbg-input" spellcheck="false"
+               placeholder="${translate("筛选进程、地址或标题")}">
+        <button id="proc-extra-refresh" type="button" class="as-btn"
+                data-tip="${translate("重新枚举当前表")}">${translate("刷新")}</button>
+        <span id="proc-extra-count" class="proc-extra-count mono"></span>
+      </div>
+      <div class="proc-extra-body" id="proc-extra-body"></div>
+    </div>
     <div class="proc-overlay" id="proc-overlay" hidden></div>`;
 
   const layoutEl = el.querySelector(".proc-layout");
@@ -468,6 +482,118 @@ export async function mount(el) {
     if (e.key === "Escape" && overlayEl.isConnected && !overlayEl.hidden) closeDetail();
   });
 
+  /* ---- New section: connections / windows tables (ms-level queries, cached,
+   *     explicit refresh, row click opens the process detail) ---- */
+  const EXTRA_LOADERS = {
+    net: () => apiGet("/api/procs/connections"),
+    wnd: () => apiGet("/api/procs/windows"),
+  };
+  let extraTab = "net";
+  const extraData = { net: null, wnd: null };
+  let extraQuery = "";
+  const extraEl = el.querySelector(".proc-extra");
+  const extraBodyEl = el.querySelector("#proc-extra-body");
+  const extraCountEl = el.querySelector("#proc-extra-count");
+
+  const _matchRow = (obj, q) => Object.values(obj).some(
+    (v) => v != null && String(v).toLowerCase().includes(q));
+
+  function renderNet(d) {
+    const q = extraQuery.toLowerCase();
+    const shown = q ? d.items.filter((r) => _matchRow(r, q)) : d.items;
+    const rows = shown.map((r) => `
+      <tr class="mono" data-pid="${r.pid}" data-clickable="1">
+        <td>${r.proto}</td>
+        <td>${r.state === "ESTABLISHED" ? `<b>${r.state}</b>` : r.state}</td>
+        <td><span data-inspect="a:${esc(r.local)}">${esc(r.local)}</span></td>
+        <td><span data-inspect="a:${esc(r.remote)}">${esc(r.remote)}</span></td>
+        <td>${esc(r.name ?? "—")}</td>
+        <td class="num"><span data-inspect="n:${r.pid}">${r.pid}</span></td>
+      </tr>`).join("");
+    return `
+      <table class="proc-table mono net-table">
+        <thead><tr>
+          <th>${translate("协议")}</th><th>${translate("状态")}</th>
+          <th>${translate("本地地址")}</th><th>${translate("远程地址")}</th>
+          <th>${translate("名称")}</th><th class="num">${translate("PID")}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  function renderWnd(d) {
+    const q = extraQuery.toLowerCase();
+    const shown = q ? d.items.filter((r) => _matchRow(r, q)) : d.items;
+    const rows = shown.map((r) => {
+      const rect = r.rect ? `${r.rect.w}×${r.rect.h}` : "—";
+      const flags = [r.visible ? translate("可见") : translate("隐藏"),
+                     r.minimized ? translate("最小化") : null,
+                     r.cloaked ? translate("已遮蔽") : null].filter(Boolean).join(", ");
+      return `
+      <tr class="mono" data-pid="${r.pid}" data-clickable="1">
+        <td class="num"><span data-inspect="n:${r.pid}">${r.pid}</span></td>
+        <td>${esc(r.name ?? "—")}</td>
+        <td class="wnd-title"><span data-inspect="f:${esc(r.title)}">${esc(r.title || "—")}</span></td>
+        <td>${esc(r.cls || "—")}</td>
+        <td>${flags}</td>
+        <td class="num">${rect}</td>
+      </tr>`;
+    }).join("");
+    return `
+      <table class="proc-table mono wnd-table">
+        <thead><tr>
+          <th class="num">${translate("PID")}</th><th>${translate("名称")}</th>
+          <th>${translate("标题")}</th><th>${translate("类名")}</th>
+          <th>${translate("可见")}</th><th class="num">${translate("尺寸")}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  async function loadExtra() {
+    extraBodyEl.innerHTML = `<div class="loading-row">${translate("加载中…")}</div>`;
+    try {
+      if (!extraData[extraTab]) {
+        extraData[extraTab] = await EXTRA_LOADERS[extraTab]();
+      }
+      const d = extraData[extraTab];
+      const q = extraQuery.toLowerCase();
+      const shown = q ? d.items.filter((r) => _matchRow(r, q)) : d.items;
+      extraCountEl.textContent =
+        `${translate("共 {n} / {t} 条", { n: shown.length, t: d.total })}` +
+        (d.capped ? ` · ${translate("已截断")}` : "");
+      extraBodyEl.innerHTML = extraTab === "net" ? renderNet(d) : renderWnd(d);
+      extraBodyEl.querySelectorAll("tr[data-clickable]").forEach((tr) => {
+        tr.addEventListener("click", (ev) => {
+          if (ev.target.closest("[data-inspect]")) return;
+          openDetail(Number(tr.dataset.pid));
+        });
+      });
+      appear(extraBodyEl);
+    } catch (err) {
+      extraBodyEl.innerHTML =
+        `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }
+  }
+
+  extraEl.querySelectorAll(".proc-extra-tab").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (extraTab === b.dataset.tab) return;
+      extraTab = b.dataset.tab;
+      extraEl.querySelectorAll(".proc-extra-tab").forEach(
+        (x) => x.classList.toggle("on", x.dataset.tab === extraTab));
+      loadExtra();
+    });
+  });
+  el.querySelector("#proc-extra-refresh").addEventListener("click", () => {
+    extraData[extraTab] = null;
+    loadExtra();
+  });
+  el.querySelector("#proc-extra-filter").addEventListener("input", (e) => {
+    extraQuery = e.target.value.trim();
+    loadExtra();
+  });
+
   /* ---- Fast-tier loading + auto refresh (off by default; CPU% needs a two-snapshot delta) ---- */
   async function refresh(silent = true) {
     try {
@@ -509,5 +635,6 @@ export async function mount(el) {
   });
 
   await refresh(false);
+  loadExtra();
   assembleOnce(layoutEl, ":scope > *");
 }

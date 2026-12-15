@@ -2912,6 +2912,52 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 }
 .proc-table td.num { text-align: right; color: var(--ui-text-muted, #888); }
 .proc-table .mod-off { color: var(--ui-text-muted, #777); font-size: 11px; }
+/* new section: connections / windows tables (bounded height, internal scroll;
+   the process list keeps its own flex space, the page scrolls when squeezed) */
+.page--processes { overflow-y: auto; }
+.page--processes .proc-layout { min-height: 280px; }
+.proc-extra { flex: 0 0 auto; margin-top: 12px; }
+.proc-extra-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.proc-extra-tabs { display: flex; gap: 4px; }
+.proc-extra-tab {
+  appearance: none; border: none; background: none; cursor: pointer; font: inherit;
+  font-size: 12.5px; color: var(--ui-text-muted, #999);
+  padding: 5px 10px; border-bottom: 2px solid transparent;
+  transition: color calc(120ms * var(--motion-scale, 1)) ease,
+              border-color calc(120ms * var(--motion-scale, 1)) ease;
+}
+.proc-extra-tab:hover { color: var(--ui-text, #ccc); }
+.proc-extra-tab.on { color: var(--ui-accent); border-bottom-color: var(--ui-accent); }
+.proc-extra-bar .dbg-input { width: 220px; }
+.proc-extra-count { font-size: 11.5px; color: var(--ui-text-muted, #888); white-space: nowrap; }
+.proc-extra-body {
+  height: 300px; overflow: auto;
+  border: 1px solid var(--ui-border, #2a2a2a); border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-surface, #141414) 40%, transparent);
+}
+.proc-extra-body .proc-table { table-layout: fixed; width: 100%; }
+.proc-extra-body .proc-table td,
+.proc-extra-body .proc-table th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* column widths under fixed layout (auto layout ignores td max-width) */
+.proc-extra-body .net-table th:nth-child(1) { width: 76px; }    /* 协议 */
+.proc-extra-body .net-table th:nth-child(2) { width: 104px; }   /* 状态 */
+.proc-extra-body .net-table th:nth-child(3) { width: auto; }    /* 本地 */
+.proc-extra-body .net-table th:nth-child(4) { width: auto; }    /* 远程 */
+.proc-extra-body .net-table th:nth-child(5) { width: 190px; }   /* 名称 */
+.proc-extra-body .net-table th:nth-child(6) { width: 76px; }    /* PID */
+.proc-extra-body .wnd-table th:nth-child(1) { width: 70px; }    /* PID */
+.proc-extra-body .wnd-table th:nth-child(2) { width: 170px; }   /* 名称 */
+.proc-extra-body .wnd-table th:nth-child(3) { width: auto; }    /* 标题 */
+.proc-extra-body .wnd-table th:nth-child(4) { width: 190px; }   /* 类名 */
+.proc-extra-body .wnd-table th:nth-child(5) { width: 120px; }   /* 可见 */
+.proc-extra-body .wnd-table th:nth-child(6) { width: 84px; }    /* 尺寸 */
+.proc-extra-body .proc-table td.wnd-title {
+  max-width: 340px; overflow: hidden; text-overflow: ellipsis;
+}
+.proc-extra-body .proc-table tbody tr[data-clickable] { cursor: pointer; }
+.proc-extra-body .proc-table tbody tr[data-clickable]:hover {
+  background: color-mix(in srgb, var(--ui-accent) 6%, transparent);
+}
 /* detail overlay tabs: lazy per-tab fetch, sliding underline like ui-tabs */
 .proc-ov-tabs {
   display: flex; gap: 4px; padding: 0 20px;

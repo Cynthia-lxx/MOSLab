@@ -2,8 +2,10 @@
 """REST layer for the processes & threads section (thin forwarding, same pattern as api/addrspace.py: errors are raised directly)."""
 from fastapi import APIRouter, Query
 
+from moslab.core.netinfo import connections
 from moslab.core.procinfo import env, gdi, jobinfo, token, wsmeters
 from moslab.core.procs import image_info, snapshot, threads
+from moslab.core.wininfo import windows
 
 router = APIRouter()
 
@@ -56,3 +58,15 @@ def get_meters(pid: int = Query(...)):
 def get_job(pid: int = Query(...)):
     """On demand: job object membership and limits."""
     return jobinfo(pid)
+
+
+@router.get("/connections")
+def get_connections():
+    """New section: all TCP/UDP endpoints with owning pid (ms-level query)."""
+    return connections()
+
+
+@router.get("/windows")
+def get_windows():
+    """New section: top-level windows with class/title/rect/style."""
+    return windows()

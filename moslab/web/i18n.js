@@ -1058,6 +1058,19 @@ const DICTS = {
     "作业内存峰值": "Peak job memory",
     "I/O 字节": "I/O bytes",
     "成员": "Members",
+    /* processes new section: connections / windows (R3) */
+    "网络连接": "Network connections",
+    "筛选进程、地址或标题": "Filter by process, address, or title",
+    "重新枚举当前表": "Re-enumerate the current table",
+    "协议": "Protocol",
+    "本地地址": "Local",
+    "远程地址": "Remote",
+    "类名": "Class",
+    "尺寸": "Size",
+    "可见": "Visible",
+    "最小化": "Minimized",
+    "已遮蔽": "Cloaked",
+    "共 {n} / {t} 条": "{n} of {t}",
 
     "sys.title": "Syscalls",
 
