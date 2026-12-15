@@ -121,3 +121,24 @@ def test_shell_exit(session_factory):
 def test_shell_rejects_bad_command():
     with pytest.raises(Exception):
         ShellSession(["definitely_not_a_real_binary_xyz.exe"], cols=80, rows=24)
+
+
+def test_integrated_argv_powershell():
+    """Shell-integration injection: PowerShell gets an encoded prompt override,
+    cmd gets the PROMPT template, unhandled shells pass through unchanged."""
+    import base64
+
+    from moslab.core.shell import _INT_PWSH_SCRIPT, shell_integrated_argv
+
+    argv = shell_integrated_argv("powershell", [r"C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", "-NoLogo"])
+    assert argv[1:4] == ["-NoLogo", "-NoExit", "-EncodedCommand"]
+    enc = argv[4]
+    script = base64.b64decode(enc).decode("utf-16-le")
+    assert script == _INT_PWSH_SCRIPT
+    assert "133;D;" in script and "133;A" in script and "9;9;" in script and "133;B" in script
+
+    argv = shell_integrated_argv("cmd", [r"C:/Windows/System32/cmd.exe"])
+    assert argv[1] == "/k" and "133;A" in argv[2] and "$P$G" in argv[2]
+
+    argv = shell_integrated_argv("gitbash", [r"C:/Program Files/Git/bin/bash.exe", "-i", "-l"])
+    assert argv == [r"C:/Program Files/Git/bin/bash.exe", "-i", "-l"]

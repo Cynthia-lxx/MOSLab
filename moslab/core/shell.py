@@ -267,6 +267,48 @@ def scan_shells() -> dict:
     return {"scanned_new": len(found), "total": len(items), "items": items}
 
 
+# ---------------------------------------------------------------- shell integration (OSC 133 / 9;9)
+
+# PowerShell prompt override emitting the Windows-Terminal shell-integration
+# sequence set: 133;D;<exit> (previous command end) -> 133;A (prompt start)
+# -> 9;9;<cwd> -> 133;B (command start). Passed via -EncodedCommand so no
+# quoting survives the command line; -NoExit keeps the session interactive.
+# PS double-quoted strings treat backslash as literal, so each OSC terminator
+# (ESC \) sits right before the closing quote — the fragments are concatenated.
+_INT_PWSH_SCRIPT = (
+    "$esc = [char]27\n"
+    "function global:prompt {\n"
+    "  $le = if ($Global:LASTEXITCODE -ne $null) { $Global:LASTEXITCODE } else { 0 }\n"
+    "  $cwd = $ExecutionContext.SessionState.Path.CurrentLocation\n"
+    "  \"$esc]133;D;$le$esc\\\" + \"$esc]133;A$esc\\\" + \"$esc]9;9;${cwd}$esc\\\" + "
+    "\"$esc]133;B$esc\\\" + \"${cwd}> \"\n"
+    "}\n"
+)
+
+# cmd has no exit-code reporting in its prompt meta chars — the documented
+# single-line PROMPT template (WT shell-integration spec), $P$G keeps the
+# standard look.
+_INT_CMD_PROMPT = "PROMPT $e]133;D$e\\$e]133;A$e\\$e]9;9;$P$e\\$e]133;B$e\\$P$G"
+
+
+def shell_integrated_argv(sid: str, argv: list[str]) -> list[str]:
+    """Startup argv with shell integration injected (opt-in per session via
+    the WS ?si=1 flag). PowerShell family gets the OSC 133/9;9 prompt via an
+    encoded command (immune to quoting), cmd gets the documented PROMPT
+    template; shells without a workable injection return argv unchanged —
+    the frontend's Enter fallback still yields command blocks."""
+    if not argv:
+        return argv
+    name = Path(argv[0]).name.lower()
+    if name in ("powershell.exe", "pwsh.exe", "pwsh-preview.exe"):
+        import base64
+        enc = base64.b64encode(_INT_PWSH_SCRIPT.encode("utf-16-le")).decode("ascii")
+        return [argv[0], "-NoLogo", "-NoExit", "-EncodedCommand", enc]
+    if name == "cmd.exe":
+        return [argv[0], "/k", _INT_CMD_PROMPT]
+    return argv
+
+
 # ---------------------------------------------------------------- sessions
 
 DEFAULT_SHELL_ARGV = ["powershell.exe", "-NoLogo"]

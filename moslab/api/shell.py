@@ -24,7 +24,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
-from moslab.core.shell import DEFAULT_SHELL_ARGV, ShellSession, detect_shells, scan_shells, shell_argv
+from moslab.core.shell import (DEFAULT_SHELL_ARGV, ShellSession, detect_shells,
+                               scan_shells, shell_argv, shell_integrated_argv)
 
 router = APIRouter()
 
@@ -89,6 +90,8 @@ async def shell_ws(ws: WebSocket) -> None:
     argv = shell_argv(sid) if sid else DEFAULT_SHELL_ARGV
     if not argv:
         argv = DEFAULT_SHELL_ARGV
+    if ws.query_params.get("si") == "1":
+        argv = shell_integrated_argv(sid, argv)
     loop = asyncio.get_running_loop()
 
     def send_output(text: str) -> None:

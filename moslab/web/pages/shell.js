@@ -57,6 +57,10 @@ export async function mount(el) {
     <div class="sh-tabbar">
       <div class="sh-tabs" id="sh-tabs"></div>
       <select id="sh-shellpick" class="sh-shellpick" title="${t("sh.pick")}"></select>
+      <label class="sh-si" title="${t("sh.siTip")}">
+        <input type="checkbox" id="sh-si" ${localStorage.getItem("moslab-sh-si") !== "0" ? "checked" : ""}>
+        <span>${t("sh.si")}</span>
+      </label>
       <button id="sh-new" class="sh-add" data-tip="${t("sh.new")}">＋</button>
       <button id="sh-scan" class="sh-scan" data-tip="${t("sh.scanTip")}">${t("sh.scan")}</button>
     </div>
@@ -122,7 +126,7 @@ export async function mount(el) {
       const name = document.createElement("span");
       name.className = "sh-tab-name";
       name.textContent = s.ended ? `${s.name} · ${t("sh.exitedShort")}` : s.name;
-      name.title = s.name;
+      name.title = s.cwd ? `${s.name} · ${s.cwd}` : s.name;
       name.addEventListener("click", () => activate(i));
       const close = document.createElement("button");
       close.type = "button";
@@ -131,8 +135,24 @@ export async function mount(el) {
       close.title = t("sh.close");
       close.addEventListener("click", (e) => { e.stopPropagation(); closeSession(i); });
       tab.append(name, close);
+      // OSC 9;4 progress: slim bar along the tab's bottom edge (indeterminate
+      // pulses, error turns red, state 0 clears — WT semantics)
+      if (s.progress && !s.ended) {
+        const bar = document.createElement("span");
+        bar.className = "sh-tab-prog"
+          + (s.progress.state === 4 ? " err" : s.progress.state === 3 ? " indet" : "");
+        bar.style.width = s.progress.state === 3 ? "100%" : `${s.progress.prog}%`;
+        tab.appendChild(bar);
+      }
       tabsEl.appendChild(tab);
     });
+  }
+
+  function renderStatus(s) {
+    if (!s.statusEl) return;
+    const cwd = s.cwd || "—";
+    s.statusEl.textContent = `${cwd} · ${t("sh.cmds")} ${s.cmds}` + (s.fails ? ` · ${t("sh.fails")} ${s.fails}` : "");
+    s.statusEl.title = cwd;
   }
 
   function activate(i) {
@@ -175,18 +195,33 @@ export async function mount(el) {
 
   function openSession(shellId) {
     const meta = shells.find((s) => s.id === shellId) ?? defaultShell ?? DEFAULT_SHELL;
+    const siOn = el.querySelector("#sh-si").checked;
+    localStorage.setItem("moslab-sh-si", siOn ? "1" : "0");
 
     const pane = document.createElement("div");
     pane.className = "sh-pane";
     const termEl = document.createElement("div");
     termEl.className = "sh-term";
-    pane.appendChild(termEl);
+    const statusEl = document.createElement("div");
+    statusEl.className = "sh-status mono";
+    pane.append(termEl, statusEl);
     panesEl.appendChild(pane);
 
-    const session = { shellId: meta.id, name: meta.name, pane, ws: null, term: null, fit: null, ended: false };
+    const session = {
+      shellId: meta.id, name: meta.name, pane, ws: null, term: null, fit: null, ended: false,
+      // shell integration state (OSC 133 / 9;9 / 9;4 / title)
+      si: false,          // true once a real 133;A arrives (injection or the shell itself)
+      cwd: "",
+      cmds: 0, fails: 0,
+      progress: null,
+      mark: null,         // marker on the current prompt line (integrated mode)
+      statusEl,
+    };
+    renderStatus(session);
 
     const showEnd = (msg) => {
       session.ended = true;
+      session.progress = null;
       renderTabs();
       if (session.term) session.term.writeln(`\r\n\x1b[90m${msg}\x1b[0m`);
     };
@@ -204,6 +239,74 @@ export async function mount(el) {
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(termEl);
+
+    /* ---- shell integration: OSC parsing (terminal-main refs-terminal.md) ----
+     * 133;A prompt start / 133;B command start / 133;C output start /
+     * 133;D;<exit> command end — the prompt line gets a faint full-line tint
+     * (green success / red failure) via a line decoration; exit codes parse
+     * failures fall back to null (WT clamps garbage to UINT_MAX, we stay null). */
+    const tintFor = (exit) => exit === null ? "rgba(136,136,136,0.10)"
+      : exit === 0 ? "rgba(63,178,111,0.14)" : "rgba(214,84,84,0.18)";
+    function closeBlock(exit) {
+      if (session.mark) {
+        try {
+          term.registerDecoration({ marker: session.mark, width: 1,
+            backgroundColor: tintFor(exit) });
+        } catch { /* decoration API unavailable */ }
+        session.mark.dispose();
+        session.mark = null;
+      }
+      session.cmds++;
+      if (exit !== null && exit !== 0) session.fails++;
+      renderStatus(session);
+    }
+    term.parser.registerOscHandler(133, (data) => {
+      const parts = data.split(";");
+      if (parts[0] === "A") {
+        session.si = true;
+        session.mark = term.registerMarker(0);   // prompt line, tracks reflow
+      } else if (parts[0] === "D") {
+        const exit = parts.length > 1 && /^\d+$/.test(parts[1]) ? parseInt(parts[1], 10) : null;
+        closeBlock(exit);
+      }
+      return false;
+    });
+    // OSC 9 (ConEmu): 9;9;<cwd> working directory, 9;4;<state>;<progress> progress
+    term.parser.registerOscHandler(9, (data) => {
+      if (data.startsWith("9;")) {
+        session.cwd = data.slice(2);
+        renderStatus(session);
+        renderTabs();
+        return true;
+      }
+      if (data.startsWith("4;")) {
+        const seg = data.split(";");
+        const state = parseInt(seg[1], 10);
+        if (Number.isNaN(state) || state < 0 || state > 4) return true;   // WT rejects state>4
+        const prog = Math.min(100, parseInt(seg[2], 10) || 0);           // WT clamps to 100
+        session.progress = state === 0 ? null : { state, prog };
+        renderTabs();
+        return true;
+      }
+      return false;
+    });
+    // OSC 0/2 titles → tab name, capped at 1000 chars (xterm/WT convention)
+    const onTitle = (data) => {
+      if (!data) return false;
+      session.name = data.slice(0, 1000);
+      renderTabs();
+      return true;
+    };
+    term.parser.registerOscHandler(0, onTitle);
+    term.parser.registerOscHandler(2, onTitle);
+    // No integration: Enter still yields a command count (fallback marks, unknown exits)
+    // — integrated sessions get the real exit code from 133;D instead.
+    term.onData((d) => {
+      if (d === "\r" && !session.si && !session.ended) {
+        session.cmds++;
+        renderStatus(session);
+      }
+    });
     // Ctrl+C semantics (same as VS Code/Windows Terminal): with a selection = copy and
     // clear it (the next Ctrl+C sends SIGINT); without a selection = xterm's default \x03.
     // Otherwise, with a leftover selection, repeated Ctrl+C would always copy and the
@@ -231,7 +334,7 @@ export async function mount(el) {
       }
     });
 
-    const ws = new WebSocket(`${wsProto}//${location.host}/ws/shell?shell=${encodeURIComponent(meta.id)}`);
+    const ws = new WebSocket(`${wsProto}//${location.host}/ws/shell?shell=${encodeURIComponent(meta.id)}&si=${siOn ? 1 : 0}`);
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
@@ -286,6 +389,7 @@ export async function mount(el) {
     // buffers/WS/ended state in place; tabs previously in the active slot stay active,
     // and the activation path triggers fit + resize resync
     sessions.forEach((s) => panesEl.appendChild(s.pane));
+    sessions.forEach(renderStatus);
     renderTabs();
     activate(Math.min(Math.max(activeIdx, 0), sessions.length - 1));
   } else if (!store.initialized) {

@@ -125,6 +125,10 @@ const DICTS = {
     "sh.scanning": "扫描中…",
     "sh.scanFail": "扫描失败",
     "sh.title": "Shell",
+    "sh.si": "Shell 集成",
+    "sh.siTip": "新会话注入 OSC 133 命令标记与工作目录上报, PowerShell 与 cmd 生效, 其他 shell 走回退标记",
+    "sh.cmds": "命令",
+    "sh.fails": "失败",
     "w32.title": "Win32 API",
     "as.title": "地址空间",
 
@@ -1024,6 +1028,10 @@ const DICTS = {
     "sh.scanTip": "Scan PATH and common directories for more shells",
     "sh.scanning": "Scanning…",
     "sh.scanFail": "Scan failed",
+    "sh.si": "Shell integration",
+    "sh.siTip": "New sessions get OSC 133 command marks and cwd reporting injected, effective for PowerShell and cmd, other shells fall back to Enter marks",
+    "sh.cmds": "commands",
+    "sh.fails": "failed",
 
     /* ---- syscalls page (Chinese source strings are the keys; only the en mappings are maintained here) ---- */
     "在服务器进程内调用 Nt* Native API 与 Win32 API；导出普查实时解析本机 ntdll.dll。": "Invoke Nt* Native API and Win32 API inside the server process; the export census parses the local ntdll.dll live.",
