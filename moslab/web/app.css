@@ -4714,3 +4714,33 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .dl-mat-title { font-size: 11.5px; margin: 6px 0 2px; }
 .dl-own { color: var(--ui-accent, #d8a03d); }
 .dl-step { grid-template-columns: 50px 140px; }
+
+/* ---------------------------------------------------------------- banker (safe state sim)
+   Trajectory plane (SVG), single-resource banker table, multi-resource
+   matrices and the two-path comparison. */
+.bk-plane-row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+.bk-plane-wrap { flex: 0 0 auto; }
+.bk-plane-side { flex: 1 1 260px; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
+.bk-cell { rx: 4px; transition: fill calc(150ms * var(--motion-scale, 1)) ease-out; }
+.bk-ok { fill: transparent; stroke: var(--ui-border, #2a2a2a); }
+.bk-over { fill: color-mix(in srgb, #d8a03d 22%, transparent); stroke: #d8a03d66; }
+.bk-over1, .bk-over2 { fill: color-mix(in srgb, #d65454 26%, transparent); stroke: #d6545466; }
+.bk-axis { font-size: 11px; fill: var(--ui-text-muted, #888); }
+.bk-path { fill: none; stroke: var(--ui-accent, #d8a03d); stroke-width: 2; stroke-dasharray: 4 3; }
+.bk-dot { fill: var(--ui-accent, #d8a03d); stroke: var(--ui-surface, #141414); stroke-width: 2;
+  transition: cx calc(150ms * var(--motion-scale, 1)) ease-out, cy calc(150ms * var(--motion-scale, 1)) ease-out; }
+.bk-seq { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; min-height: 22px; }
+.bk-seq-item { padding: 2px 8px; border: 1px solid var(--ui-border, #333); border-radius: 10px; cursor: pointer; }
+.bk-seq-done { opacity: 0.45; }
+.bk-seq-cur { border-color: var(--ui-accent, #d8a03d); color: var(--ui-accent, #d8a03d); }
+.fa-thead.bk2-row, .fa-tr.bk2-row { grid-template-columns: 50px repeat(3, 110px) 130px; }
+.bk2-row.bk2-hl { background: color-mix(in srgb, var(--ui-accent, #d8a03d) 14%, transparent); }
+.bk2-in, .bk3-in { width: 64px; background: transparent; border: 1px solid var(--ui-border, #333); border-radius: 4px;
+  color: inherit; font: inherit; padding: 1px 4px; text-align: center; }
+.bk2-in:focus, .bk3-in:focus { border-color: var(--ui-accent, #d8a03d); outline: none; }
+.bk3-grid { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0 8px; }
+.bk3-mat { min-width: 190px; }
+.bk3-mat-title { font-size: 11.5px; margin-bottom: 4px; }
+.fa-tr.bk3-row { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
+.bk3-paths { display: flex; gap: 16px; flex-wrap: wrap; }
+.bk3-path { flex: 1 1 240px; min-height: 60px; }
