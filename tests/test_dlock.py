@@ -3,6 +3,7 @@
 are genuine OS mutex/queue/SRWLock scenarios)."""
 
 import sys
+import time
 
 import pytest
 
@@ -98,4 +99,68 @@ def test_spawn_replaces_running_session():
     b = dlock.spawn("mutex", "reverse", 300)
     assert b["pid"] != a["pid"]
     assert dlock.state()["active"]
+    dlock.kill()
+
+
+def _extra():
+    return dlock.observation()["book"]["extra"]
+
+
+def test_strategy_ordered_completes():
+    dlock.spawn("strategy", "same", 100, extra={"policy": "ordered", "rounds": 5})
+    for _ in range(10):
+        ex = _extra()
+        if all(ex.get("done", {}).get(t, 0) >= 5 for t in ("t1", "t2")):
+            break
+        time.sleep(0.5)
+    assert all(ex.get("done", {}).get(t, 0) >= 5 for t in ("t1", "t2"))
+    dlock.kill()
+
+
+def test_strategy_none_deadlocks():
+    dlock.spawn("strategy", "reverse", 300, extra={"policy": "none", "rounds": 5})
+    time.sleep(1.5)
+    ob = dlock.observation()
+    assert all(t["blocked"] for t in ob["threads"])
+    assert all(ob["book"]["extra"]["done"][t] == 0 for t in ("t1", "t2"))
+    dlock.kill()
+
+
+def test_strategy_trylock_completes():
+    dlock.spawn("strategy", "reverse", 100,
+                extra={"policy": "trylock", "rounds": 5, "backoff_ms": 50})
+    ex = {}
+    for _ in range(20):
+        ex = _extra()
+        if all(ex.get("done", {}).get(t, 0) >= 5 for t in ("t1", "t2")):
+            break
+        time.sleep(0.5)
+    assert all(ex.get("done", {}).get(t, 0) >= 5 for t in ("t1", "t2"))
+    dlock.kill()
+
+
+def test_strategy_livelock_burns_cpu():
+    """twophase with zero backoff: retries explode, CPU time grows across two
+    reads while completions stay tiny — the livelock contrast reading."""
+    dlock.spawn("strategy", "reverse", 0,
+                extra={"policy": "twophase", "rounds": 10**9, "backoff_ms": 0})
+    ob1 = dlock.observation()
+    time.sleep(2.0)
+    ob2 = dlock.observation()
+    c1 = [t["cpuTime"] or 0 for t in ob1["threads"]]
+    c2 = [t["cpuTime"] or 0 for t in ob2["threads"]]
+    assert any(b - a > 0.05 for a, b in zip(c1, c2)), f"cpu {c1} -> {c2}"
+    r1 = ob1["book"]["extra"]["retries"]
+    r2 = ob2["book"]["extra"]["retries"]
+    assert any(r2[t] > r1[t] + 100 for t in ("t1", "t2"))
+    dlock.kill()
+
+
+def test_rw_starvation_readings():
+    dlock.spawn("rw", "same", 0, extra={"readers": 3, "duration_s": 8})
+    time.sleep(3.0)
+    ex = _extra()
+    assert len(ex["readers"]) == 3 and all(c > 10 for c in ex["readers"])
+    assert ex["writer"] >= 1
+    assert "writer_wait_max_ms" in ex
     dlock.kill()

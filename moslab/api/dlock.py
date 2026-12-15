@@ -15,6 +15,7 @@ def post_scene(body: dict) -> dict:
         body.get("scene", "mutex"),
         body.get("order", "reverse"),
         int(body.get("delay_ms", 300)),
+        body.get("extra") or None,
     )
 
 

@@ -36,6 +36,9 @@ const SCENES = [
 ];
 
 const REASON_NAMES = { 6: "用户请求", 37: "键控事件" };
+const POLICY_NAMES = {
+  none: "阻塞基线", ordered: "固定全序", trylock: "try-lock 退避", twophase: "两阶段加锁",
+};
 
 /* wait-for edges from the child's bookkeeping: waiter -> owner of the
    awaited object (locks) or the thread that should have sent (queues) */
@@ -148,7 +151,8 @@ export async function mount(el) {
 
   const obsBox = body1.querySelector("#dl-obs");
 
-  function renderConditions(book) {
+  function renderConditions(book, scene) {
+    if (scene === "strategy" || scene === "rw") return "";
     const edges = waitEdges(book);
     const cycle = cycleNodes(edges);
     const anyHold = Object.values(book.hold || {}).some((l) => l.length);
@@ -175,7 +179,11 @@ export async function mount(el) {
       return;
     }
     const st = d.state || {};
-    const sceneLabel = translate((SCENES.find((s) => s.key === st.scene) || {}).label || st.scene);
+    const sceneNames = {
+      mutex: "互斥体", comm: "通信", srw: "SRWLock",
+      strategy: "策略对照", rw: "读写饥饿",
+    };
+    const sceneLabel = translate(sceneNames[st.scene] || st.scene);
     const threadRows = (d.threads || []).map((x) => `
       <div class="fa-tr cols4 dl-thread mono">
         <span>${esc(x.tag)}</span>
@@ -191,6 +199,8 @@ export async function mount(el) {
       mutex: translate("等待链走查覆盖此场景, 完整链环可见"),
       comm: translate("等待链走查只见单节点, 判环依赖消息等待图"),
       srw: translate("等待链走查不覆盖读写锁, 检测依赖簿记与线程状态"),
+      strategy: translate("策略对照场景的读数在策略分区"),
+      rw: translate("读写饥饿负载的读数在活锁与饥饿分区"),
     };
     obsBox.innerHTML = `
       <div class="dl-state-line">
@@ -207,7 +217,7 @@ export async function mount(el) {
         <div class="dl-book-row"><span class="fa-dim">${esc(translate("持有"))}</span>${holdChips || `<span class="fa-dim">—</span>`}</div>
         <div class="dl-book-row"><span class="fa-dim">${esc(translate("等待"))}</span>${waitChips || `<span class="fa-dim">—</span>`}</div>
       </div>
-      ${renderConditions(d.book || {})}
+      ${renderConditions(d.book || {}, st.scene)}
       <div class="fa-dim dl-note">${esc(notes[st.scene] || "")}</div>`;
   }
 
@@ -341,6 +351,219 @@ export async function mount(el) {
   }
   body2.querySelector(".dl-kill").addEventListener("click", killScene);
 
+  /* ================================================================ section 3: prevention policies (6.6 / 6.7.1) */
+  const body3 = makeSection("dl-sec-policy", "policy", translate("预防策略对照"), "", true);
+  body3.innerHTML = `
+    <div class="dl-scenes motion-stagger">
+      ${[["none", "阻塞基线", "逆序意图, 无预防, 死锁基线"],
+         ["ordered", "固定全序", "破坏环路等待"],
+         ["trylock", "try-lock 退避", "破坏占有并等待与不可抢占"],
+         ["twophase", "两阶段加锁", "任一失败全释放重来"]].map(([k, n, d2]) => `
+        <button type="button" class="as-btn dl-scene dl-pol${k === "none" ? " active" : ""}" data-policy="${k}">
+          <span class="dl-scene-name">${esc(translate(n))}</span>
+          <span class="dl-scene-desc">${esc(translate(d2))}</span>
+        </button>`).join("")}
+    </div>
+    <div class="dl-cfg">
+      <div class="dl-cfg-group dl-gap">
+        <span class="fa-dim">${esc(translate("任务轮数"))}</span>
+        <input type="range" class="dl-rounds" min="1" max="50" step="1" value="10">
+        <span class="mono dl-rounds-val">10</span>
+      </div>
+      <div class="dl-cfg-group dl-gap">
+        <span class="fa-dim">${esc(translate("重试退避"))}</span>
+        <input type="range" class="dl-backoff" min="0" max="200" step="10" value="50">
+        <span class="mono dl-backoff-val">50 ms</span>
+      </div>
+      <button type="button" class="as-btn dl-pol-start">${esc(translate("运行负载"))}</button>
+      <button type="button" class="as-btn dl-pol-obs">${esc(translate("刷新读数"))}</button>
+    </div>
+    <div id="dl-pol" class="dl-fade"></div>`;
+  const polBox = body3.querySelector("#dl-pol");
+  const pol = { policy: "none", rounds: 10, backoff: 50 };
+  const roundsVal = body3.querySelector(".dl-rounds-val");
+  const backoffVal = body3.querySelector(".dl-backoff-val");
+  body3.querySelectorAll(".dl-pol").forEach((btn) => btn.addEventListener("click", () => {
+    pol.policy = btn.dataset.policy;
+    body3.querySelectorAll(".dl-pol").forEach((b) => b.classList.toggle("active", b === btn));
+  }));
+  body3.querySelector(".dl-rounds").addEventListener("input", (ev) => {
+    pol.rounds = Number(ev.target.value);
+    roundsVal.textContent = `${pol.rounds}`;
+  });
+  body3.querySelector(".dl-backoff").addEventListener("input", (ev) => {
+    pol.backoff = Number(ev.target.value);
+    backoffVal.textContent = `${pol.backoff} ms`;
+  });
+
+  function renderPolicy(d) {
+    if (!d.active || d.state.scene !== "strategy") {
+      polBox.innerHTML = `<div class="fa-dim">${esc(translate("负载未运行, 选择策略后运行"))}</div>`;
+      return;
+    }
+    const ex = d.book?.extra || {};
+    const done = ex.done || {};
+    const retries = ex.retries || {};
+    const rounds = Number(d.state.extra?.rounds || pol.rounds);
+    const allDone = ["t1", "t2"].every((t) => (done[t] || 0) >= rounds);
+    const blocked = (d.threads || []).every((t) => t.blocked);
+    const verdict = allDone
+      ? [translate("全部完成"), "iv-k-irq"]
+      : blocked && (done.t1 || 0) === 0
+        ? [translate("死锁基线成立, 计数不动"), "iv-k-mem"]
+        : [(retries.t1 || 0) + (retries.t2 || 0) > (done.t1 || 0) + (done.t2 || 0)
+            ? translate("零推进为主, 重试远多于完成") : translate("推进中"), "iv-cls"];
+    polBox.innerHTML = `
+      <div class="dl-verdict">
+        <span class="iv-kbadge ${verdict[1]}">${esc(verdict[0])}</span>
+        <span class="mono">${esc(translate("策略"))} ${esc(translate(POLICY_NAMES[d.state.extra?.policy] || d.state.extra?.policy || "none"))} · ${esc(translate("退避"))} ${d.state.extra?.backoff_ms ?? 50} ms</span>
+      </div>
+      <div class="fa-thead cols4 dl-thread mono"><span>${translate("线程")}</span><span>${translate("完成轮")}</span><span>${translate("重试")}</span><span>${translate("状态")}</span></div>
+      ${(d.threads || []).map((t) => `
+        <div class="fa-tr cols4 dl-thread mono">
+          <span>${esc(t.tag)}</span>
+          <span>${done[t.tag] ?? 0} / ${rounds}</span>
+          <span>${retries[t.tag] ?? 0}</span>
+          <span>${t.blocked ? esc(translate("等待")) : t.state === null ? esc(translate("已退出")) : `代码 ${t.state}`}</span>
+        </div>`).join("")}`;
+  }
+
+  async function refreshPolicy() {
+    polBox.innerHTML = `<span class="fa-dim">…</span>`;
+    try {
+      renderPolicy(await apiGet("/api/dlock/observation"));
+    } catch (e) {
+      polBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    }
+  }
+  body3.querySelector(".dl-pol-start").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      await apiPost("/api/dlock/scene", {
+        scene: "strategy", order: pol.policy === "ordered" ? "same" : "reverse",
+        delay_ms: 100,         extra: { policy: pol.policy, rounds: pol.rounds, backoff_ms: pol.backoff },
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      await refreshPolicy();
+    } catch (e) {
+      polBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  body3.querySelector(".dl-pol-obs").addEventListener("click", refreshPolicy);
+
+  /* ================================================================ section 4: livelock & starvation (6.7.3 / 6.7.4) */
+  const body4 = makeSection("dl-sec-live", "live", translate("活锁与饥饿"), "", true);
+  body4.innerHTML = `
+    <div class="dl-cfg">
+      <button type="button" class="as-btn dl-live-start risk-mid">${esc(translate("活锁负载"))}</button>
+      <div class="dl-cfg-group dl-gap">
+        <span class="fa-dim">${esc(translate("读者数"))}</span>
+        <input type="range" class="dl-readers" min="1" max="4" step="1" value="3">
+        <span class="mono dl-readers-val">3</span>
+      </div>
+      <button type="button" class="as-btn dl-rw-start">${esc(translate("读写饥饿负载"))}</button>
+      <button type="button" class="as-btn dl-live-obs">${esc(translate("刷新读数"))}</button>
+    </div>
+    <div id="dl-live" class="dl-fade"></div>`;
+  const liveBox = body4.querySelector("#dl-live");
+  const rw = { readers: 3 };
+  let lastCpu = {};
+  body4.querySelector(".dl-readers").addEventListener("input", (ev) => {
+    rw.readers = Number(ev.target.value);
+    body4.querySelector(".dl-readers-val").textContent = `${rw.readers}`;
+  });
+
+  function renderLive(d) {
+    if (!d.active) {
+      liveBox.innerHTML = `<div class="fa-dim">${esc(translate("负载未运行"))}</div>`;
+      return;
+    }
+    const st = d.state || {};
+    if (st.scene === "rw") {
+      const ex = d.book?.extra || {};
+      const readerCells = (ex.readers || []).map((c, i) => `<span class="iv-kbadge iv-k-irq">R${i + 1} · ${c}</span>`).join("");
+      liveBox.innerHTML = `
+        <div class="dl-verdict">
+          <span class="iv-kbadge ${(ex.writer_wait_max_ms || 0) > 1000 ? "iv-k-mem" : "iv-cls"}">${(ex.writer_wait_max_ms || 0) > 1000 ? esc(translate("写者长时等待, 饥饿形态")) : esc(translate("写者等待在短时区间"))}</span>
+          <span class="mono">${esc(translate("已运行"))} ${st.elapsed ?? "—"} / ${ex.duration_s ?? "—"} s</span>
+        </div>
+        <div class="dl-book-row"><span class="fa-dim">${esc(translate("读者获取"))}</span>${readerCells || "—"}</div>
+        <div class="dl-book-row"><span class="fa-dim">${esc(translate("写者获取"))}</span><span class="iv-kbadge iv-k-mem">${ex.writer ?? 0}</span></div>
+        <div class="fa-kv">
+          ${kvRow(translate("写者最近阻塞"), `${ex.writer_wait_last_ms ?? 0} ms`)}
+          ${kvRow(translate("写者最长阻塞"), `${ex.writer_wait_max_ms ?? 0} ms`, translate("写者在阻塞获取前打点, 获得后结算, 覆盖真阻塞时长"))}
+        </div>`;
+      return;
+    }
+    /* livelock metering (strategy scene): CPU burn with stalled progress */
+    const ex = d.book?.extra || {};
+    const rows = (d.threads || []).map((t) => {
+      const prev = lastCpu[t.tid];
+      const drift = prev === undefined ? null : Math.round(((t.cpuTime || 0) - prev) * 1000);
+      lastCpu[t.tid] = t.cpuTime || 0;
+      return `
+        <div class="fa-tr cols4 dl-thread mono">
+          <span>${esc(t.tag)}</span>
+          <span>${ex.done?.[t.tag] ?? 0}</span>
+          <span>${ex.retries?.[t.tag] ?? 0}</span>
+          <span>${t.cpuTime ?? "—"} s${drift === null ? "" : ` (+${drift} ms)`}</span>
+        </div>`;
+    }).join("");
+    const burning = (d.threads || []).some((t) => t.cpuTime > 0.1);
+    liveBox.innerHTML = `
+      <div class="dl-verdict">
+        <span class="iv-kbadge ${burning ? "iv-k-mem" : "iv-cls"}">${burning ? esc(translate("CPU 持续消耗, 推进停滞, 活锁形态")) : esc(translate("线程阻塞且 CPU 静止, 死锁形态"))}</span>
+        <span class="fa-dim">${esc(translate("死锁对照读数, 阻塞态 CPU 时间不动, 活锁态 CPU 飙升"))}</span>
+      </div>
+      <div class="fa-thead cols4 dl-thread mono"><span>${translate("线程")}</span><span>${translate("完成轮")}</span><span>${translate("重试")}</span><span>CPU</span></div>
+      ${rows}`;
+  }
+
+  async function refreshLive() {
+    liveBox.innerHTML = `<span class="fa-dim">…</span>`;
+    try {
+      renderLive(await apiGet("/api/dlock/observation"));
+    } catch (e) {
+      liveBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    }
+  }
+  body4.querySelector(".dl-live-start").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      await apiPost("/api/dlock/scene", {
+        scene: "strategy", order: "reverse", delay_ms: 0,
+        extra: { policy: "twophase", rounds: 1000000000, backoff_ms: 0 },
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      await refreshLive();
+    } catch (e) {
+      liveBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  body4.querySelector(".dl-rw-start").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      await apiPost("/api/dlock/scene", {
+        scene: "rw", order: "same", delay_ms: 0,
+        extra: { readers: rw.readers, duration_s: 30 },
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      await refreshLive();
+    } catch (e) {
+      liveBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  body4.querySelector(".dl-live-obs").addEventListener("click", refreshLive);
+
   /* restore session state on mount */
   try {
     const st = await apiGet("/api/dlock/state");
@@ -350,6 +573,19 @@ export async function mount(el) {
       body1.querySelectorAll(".dl-scene").forEach((b) => b.classList.toggle("active", b.dataset.scene === sel.scene));
       body1.querySelectorAll(".dl-order").forEach((b) => b.classList.toggle("active", b.dataset.order === sel.order));
       refreshObs();
+      if (st.scene === "strategy" || st.scene === "rw") {
+        if (st.scene === "strategy") {
+          pol.policy = st.extra?.policy || pol.policy;
+          body3.querySelectorAll(".dl-pol").forEach((b) => b.classList.toggle("active", b.dataset.policy === pol.policy));
+        } else if (st.extra?.readers) {
+          rw.readers = st.extra.readers;
+          const r = body4.querySelector(".dl-readers");
+          r.value = rw.readers;
+          body4.querySelector(".dl-readers-val").textContent = `${rw.readers}`;
+        }
+        refreshLive();
+        refreshPolicy();
+      }
     }
   } catch (_e) { /* honest fallback: page stays in its default state */ }
 }

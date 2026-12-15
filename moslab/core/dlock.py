@@ -78,6 +78,7 @@ class _Session:
         self.scene = ""
         self.order = ""
         self.delay_ms = 0
+        self.extra = {}
         self.started = 0.0
         self.book: dict = {}
         self.log_tail: list[str] = []
@@ -103,21 +104,25 @@ def _interpreter() -> str:
     return sys.executable
 
 
-def spawn(scene: str, order: str = "reverse", delay_ms: int = 300) -> dict:
+def spawn(scene: str, order: str = "reverse", delay_ms: int = 300,
+          extra: dict | None = None) -> dict:
     """Spawn the scene child and complete the READY handshake (explicit,
     manual trigger; bounded wait). Replaces any running session.
 
     A child that exits instantly (loader-level spawn denial, exit code 5
     observed under sandboxed parents) is failed fast and retried instead of
     burning the full READY timeout."""
-    if scene not in ("mutex", "comm", "srw"):
+    if scene not in ("mutex", "comm", "srw", "strategy", "rw"):
         raise DlockError("unknown scene", {"scene": scene})
     kill()
+    _session.scene, _session.order, _session.delay_ms = scene, order, delay_ms
 
-    cfg = json.dumps({"scene": scene, "order": order, "delay_ms": delay_ms})
+    payload = {"scene": scene, "order": order, "delay_ms": delay_ms}
+    payload.update(extra or {})
+    cfg = json.dumps(payload)
     last_tail: list[str] = []
     for attempt in range(3):
-        r = _spawn_once(cfg)
+        r = _spawn_once(cfg, extra)
         if r is not None:
             return r
         last_tail = list(_session.log_tail)
@@ -125,10 +130,11 @@ def spawn(scene: str, order: str = "reverse", delay_ms: int = 300) -> dict:
     raise DlockError("scene child failed to start", {"attempts": 3, "tail": last_tail[-5:]})
 
 
-def _spawn_once(cfg: str) -> dict | None:
+def _spawn_once(cfg: str, extra: dict | None = None) -> dict | None:
     """One spawn attempt. Returns the session state on READY, None if the
     child died before the handshake."""
     s = _session
+    s.extra = dict(extra or {})
     s.book, s.log_tail, s.tids = {}, [], []
     s._ready.clear()
     s.started = time.time()
@@ -246,6 +252,7 @@ def _state() -> dict:
         "scene": s.scene,
         "order": s.order,
         "delay_ms": s.delay_ms,
+        "extra": dict(s.extra),
         "elapsed": round(time.time() - s.started, 3) if alive else None,
         "log_tail": list(s.log_tail[-5:]),
     }
@@ -272,6 +279,9 @@ def observation() -> dict:
             "blocked": bool(t and t["state"] == 5),
             "waitTime": t["waitTime"] if t else None,
             "contextSwitches": t["contextSwitches"] if t else None,
+            # CPU time for the livelock contrast (livelock burns CPU while
+            # deadlocked threads stay blocked; the frontend diffs two reads)
+            "cpuTime": round((t["kernelTime"] + t["userTime"]), 3) if t else None,
         })
     return {
         "active": True,

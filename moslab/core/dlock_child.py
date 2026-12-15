@@ -44,6 +44,7 @@ class Book:
         self.wait = {}      # tid -> obj name
         self.hb = 0         # heartbeat counter: increments while the process is responsive
         self.senders = {}   # obj name -> tid that produces it (comm scene only)
+        self.extra = {}     # scene-specific counters (strategy/rw scenes)
 
     def acquire(self, tid, obj):
         with self.lock:
@@ -74,6 +75,7 @@ class Book:
                 "wait": dict(self.wait),
                 "hb": self.hb,
                 "senders": dict(self.senders),
+                "extra": dict(self.extra),
             }
 
 
@@ -171,7 +173,142 @@ def _srw_scene(book, cfg):
     return [t1, t2]
 
 
-SCENES = {"mutex": _mutex_scene, "comm": _comm_scene, "srw": _srw_scene}
+def _strategy_scene(book, cfg):
+    """Prevention policy comparison (6.6 / 6.7.1) on the same two-mutex load
+    with reverse intent (t1 A->B, t2 B->A). policy:
+    - none: plain blocking acquisition, reverse intent -> deadlock baseline
+    - ordered: both threads acquire in the fixed global order A->B
+    - trylock: hold the first lock, try-acquire the second, on failure release
+      and back off (backoff_ms; 0 = busy retry -> livelock shape)
+    - twophase: try-acquire both, release everything on any failure, retry
+    Counters live in book.extra: done/retries per thread."""
+    a = ctypes.c_void_p(_k32.CreateMutexW(None, False, "MOSLAB-DL-A"))
+    b = ctypes.c_void_p(_k32.CreateMutexW(None, False, "MOSLAB-DL-B"))
+    policy = cfg.get("policy", "none")
+    rounds = max(1, int(cfg.get("rounds", 10)))
+    gap = cfg.get("delay_ms", 300) / 1000.0
+    backoff = max(0, int(cfg.get("backoff_ms", 50))) / 1000.0
+    handles = {"A": a, "B": b}
+    counts = {"done": {"t1": 0, "t2": 0}, "retries": {"t1": 0, "t2": 0}}
+    book.extra = counts
+
+    def finish_round(tid, held, n1, n2):
+        time.sleep(0.02)             # short critical section, both locks held
+        _k32.ReleaseMutex(handles[n2])
+        _k32.ReleaseMutex(handles[n1])
+        book.release(tid, n2)
+        book.release(tid, n1)
+        with book.lock:
+            counts["done"][tid] += 1
+
+    def worker(tid, first, second):
+        n1, n2 = ("A", "B") if first == a else ("B", "A")
+        for _ in range(rounds):
+            if policy == "none":
+                _k32.WaitForSingleObject(first, INFINITE)
+                book.acquire(tid, n1)
+                time.sleep(gap)
+                book.wait_on(tid, n2)
+                _k32.WaitForSingleObject(second, INFINITE)   # reverse intent deadlocks here
+                book.wait_on(tid, "")
+                finish_round(tid, True, n1, n2)
+            elif policy == "ordered":
+                # both workers get called with (a, b): fixed global order
+                _k32.WaitForSingleObject(first, INFINITE)
+                book.acquire(tid, n1)
+                time.sleep(gap)
+                book.wait_on(tid, n2)
+                _k32.WaitForSingleObject(second, INFINITE)
+                book.wait_on(tid, "")
+                finish_round(tid, True, n1, n2)
+            elif policy == "trylock":
+                while True:
+                    _k32.WaitForSingleObject(first, INFINITE)
+                    book.acquire(tid, n1)
+                    if _k32.WaitForSingleObject(second, 0) == 0:
+                        book.acquire(tid, n2)
+                        finish_round(tid, True, n1, n2)
+                        break
+                    with book.lock:
+                        counts["retries"][tid] += 1
+                    _k32.ReleaseMutex(handles[n1])
+                    book.release(tid, n1)
+                    if backoff:
+                        time.sleep(backoff)
+            else:  # twophase
+                while True:
+                    got1 = _k32.WaitForSingleObject(first, 0) == 0
+                    if got1:
+                        book.acquire(tid, n1)
+                    got2 = got1 and _k32.WaitForSingleObject(second, 0) == 0
+                    if got2:
+                        book.acquire(tid, n2)
+                        finish_round(tid, True, n1, n2)
+                        break
+                    with book.lock:
+                        counts["retries"][tid] += 1
+                    if got1:
+                        _k32.ReleaseMutex(handles[n1])
+                        book.release(tid, n1)
+                    if backoff:
+                        time.sleep(backoff)
+
+    if policy == "ordered":
+        t1 = threading.Thread(target=worker, args=("t1", a, b), daemon=True)
+        t2 = threading.Thread(target=worker, args=("t2", a, b), daemon=True)
+    else:
+        t1 = threading.Thread(target=worker, args=("t1", a, b), daemon=True)
+        t2 = threading.Thread(target=worker, args=("t2", b, a), daemon=True)
+    return [t1, t2]
+
+
+def _rw_scene(book, cfg):
+    """Reader-writer starvation metering (6.7.4): N readers cycle shared
+    acquisitions with short holds; one writer blocks on exclusive. SRWLock
+    grants no fairness, so sustained readers can starve the writer — the
+    bookkeeping meters it instead of assuming it. Counters in book.extra:
+    reader/writer acquisition counts and the writer's last/max blocking time."""
+    sl = ctypes.c_size_t(0)
+    readers = max(1, min(4, int(cfg.get("readers", 3))))
+    duration = max(5.0, float(cfg.get("duration_s", 30.0)))
+    hold = 0.01
+    counts = {
+        "readers": [0] * readers,
+        "writer": 0,
+        "writer_wait_last_ms": 0.0,
+        "writer_wait_max_ms": 0.0,
+        "duration_s": duration,
+    }
+    book.extra = counts
+    deadline = time.perf_counter() + duration
+
+    def reader(idx):
+        while time.perf_counter() < deadline:
+            _k32.AcquireSRWLockShared(ctypes.byref(sl))
+            time.sleep(hold)
+            _k32.ReleaseSRWLockShared(ctypes.byref(sl))
+            with book.lock:
+                counts["readers"][idx] += 1
+
+    def writer():
+        while time.perf_counter() < deadline:
+            t0 = time.perf_counter()
+            _k32.AcquireSRWLockExclusive(ctypes.byref(sl))
+            wait_ms = (time.perf_counter() - t0) * 1000.0
+            time.sleep(0.02)
+            _k32.ReleaseSRWLockExclusive(ctypes.byref(sl))
+            with book.lock:
+                counts["writer"] += 1
+                counts["writer_wait_last_ms"] = round(wait_ms, 1)
+                counts["writer_wait_max_ms"] = max(counts["writer_wait_max_ms"], round(wait_ms, 1))
+
+    threads = [threading.Thread(target=reader, args=(i,), daemon=True) for i in range(readers)]
+    threads.append(threading.Thread(target=writer, daemon=True))
+    return threads
+
+
+SCENES = {"mutex": _mutex_scene, "comm": _comm_scene, "srw": _srw_scene,
+          "strategy": _strategy_scene, "rw": _rw_scene}
 
 
 def main():
