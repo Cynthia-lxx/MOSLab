@@ -3057,6 +3057,9 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .ov-note { color: var(--ui-text-muted, #888); font-size: 12px; padding: 8px 0; }
 .proc-env-bar { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .proc-env-bar .dbg-input { width: 260px; }
+.proc-stack-bar { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.proc-stack-bar .dbg-input { width: 220px; }
+.proc-stack-note:empty { display: none; }
 .proc-env-count { font-size: 11.5px; color: var(--ui-text-muted, #888); white-space: nowrap; }
 .proc-env-table td:first-child { color: var(--ui-text-muted, #999); white-space: nowrap; }
 .proc-env-table td:last-child { overflow-wrap: anywhere; }

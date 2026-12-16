@@ -237,6 +237,7 @@ export async function mount(el) {
     ["env", "环境变量"],
     ["meters", "内存与 I/O"],
     ["job", "作业"],
+    ["stack", "调用栈"],
   ];
   const TAB_LOADERS = {
     threads: (pid) => apiGet(`/api/procs/threads?pid=${pid}`),
@@ -244,6 +245,7 @@ export async function mount(el) {
     env: (pid) => apiGet(`/api/procs/env?pid=${pid}&limit=512`),
     meters: (pid) => apiGet(`/api/procs/meters?pid=${pid}`),
     job: (pid) => apiGet(`/api/procs/job?pid=${pid}`),
+    stack: (pid) => apiGet(`/api/procs/threads?pid=${pid}`),
   };
   let ovTab = "threads";
   const tabCache = new Map();   // `${pid}:${tab}` → payload
@@ -298,6 +300,7 @@ export async function mount(el) {
       else if (ovTab === "token") body.innerHTML = renderToken(d);
       else if (ovTab === "env") renderEnv(d, body);
       else if (ovTab === "meters") body.innerHTML = renderMeters(d);
+      else if (ovTab === "stack") renderStack(d, body);
       else body.innerHTML = renderJob(d);
       appear(body);
     } catch (err) {
@@ -340,6 +343,52 @@ export async function mount(el) {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
+  }
+
+  function renderStack(d, body) {
+    overlayEl.querySelector("h3").innerHTML =
+      `${esc(d.name)} <span class="pid-tag"><span data-inspect="n:${d.pid}">${d.pid}</span></span>`;
+    const pathEl = overlayEl.querySelector(".proc-ov-path");
+    pathEl.textContent = d.path || "—";
+    if (d.path) pathEl.title = d.path;
+    body.innerHTML = `
+      <div class="proc-stack-bar">
+        <select id="proc-stack-tid" class="dbg-input mono">
+          ${d.threads.map((th) => `<option value="${th.tid}">TID ${th.tid}</option>`).join("")}
+        </select>
+        <button id="proc-stack-go" type="button" class="as-btn"
+          data-tip="${esc(translate("抓取时短暂挂起目标线程, 行走完成后立即恢复"))}">${translate("抓取调用栈")}</button>
+        <span class="proc-stack-note ov-note"></span>
+      </div>
+      <div id="proc-stack-out"></div>`;
+    body.querySelector("#proc-stack-go").addEventListener("click", async () => {
+      const tid = Number(body.querySelector("#proc-stack-tid").value);
+      const note = body.querySelector(".proc-stack-note");
+      const out = body.querySelector("#proc-stack-out");
+      note.textContent = "";
+      out.innerHTML = `<div class="loading-row">${translate("加载中…")}</div>`;
+      try {
+        const r = await apiGet(`/api/procs/threadstack?pid=${selPid}&tid=${tid}`);
+        out.innerHTML = `
+          <div class="ov-note mono">${r.machine} · ${translate("{n} 帧", { n: r.frames.length })}${r.symbolPath ? ` · ${translate("符号路径 {p}", { p: r.symbolPath })}` : ""}</div>
+          <table class="proc-table mono">
+            <thead><tr><th class="num">#</th><th>${translate("地址")}</th><th>${translate("模块")}</th><th>${translate("符号")}</th><th class="num">${translate("偏移")}</th></tr></thead>
+            <tbody>${r.frames.map((f, i) => `
+              <tr>
+                <td class="num">${i}</td>
+                <td><span data-inspect="n:${f.addr}">${f.addr}</span></td>
+                <td>${esc(f.module ?? "—")}</td>
+                <td>${esc(f.symbol ?? "—")}</td>
+                <td class="num">${f.disp === null || f.disp === undefined
+                  ? "—" : `<span data-inspect="n:${f.disp}">+0x${f.disp.toString(16)}</span>`}</td>
+              </tr>`).join("")}</tbody>
+          </table>`;
+        appear(out);
+      } catch (err) {
+        out.innerHTML =
+          `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+      }
+    });
   }
 
   function renderToken(d) {

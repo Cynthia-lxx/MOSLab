@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 from moslab.core.netinfo import connections
 from moslab.core.procinfo import env, gdi, jobinfo, token, wsmeters
 from moslab.core.procs import image_info, snapshot, threads
+from moslab.core.threadstack import threadstack
 from moslab.core.wininfo import windows
 
 router = APIRouter()
@@ -70,3 +71,10 @@ def get_connections():
 def get_windows():
     """New section: top-level windows with class/title/rect/style."""
     return windows()
+
+
+@router.get("/threadstack")
+def get_threadstack(pid: int = Query(...), tid: int = Query(...)):
+    """On demand: one call-stack snapshot (the target thread is briefly
+    suspended for the walk and resumed)."""
+    return threadstack(pid, tid)
