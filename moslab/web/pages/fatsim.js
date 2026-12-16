@@ -671,20 +671,27 @@ export async function mount(el) {
     return b;
   }
   function paintHex(b, fields) {
-    /* 16 bytes per row, byte spans carry field class + tooltip; any length */
+    /* ImHex-style lines: offset + two 8-byte groups + ASCII column; byte
+       spans carry the field class, tooltip and the number inspector */
     const rows = Math.ceil(b.length / 16);
-    let out = "";
+    const lines = [];
     for (let r = 0; r < rows; r++) {
-      out += `<span class="ft-hexoff mono">${hex(r * 16, 2)}</span>`;
+      const hexCells = [];
+      const ascCells = [];
       for (let i = 0; i < 16; i++) {
         const off = r * 16 + i;
         if (off >= b.length) break;
         const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
-        out += `<span class="ft-hexb ${fld ? "f-" + fld.cls : ""}"
-          title="${fld ? esc(translate(fld.name) + " · " + fld.tip) : ""}">${hex(b[off], 2)}</span>`;
+        hexCells.push(`<span class="ft-hexb${b[off] === 0 ? " z" : ""} ${fld ? "f-" + fld.cls : ""}" data-inspect="n:${b[off]}"
+          title="${fld ? esc(translate(fld.name) + " · " + fld.tip) : ""}">${hex(b[off], 2)}</span>`);
+        if (i === 7) hexCells.push(" ");
+        const ch = b[off] >= 32 && b[off] < 127 ? String.fromCharCode(b[off]) : ".";
+        ascCells.push(`<span data-inspect="c:${b[off]}"${b[off] === 0 ? ' class="z"' : ""}>${esc(ch)}</span>`);
       }
+      const offTxt = `0x${hex(r * 16, 2)}`;
+      lines.push(`<div class="ft-hexline"><span class="ft-hexoff" data-inspect="n:${offTxt}">${offTxt}</span>  ${hexCells.join(" ")}  <span class="ft-hexasc">${ascCells.join("")}</span></div>`);
     }
-    return `<div class="ft-hex">${out}</div>`;
+    return `<div class="ft-hex">${lines.join("")}</div>`;
   }
   function fieldLegend(fields) {
     return `<div class="ft-legend kv-table">` + fields.map((f) => `

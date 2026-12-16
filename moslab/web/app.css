@@ -4331,8 +4331,11 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .ft-dirent-tag { font-size: 11px; color: var(--ui-text-muted, #888); margin-bottom: 6px; }
 .ft-dir-note { font-size: 11px; color: var(--ui-text-muted, #888); }
 
-.ft-hex { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; font-family: var(--moslab-font-mono, monospace); font-size: 11.5px; }
+.ft-hex { font-family: var(--moslab-font-mono, monospace); font-size: 11.5px; }
+.ft-hexline { white-space: pre; line-height: 1.7; }
+.ft-hexline .z { color: var(--ui-text-muted, #555); }
 .ft-hexoff { color: var(--ui-text-muted, #888); }
+.ft-hexasc { color: #7fd0ff; }
 .ft-hexb { padding: 1px 3px; border-radius: 3px; background: color-mix(in srgb, #8b949e 10%, transparent); }
 .ft-hexb.f-name, .ft-hexb.f-ord, .ft-hexb.f-name1, .ft-hexb.f-name2, .ft-hexb.f-name3 { background: color-mix(in srgb, #79c0ff 26%, transparent); }
 .ft-hexb.f-ext, .ft-hexb.f-clus { background: color-mix(in srgb, #7ee787 26%, transparent); }

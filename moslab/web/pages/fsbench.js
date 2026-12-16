@@ -335,20 +335,29 @@ export async function mount(el) {
       || `<option>…</option>`;
   }
   function paintBootHex(hexStr, fields) {
+    /* ImHex-style lines: offset + two 8-byte groups + ASCII column; bytes
+       carry the field tint, tooltip and the number inspector */
     const b = [];
     for (let i = 0; i < hexStr.length; i += 2) b.push(parseInt(hexStr.substr(i, 2), 16));
-    let out = "";
+    const lines = [];
     for (let r = 0; r * 16 < b.length; r++) {
-      out += `<span class="ft-hexoff mono">0x${(r * 16).toString(16).toUpperCase().padStart(3, "0")}</span>`;
+      const hexCells = [];
+      const ascCells = [];
       for (let i = 0; i < 16; i++) {
         const off = r * 16 + i;
         if (off >= b.length) break;
         const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
-        out += `<span class="ft-hexb fb-hb ${fld ? "f-" + clsOf(fld.name) : ""}" data-o="${off}"
-          title="${fld ? esc(translate(fld.name)) + " = " + esc(String(fld.value)) : ""}">${b[off].toString(16).toUpperCase().padStart(2, "0")}</span>`;
+        const dim = b[off] === 0 ? " z" : "";
+        hexCells.push(`<span class="ft-hexb fb-hb${dim} ${fld ? "f-" + clsOf(fld.name) : ""}" data-o="${off}" data-inspect="n:${b[off]}"
+          title="${fld ? esc(translate(fld.name)) + " = " + esc(String(fld.value)) : ""}">${b[off].toString(16).toUpperCase().padStart(2, "0")}</span>`);
+        if (i === 7) hexCells.push(" ");
+        const ch = b[off] >= 32 && b[off] < 127 ? String.fromCharCode(b[off]) : ".";
+        ascCells.push(`<span data-inspect="c:${b[off]}"${b[off] === 0 ? ' class="z"' : ""}>${esc(ch)}</span>`);
       }
+      const offTxt = `0x${(r * 16).toString(16).toUpperCase().padStart(3, "0")}`;
+      lines.push(`<div class="ft-hexline"><span class="ft-hexoff" data-inspect="n:${offTxt}">${offTxt}</span>  ${hexCells.join(" ")}  <span class="ft-hexasc">${ascCells.join("")}</span></div>`);
     }
-    return `<div class="ft-hex">${out}</div>`;
+    return `<div class="ft-hex">${lines.join("")}</div>`;
   }
   /* Field names/notes come from the backend as zh display strings; en falls
      back to the i18n dictionary. note_t/note_a is the dynamic-note template. */
