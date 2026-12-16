@@ -298,7 +298,7 @@ def _handle_raw(sess: "_RawInputSession", lparam: int) -> None:
     if n == 0xFFFFFFFF or n < 40:
         return
     dev_type = int.from_bytes(buf.raw[0:4], "little")
-    ts = time.strftime("%H:%M:%S")
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S")
     if dev_type == RIM_TYPEMOUSE:
         us_flags = int.from_bytes(buf.raw[24:26], "little")
         button_flags = int.from_bytes(buf.raw[28:30], "little")

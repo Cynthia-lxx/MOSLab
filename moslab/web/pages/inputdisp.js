@@ -196,7 +196,7 @@ export async function mount(el) {
       div.className = "id-raw-ev row-in";
       div.style.animationDelay = `${Math.min(delayIdx, 16) * 20}ms`;
       div.dataset.seq = ev.seq;
-      div.innerHTML = `<span class="id-raw-ts mono">${esc(ev.ts)}</span>` + rawRow(ev);
+      div.innerHTML = `<span class="id-raw-ts mono">${esc(ev.ts.length > 8 ? ev.ts.slice(11, 19) : ev.ts)}</span>` + rawRow(ev);
       return div;
     }
 
