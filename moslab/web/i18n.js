@@ -50,6 +50,7 @@ const DICTS = {
     "fs.fslayout.sub": "文件实现并排模拟，LFS 清理器与 i-node 走表。",
 
     "nav.sim": "模拟",
+    "nav.sim.calc": "计算器",
 
     "nav.io": "I/O",
     "nav.io.clock": "时钟与定时",
@@ -909,6 +910,7 @@ const DICTS = {
     "fs.fileattr.sub": "File metadata, named streams, hard links and MFT record dissection.",
 
     "nav.sim": "Simulations",
+    "nav.sim.calc": "Calculator",
 
     "pt.processes.title": "Processes",
     "pt.processes.sub": "Enumerate processes, threads, and jobs.",
@@ -1641,6 +1643,17 @@ const DICTS = {
     "来自 PE 分析器的动态导出（按路径加载 {info}）": "Dynamic export from PE analyzer (loaded by path {info})",
     "来自 PE 分析器的动态导出（{info}，需在导出库中）": "Dynamic export from PE analyzer ({info}; must be in the export library)",
     "计算器": "Calculator",
+    "CalcManager 命令状态机语义": "CalcManager command state-machine semantics",
+    "CalcManager 语义的标准与程序员计算器": "Standard and programmer calculator with CalcManager semantics",
+    "标准": "Standard",
+    "位宽": "Width",
+    "历史": "History",
+    "暂无记录": "No entries",
+    "点击回填结果": "Click to reuse the result",
+    "点击复制": "Click to copy",
+    "除数为零": "Cannot divide by zero",
+    "无效输入": "Invalid input",
+    "溢出": "Overflow",
     "程序员": "Programmer",
     "日期 / 时间": "Date / Time",
     "除以零": "Division by zero",

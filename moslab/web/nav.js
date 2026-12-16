@@ -116,6 +116,7 @@ export const NAV_TREE = [
       { route: "fatsim", ico: "arrows-exchange", labelKey: "nav.fs.fatsim", sim: true },
       { route: "armsched", ico: "arrows-horizontal", labelKey: "nav.io.armsched", sim: true },
       { route: "banker", ico: "coins", labelKey: "nav.dl.banker", sim: true },
+      { route: "calc", ico: "calculator", labelKey: "nav.sim.calc", sim: true },
     ],
   },
   {

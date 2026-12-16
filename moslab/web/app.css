@@ -4966,3 +4966,78 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .fa-tr.bk3-row { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
 .bk3-paths { display: flex; gap: 16px; flex-wrap: wrap; }
 .bk3-path { flex: 1 1 240px; min-height: 60px; }
+
+/* ---------- calculator (calcpage) ---------- */
+
+.cp-shell { display: flex; gap: 14px; align-items: stretch; }
+.cp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.cp-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* programmer-only options: quick fade-in on reveal */
+.cp-progopts { display: flex; gap: 6px; align-items: center; opacity: 0; visibility: hidden;
+  transform: translateY(-3px);
+  transition: opacity calc(140ms * var(--motion-scale, 1)) ease-out,
+              transform calc(140ms * var(--motion-scale, 1)) ease-out,
+              visibility 0s linear calc(140ms * var(--motion-scale, 1)); }
+.cp-progopts.show { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.cp-bits { padding: 4px 8px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
+  border: 1px solid var(--ui-border, #333); border-radius: 5px; font-size: 12px; cursor: pointer; }
+.cp-bits:focus { border-color: var(--ui-accent); outline: none; }
+
+.cp-expr { min-height: 17px; text-align: right; font-family: var(--moslab-font-mono, monospace);
+  font-size: 12px; color: var(--ui-text-muted, #888); white-space: nowrap; overflow-x: auto; }
+.cp-display { text-align: right; font-family: var(--moslab-font-mono, monospace);
+  font-size: 26px; font-weight: 600; padding: 6px 12px; min-height: 46px;
+  border: 1px solid var(--ui-border, #333); border-radius: 8px;
+  background: var(--ui-surface-sunken, #111); white-space: nowrap; overflow-x: auto;
+  cursor: copy; user-select: none;
+  transition: background-color calc(140ms * var(--motion-scale, 1)) ease,
+              border-color calc(140ms * var(--motion-scale, 1)) ease; }
+.cp-display.cp-err { color: #d65454; border-color: #d6545488; cursor: default; }
+.cp-flash { animation: cp-in calc(140ms * var(--motion-scale, 1)) ease-out; }
+@keyframes cp-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.cp-memrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 26px; }
+.cp-memrow .as-btn { padding: 2px 9px; font-size: 11.5px; font-family: var(--moslab-font-mono, monospace); }
+.cp-memvals { font-size: 12px; color: var(--ui-text-muted, #888); margin-left: 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.cp-keypad { display: flex; flex-direction: column; gap: 6px; user-select: none; }
+.cp-row { display: grid; gap: 6px; }
+.cp-row.cp-4 { grid-template-columns: repeat(4, 1fr); }
+.cp-row.cp-6 { grid-template-columns: repeat(6, 1fr); }
+.cp-key { padding: 9px 0; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
+  border: 1px solid var(--ui-border, #333); border-radius: 7px; font-size: 13.5px;
+  font-family: var(--moslab-font-mono, monospace); cursor: pointer;
+  transition: background-color calc(120ms * var(--motion-scale, 1)) ease,
+              border-color calc(120ms * var(--motion-scale, 1)) ease,
+              color calc(120ms * var(--motion-scale, 1)) ease,
+              transform calc(120ms * var(--motion-scale, 1)) ease; }
+.cp-key:hover { background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface, #1c1c1c));
+  border-color: var(--ui-accent); }
+.cp-key:active { transform: scale(0.96); }
+.cp-key.op { color: var(--ui-accent); }
+.cp-key.fn { font-size: 12px; color: var(--ui-text-muted, #999); }
+.cp-key.eq { background: color-mix(in srgb, var(--ui-accent) 26%, var(--ui-surface, #1c1c1c)); }
+.cp-key.cp-dis { opacity: 0.3; pointer-events: none; }
+
+.cp-history { flex: 0 0 230px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cp-hist-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.cp-hist-head .as-btn { padding: 2px 9px; font-size: 11.5px; }
+.cp-hist-list { flex: 1; max-height: 430px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.cp-hist-item { padding: 5px 9px; border: 1px solid var(--ui-border, #333); border-radius: 6px;
+  cursor: pointer; transition: border-color calc(120ms * var(--motion-scale, 1)) ease,
+                              background-color calc(120ms * var(--motion-scale, 1)) ease; }
+.cp-hist-item:hover { border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+.cp-hist-item .cp-flash { animation: cp-in calc(140ms * var(--motion-scale, 1)) ease-out; }
+.cp-hist-e { font-size: 11px; color: var(--ui-text-muted, #888); font-family: var(--moslab-font-mono, monospace);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-hist-r { font-size: 13.5px; font-family: var(--moslab-font-mono, monospace); text-align: right;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-empty { color: var(--ui-text-muted, #888); font-size: 12px; padding: 8px 2px; }
+
+@media (max-width: 760px) {
+  .cp-shell { flex-direction: column; }
+  .cp-history { flex: none; }
+  .cp-hist-list { max-height: 180px; }
+}
