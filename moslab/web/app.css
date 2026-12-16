@@ -2675,7 +2675,77 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   flex: 1; min-width: 0; min-height: 0;
   display: flex; flex-direction: column; gap: 10px;
 }
-.as-right { flex: 0 0 380px; min-width: 0; min-height: 0; display: flex; }
+.as-right {
+  flex: 0 0 380px; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; gap: 8px;
+}
+/* right column tab strip: hex preview / strings / bookmarks */
+.as-tabs { display: flex; gap: 4px; flex: 0 0 auto; }
+.as-tab {
+  border: 1px solid color-mix(in srgb, var(--ui-border, #333) 70%, transparent);
+  background: transparent; color: var(--ui-text-muted, #999);
+  font-size: 12px; padding: 3px 12px; border-radius: 7px; cursor: pointer;
+  transition: color 140ms var(--ease-out, ease-out), border-color 140ms var(--ease-out, ease-out),
+              background-color 140ms var(--ease-out, ease-out);
+}
+.as-tab:hover { color: var(--ui-text, #ccc); }
+.as-tab.on {
+  color: var(--ui-accent); border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+}
+.as-tabpanes { flex: 1; min-height: 0; display: flex; }
+.as-pane { display: none; flex: 1; min-height: 0; flex-direction: column; gap: 8px; min-width: 0; }
+.as-pane.on { display: flex; animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out); }
+.as-pane.out { opacity: 0; transition: opacity calc(70ms * var(--motion-scale, 1)) ease-out; }
+.as-pane .ipc-controls { flex: 0 0 auto; }
+.as-analysis { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.as-an-out { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.as-an-band { width: 100%; height: 26px; border-radius: 5px; display: block;
+  border: 1px solid color-mix(in srgb, var(--ui-border, #333) 60%, transparent);
+  animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out); }
+.as-an-meta { font-size: 11px; color: var(--ui-text-muted, #999); }
+.as-an-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.as-an-chip {
+  font-size: 10.5px; padding: 1px 8px; border-radius: 7px;
+  animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out) backwards;
+}
+.as-an-chip.text { background: color-mix(in srgb, #3fb26f 18%, transparent); color: #3fb26f; }
+.as-an-chip.similar { background: color-mix(in srgb, #8b949e 18%, transparent); color: #a0a6ad; }
+.as-st-out { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.as-st-meta { padding: 2px 0; }
+.as-st {
+  display: flex; gap: 8px; align-items: baseline; font-size: 11.5px; cursor: pointer;
+  padding: 1px 6px; border-radius: 5px;
+  animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out) backwards;
+  transition: background-color 140ms var(--ease-out, ease-out);
+}
+.as-st:hover { background: var(--ui-hover, rgba(255, 255, 255, 0.05)); }
+.as-st .enc {
+  flex: none; font-size: 10px; padding: 0 6px; border-radius: 6px;
+  background: color-mix(in srgb, var(--ui-accent) 14%, transparent); color: var(--ui-accent);
+}
+.as-st .off { flex: none; color: var(--ui-text-muted, #888); }
+.as-st .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-mk-out { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.as-mk {
+  display: flex; gap: 8px; align-items: center; font-size: 12px;
+  padding: 3px 6px; border-radius: 6px;
+  animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out) backwards;
+}
+.as-mk .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.as-mk .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
+.as-mk .ad { color: var(--ui-text-muted, #999); font-size: 11px; }
+.as-mk .sz { color: var(--ui-text-muted, #888); font-size: 11px; }
+.as-mk .ops { margin-left: auto; display: flex; gap: 4px; }
+.as-mk-palette { display: flex; gap: 4px; }
+.as-mk-color {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+  padding: 0; transition: border-color 140ms var(--ease-out, ease-out), transform 140ms var(--ease-out, ease-out);
+}
+.as-mk-color.on { border-color: var(--ui-text, #ccc); }
+.as-mk-color:hover { transform: scale(1.15); }
+.as-stale { color: var(--ui-text-muted, #888); animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) ease-out; }
+
 .as-hex {
   flex: 1; min-width: 0; min-height: 0; overflow: auto;
   background: var(--ui-surface, #161616);

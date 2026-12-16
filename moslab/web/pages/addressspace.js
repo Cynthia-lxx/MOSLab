@@ -71,7 +71,56 @@ export async function mount(el) {
         <!-- The sentinel is created dynamically by installSentinel and attached into .as-regions (must be re-attached after innerHTML rewrites); no static copy in the template -->
       </section>
       <aside class="as-right">
-        <div id="as-hex" class="as-hex"><p class="table-meta">${translate("点击左侧可读区域查看内容预览")}</p></div>
+        <div class="as-tabs" role="tablist">
+          <button type="button" class="as-tab on" data-tab="hex">${translate("内容预览")}</button>
+          <button type="button" class="as-tab" data-tab="strings">${translate("字符串")}</button>
+          <button type="button" class="as-tab" data-tab="marks">${translate("书签")}</button>
+        </div>
+        <div class="as-tabpanes">
+          <div class="as-pane on" data-pane="hex">
+            <div id="as-hex" class="as-hex"><p class="table-meta">${translate("点击左侧可读区域查看内容预览")}</p></div>
+            <div class="as-analysis">
+              <div class="ipc-controls">
+                <span class="ipc-strat-label">${translate("采样")}</span>
+                <select id="as-an-size" class="ipc-speed">
+                  <option value="262144">256 KiB</option>
+                  <option value="1048576" selected>1 MiB</option>
+                  <option value="4194304">4 MiB</option>
+                </select>
+                <button id="as-an-go" type="button" class="as-btn"
+                        data-tip="${translate("对选中区域分块计算熵与字节类型，明文与相似字节段自动标注")}">${translate("分析")}</button>
+              </div>
+              <div id="as-an-out" class="as-an-out"></div>
+            </div>
+          </div>
+          <div class="as-pane" data-pane="strings">
+            <div class="ipc-controls">
+              <span class="ipc-strat-label">${translate("最短长度")}</span>
+              <input id="as-st-len" class="mono ipc-term" type="number" value="5" min="2" max="64">
+              <label class="as-st-opt"><input type="checkbox" class="as-st-enc" value="ascii" checked> ASCII</label>
+              <label class="as-st-opt"><input type="checkbox" class="as-st-enc" value="utf8" checked> UTF-8</label>
+              <label class="as-st-opt"><input type="checkbox" class="as-st-enc" value="utf16le" checked> UTF-16LE</label>
+              <label class="as-st-opt"><input type="checkbox" class="as-st-enc" value="utf16be"> UTF-16BE</label>
+              <select id="as-st-size" class="ipc-speed">
+                <option value="65536">64 KiB</option>
+                <option value="262144" selected>256 KiB</option>
+                <option value="1048576">1 MiB</option>
+              </select>
+              <button id="as-st-go" type="button" class="as-btn"
+                      data-tip="${translate("从选中区域提取可打印字符串，UTF-8 完整序列校验")}">${translate("扫描")}</button>
+            </div>
+            <div id="as-st-out" class="as-st-out"></div>
+          </div>
+          <div class="as-pane" data-pane="marks">
+            <div class="ipc-controls">
+              <input id="as-mk-name" class="ipc-term" type="text" placeholder="${translate("名称")}"
+                     title="${translate("书签标注当前选中区域的起始地址")}">
+              <span id="as-mk-palette" class="as-mk-palette"></span>
+              <button id="as-mk-add" type="button" class="as-btn">${translate("添加")}</button>
+            </div>
+            <div id="as-mk-out" class="as-mk-out"></div>
+          </div>
+        </div>
       </aside>
     </div>
     <div id="as-loading" class="as-loading"><ui-spinner></ui-spinner></div>
@@ -84,6 +133,26 @@ export async function mount(el) {
   const regionsEl = el.querySelector("#as-regions");
   const hexEl = el.querySelector("#as-hex");
 
+  /* ---- right column tabs (swap animation: out fast, in slower) ---- */
+  const panes = el.querySelectorAll(".as-pane");
+  el.querySelectorAll(".as-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      if (tab.classList.contains("on")) return;
+      el.querySelectorAll(".as-tab").forEach((x) => x.classList.remove("on"));
+      tab.classList.add("on");
+      panes.forEach((p) => {
+        const on = p.dataset.pane === tab.dataset.tab;
+        p.classList.remove("out", "on");
+        if (on) {
+          p.classList.add("out");
+          setTimeout(() => { p.classList.remove("out"); p.classList.add("on"); }, 70);
+        }
+      });
+    });
+  });
+  const switchTab = (name) =>
+    el.querySelector(`.as-tab[data-tab="${name}"]`)?.click();
+
   /* ---- taskmgr-style process picker (shared component; search/sort/friendly names load progressively) ---- */
   const picker = createProcPicker({
     host: el.querySelector("#as-picker"),
@@ -91,12 +160,14 @@ export async function mount(el) {
     onPick: (pid, name) => {
       targetPid = pid;
       targetName = name;
+      renderMarks();
       loadAll(true);
     },
     onLoaded: () => {
       const t = picker.getTarget();
       targetPid = t.pid;
       targetName = t.name;
+      renderMarks();
       loadAll();
     },
   });
@@ -157,7 +228,7 @@ export async function mount(el) {
       : "";
     const pt = row.protect.replace("+", "");
     return `
-      <tr${modSend} class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-rd="${row.readable ? 1 : 0}">
+      <tr${modSend} class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-size="${row.size}" data-rd="${row.readable ? 1 : 0}">
         <td class="mono" data-inspect="a:${row.base}"
             data-handoff="${esc(JSON.stringify({ type: "vaddr", payload: { addr: row.base } }))}">${esc(row.base)}</td>
         <td data-inspect="s:${row.size}">${esc(row.size_h)}</td>
@@ -173,7 +244,7 @@ export async function mount(el) {
     tr.addEventListener("click", () => {
       regionsEl.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
       tr.classList.add("sel");
-      loadHex(tr.dataset.addr);
+      loadHex(tr.dataset.addr, Number(tr.dataset.size) || 0);
     });
   }
 
@@ -296,6 +367,256 @@ export async function mount(el) {
       <div class="as-hexbody">${rows.join("")}</div>`;
   }
 
+  /* ---- right column shared state: current hex base/size drives analysis, strings and bookmarks ---- */
+  let hexBase = null;
+  let hexSize = 0;
+  let anStale = true;
+  let stStale = true;
+
+  function renderHex(d) {
+    const bytes = d.hex ? d.hex.split(" ").map((x) => parseInt(x, 16)) : [];
+    const base = parseInt(d.addr, 16);
+    hexBase = base;
+    anStale = true;
+    stStale = true;
+    const lines = [];
+    for (let i = 0; i < bytes.length; i += 8) {
+      const line = bytes.slice(i, i + 8);
+      // 8 bytes per line: fits the right column's width; zero bytes dimmed
+      const hexPart = line
+        .map((b) => `<span${b === 0 ? ' class="z"' : ""}>${b.toString(16).padStart(2, "0")}</span>`)
+        .join(" ");
+      // ascii column inspectable per character (data-inspect carries the real byte value; non-printables show a placeholder dot)
+      const asc = line.map((b) => {
+        const ch = b >= 32 && b < 127 ? String.fromCharCode(b) : ".";
+        return `<span data-inspect="c:${b}">${esc(ch)}</span>`;
+      }).join("");
+      const off = (base + i).toString(16).padStart(12, "0");
+      const tint = bookmarkTint(base + i, 8);
+      const style = tint ? ` style="background: ${tint}"` : "";
+      lines.push(`<div class="as-hexline"${style}><span class="off" data-inspect="a:0x${off}">${off}</span>  <span class="hx">${hexPart}</span>  <span class="asc">${asc}</span></div>`);
+    }
+    hexEl.innerHTML = `
+      <div class="as-hexhead"><span data-inspect="a:${esc(d.addr)}">${esc(d.addr)}</span> · ${d.len} ${translate("字节")} · ${translate("可打印比 {r}", { r: d.printable_ratio })}</div>
+      <div class="as-hexbody">${lines.join("")}</div>`;
+  }
+
+  /* ---- bookmarks (per-pid, localStorage JSON) ---- */
+  const BK_KEY = "moslab-as-bookmarks";
+  const BK_COLORS = ["#e5534b", "#3fb26f", "#58a6ff", "#d29922", "#bc8cff", "#f0883e"];
+  let bkColor = BK_COLORS[0];
+  let bkSeq = 0;
+
+  const loadBkMap = () => {
+    try { return JSON.parse(localStorage.getItem(BK_KEY) || "{}"); } catch { return {}; }
+  };
+  const saveBkMap = (m) => localStorage.setItem(BK_KEY, JSON.stringify(m));
+  const bookmarksOf = () => (loadBkMap()[targetPid] || []);
+
+  /* alpha-over composite of bookmark colors covering [addr, addr+len) */
+  function bookmarkTint(addr, len) {
+    let r = 0, g = 0, b = 0, a = 0;
+    for (const bk of bookmarksOf()) {
+      const s = parseInt(bk.addr, 16), e = s + (bk.len || 4096);
+      if (addr + len <= s || e <= addr) continue;
+      const c = bk.rgb;
+      const da = 0.30 * (1 - a);
+      r = Math.round(c.r * da + r * a); g = Math.round(c.g * da + g * a); b = Math.round(c.b * da + b * a);
+      a = da + a;
+    }
+    return a > 0 ? `rgba(${r},${g},${b},${a.toFixed(3)})` : null;
+  }
+
+  function hexToRgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+  }
+
+  function renderMarks() {
+    const out = el.querySelector("#as-mk-out");
+    const list = bookmarksOf();
+    if (!list.length) {
+      out.innerHTML = `<p class="table-meta">${translate("无书签")}</p>`;
+      return;
+    }
+    out.innerHTML = list.map((bk, i) => `
+      <div class="as-mk row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms">
+        <span class="dot" style="background: ${bk.color}"></span>
+        <span class="nm" title="${esc(bk.name)}">${esc(bk.name)}</span>
+        <span class="mono ad" data-inspect="a:${esc(bk.addr)}">${esc(bk.addr)}</span>
+        <span class="mono sz">${esc(humanLen(bk.len))}</span>
+        <span class="ops">
+          <button type="button" class="as-btn" data-mk-go="${bk.id}" data-tip="${translate("把内容预览切到书签地址")}">${translate("定位")}</button>
+          <button type="button" class="as-btn" data-mk-del="${bk.id}" data-tip="${translate("删除这条书签")}">${translate("删除")}</button>
+        </span>
+      </div>`).join("");
+  }
+
+  function humanLen(n) {
+    if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MiB`;
+    if (n >= 1024) return `${(n / 1024).toFixed(1)} KiB`;
+    return `${n} B`;
+  }
+
+  el.querySelector("#as-mk-palette").innerHTML = BK_COLORS.map((c, i) =>
+    `<button type="button" class="as-mk-color${i === 0 ? " on" : ""}" data-color="${c}"
+             style="background: ${c}" aria-label="${c}"></button>`).join("");
+  el.querySelector("#as-mk-palette").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-color]");
+    if (!b) return;
+    el.querySelectorAll(".as-mk-color").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    bkColor = b.dataset.color;
+  });
+  el.querySelector("#as-mk-add").addEventListener("click", () => {
+    if (!hexBase) {
+      el.querySelector("#as-mk-name").placeholder = translate("先选中一个区域");
+      return;
+    }
+    const name = el.querySelector("#as-mk-name").value.trim()
+      || `mark ${String(++bkSeq).padStart(2, "0")}`;
+    const m = loadBkMap();
+    (m[targetPid] = m[targetPid] || []).push({
+      id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`,
+      addr: `0x${hexBase.toString(16).toUpperCase().padStart(12, "0")}`,
+      len: hexSize || 4096,
+      name,
+      color: bkColor,
+      rgb: hexToRgb(bkColor),
+    });
+    saveBkMap(m);
+    el.querySelector("#as-mk-name").value = "";
+    renderMarks();
+    // re-tint the visible hex lines
+    if (hexBase) {
+      const addr = `0x${hexBase.toString(16).toUpperCase().padStart(12, "0")}`;
+      loadHex(addr, hexSize);
+    }
+  });
+  el.querySelector("#as-mk-out").addEventListener("click", (e) => {
+    const go = e.target.closest("[data-mk-go]");
+    const del = e.target.closest("[data-mk-del]");
+    if (go) {
+      const bk = bookmarksOf().find((x) => x.id === go.dataset.mkGo);
+      if (bk) { loadHex(bk.addr, bk.len); switchTab("hex"); }
+    } else if (del) {
+      const m = loadBkMap();
+      m[targetPid] = (m[targetPid] || []).filter((x) => x.id !== del.dataset.mkDel);
+      saveBkMap(m);
+      renderMarks();
+    }
+  });
+
+  /* ---- region analysis: chunked entropy band + auto annotations ---- */
+  function drawEntropyBand(canvas, chunks, annotations, chunkBytes) {
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    const total = chunks.length;
+    const cellW = Math.max(1, w / total);
+    chunks.forEach((ch, i) => {
+      // ImHex minimap hue rule: hue = entropy/8/0.75 (clamped to the wheel)
+      const hue = Math.min(360, (ch.entropy / 8) / 0.75 * 360);
+      ctx.fillStyle = `hsl(${hue}, 65%, 52%)`;
+      ctx.fillRect(i * cellW, 0, Math.max(1, cellW), h - 4);
+    });
+    // annotations as underline strokes: green for text, gray for similar bytes
+    for (const ann of annotations) {
+      const a0 = ann.off / chunkBytes, a1 = (ann.off + ann.len) / chunkBytes;
+      ctx.fillStyle = ann.kind === "text" ? "#3fb26f" : "#8b949e";
+      ctx.fillRect(a0 * cellW, h - 3, Math.max(1, (a1 - a0) * cellW), 3);
+    }
+  }
+
+  function renderAnalysis(r) {
+    const out = el.querySelector("#as-an-out");
+    const annChips = r.annotations.slice(0, 16).map((ann, i) => `
+      <span class="as-an-chip row-in ${ann.kind}" style="animation-delay: ${Math.min(i, 16) * 20}ms"
+            title="${esc(`0x${(parseInt(r.addr, 16) + ann.off).toString(16).toUpperCase()} +${humanLen(ann.len)}`)}">
+        ${ann.kind === "text" ? translate("纯文本") : translate("相似字节")}
+      </span>`).join("");
+    out.innerHTML = `
+      <canvas class="as-an-band" width="356" height="26"></canvas>
+      <div class="as-an-meta mono">${translate("平均熵 {v}", { v: r.avg_entropy })}
+        · ${translate("峰值 {v}", { v: r.peak.entropy })}
+        · ${translate("谷值 {v}", { v: r.low.entropy })}
+        · ${humanLen(r.sampled)}${r.truncated ? " · " + translate("已截断采样") : ""}</div>
+      ${annChips ? `<div class="as-an-chips">${annChips}</div>` : ""}`;
+    drawEntropyBand(out.querySelector("canvas"), r.chunks, r.annotations, r.chunk);
+  }
+
+  el.querySelector("#as-an-go").addEventListener("click", async () => {
+    if (!hexBase) {
+      el.querySelector("#as-an-out").innerHTML =
+        `<p class="table-meta">${translate("先选中一个区域")}</p>`;
+      return;
+    }
+    anStale = false;
+    const out = el.querySelector("#as-an-out");
+    const btn = el.querySelector("#as-an-go");
+    btn.disabled = true;
+    out.innerHTML = `<ui-spinner></ui-spinner>`;
+    try {
+      const r = await apiGet(`/api/addrspace/analyze?pid=${targetPid}&addr=${hexBase.toString(16)}&max_bytes=${el.querySelector("#as-an-size").value}`);
+      renderAnalysis(r);
+    } catch (err) {
+      out.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* ---- strings panel ---- */
+  el.querySelector("#as-st-go").addEventListener("click", async () => {
+    if (!hexBase) {
+      el.querySelector("#as-st-out").innerHTML =
+        `<p class="table-meta">${translate("先选中一个区域")}</p>`;
+      return;
+    }
+    stStale = false;
+    const out = el.querySelector("#as-st-out");
+    const btn = el.querySelector("#as-st-go");
+    btn.disabled = true;
+    out.innerHTML = `<ui-spinner></ui-spinner>`;
+    const encs = {};
+    el.querySelectorAll(".as-st-enc").forEach((c) => { encs[c.value] = c.checked; });
+    try {
+      const q = new URLSearchParams({
+        pid: targetPid,
+        addr: hexBase.toString(16),
+        max_bytes: el.querySelector("#as-st-size").value,
+        min_length: el.querySelector("#as-st-len").value,
+        ascii: encs.ascii, utf8: encs.utf8, utf16le: encs.utf16le, utf16be: encs.utf16be,
+      });
+      const r = await apiGet(`/api/addrspace/strings?${q}`);
+      if (!r.items.length) {
+        out.innerHTML = `<p class="table-meta">${translate("没有匹配的字符串")}</p>`;
+        return;
+      }
+      out.innerHTML =
+        `<div class="as-st-meta mono table-meta">${translate("{n} 条", { n: r.items.length })}${r.truncated_results ? " · " + translate("已达上限") : ""}${r.truncated_scan ? " · " + translate("已截断采样") : ""}</div>`
+        + r.items.map((it, i) => `
+          <div class="as-st row-in mono" style="animation-delay: ${Math.min(i, 16) * 20}ms"
+               data-off="${it.off}" role="button" tabindex="0"
+               title="${esc(`0x${(parseInt(r.addr, 16) + it.off).toString(16).toUpperCase()}`)}">
+            <span class="enc">${esc(it.enc)}</span>
+            <span class="off">+${it.off}</span>
+            <span class="tx">${esc(it.text)}</span>
+          </div>`).join("");
+    } catch (err) {
+      out.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  el.querySelector("#as-st-out").addEventListener("click", (e) => {
+    const row = e.target.closest(".as-st[data-off]");
+    if (!row || !hexBase) return;
+    const addr = `0x${(hexBase + Number(row.dataset.off)).toString(16).toUpperCase().padStart(12, "0")}`;
+    loadHex(addr, hexSize);
+    switchTab("hex");
+  });
+
   /* ---- Data loading ---- */
   // General convention: assembleOnce plays the assemble animation only on the first load after
   // page mount (the three framed panels fly in as blocks + border drawing); afterwards, target
@@ -319,7 +640,18 @@ export async function mount(el) {
     }
   }
 
-  function loadHex(addr) {
+  function loadHex(addr, size = 0) {
+    const nb = parseInt(addr, 16);
+    // region switched: previous analysis/strings results become stale
+    if (hexBase !== null && hexBase !== nb) {
+      const note = `<p class="table-meta as-stale">${translate("区域已切换，结果为上一次采样")}</p>`;
+      const anOut = el.querySelector("#as-an-out");
+      const stOut = el.querySelector("#as-st-out");
+      if (!anStale && anOut.firstElementChild) anOut.insertAdjacentHTML("afterbegin", note);
+      if (!stStale && stOut.firstElementChild) stOut.insertAdjacentHTML("afterbegin", note);
+    }
+    hexBase = nb;
+    hexSize = size || 0;
     hexEl.innerHTML = `<ui-spinner></ui-spinner>`;
     apiGet(`/api/addrspace/hex?pid=${targetPid}&addr=${addr}&length=${HEX_LEN}`).then(renderHex).catch((err) => {
       hexEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
@@ -343,6 +675,7 @@ export async function mount(el) {
   // Deep link carries a pid directly: don't wait for the process list, fetch data by pid first (progressive readiness)
   if (deepPid) {
     targetPid = deepPid;
+    renderMarks();
     loadAll();
   }
 }

@@ -4,7 +4,8 @@ from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 
 from moslab.core.addrspace import (hex_preview, list_processes, locate,
-                                   module_info, regions, summary)
+                                   module_info, region_analysis, regions,
+                                   strings_scan, summary)
 from moslab.core.errors import MoslabError
 
 router = APIRouter()
@@ -54,3 +55,17 @@ def get_module_file(pid: int = Query(...), base: str = Query(...)):
     # Whitelist: only module files already loaded by the target process
     info = module_info(pid, _parse_hex(base, "base"))
     return FileResponse(info["path"], filename=info["name"])
+
+
+@router.get("/analyze")
+def get_analyze(pid: int = Query(...), addr: str = Query(...), max_bytes: int = 1024 * 1024):
+    # bounded sample + explicit trigger (frontend button); heavy read loops live here
+    return region_analysis(pid, _parse_hex(addr, "address"), max_bytes)
+
+
+@router.get("/strings")
+def get_strings(pid: int = Query(...), addr: str = Query(...), max_bytes: int = 256 * 1024,
+                min_length: int = 5, ascii: bool = True, utf8: bool = True,
+                utf16le: bool = True, utf16be: bool = False):
+    return strings_scan(pid, _parse_hex(addr, "address"), max_bytes, min_length,
+                        ascii, utf8, utf16le, utf16be)

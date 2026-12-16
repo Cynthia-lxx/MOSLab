@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import math
 import os
 import string
 import threading
@@ -453,3 +454,342 @@ def _human(n: int) -> str:
             return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
         n /= 1024
     return f"{n:.1f} TB"
+
+
+# ---- ImHex-style region analysis (chunked entropy + byte-type distribution +
+#      auto annotations; plugins/builtin diagrams.hpp port, bounded sample) ----
+
+ANALYZE_MAX_BYTES = 4 * 1024 * 1024   # hard cap per call (frontend triggers explicitly)
+ANALYZE_CHUNK = 4096                  # bytes per chunk for entropy/type stats
+PLAINTEXT_RATIO = 0.95                # isgraph+isspace threshold for a "plain text" chunk
+SIMILAR_RATIO = 0.95                  # dominant single-byte threshold for a "similar bytes" chunk
+MERGE_TOLERANCE_CHUNKS = 32           # adjacent annotations merge across this chunk gap (ImHex)
+
+
+def _shannon_entropy(buf: bytes) -> float:
+    """Entropy in bits/byte, 0..8 (ImHex normalizes min(1, -entropy/8) later)."""
+    if not buf:
+        return 0.0
+    counts = [0] * 256
+    for b in buf:
+        counts[b] += 1
+    ent = 0.0
+    n = len(buf)
+    for c in counts:
+        if c:
+            p = c / n
+            ent -= p * math.log2(p)
+    return ent
+
+
+def _byte_class(buf: bytes) -> dict:
+    """Per-chunk byte-type ratios (0..1) + top-byte histogram entry. Classes
+    follow the ImHex byte-type diagram reduced to what matters for memory
+    regions."""
+    n = len(buf)
+    if not n:
+        return {}
+    letters = digits = punct = space = ctrl = high = zero = 0
+    hist = [0] * 256
+    for b in buf:
+        hist[b] += 1
+        if b == 0:
+            zero += 1
+        elif 0x20 <= b < 0x7F:
+            ch = chr(b)
+            if ch.isalpha():
+                letters += 1
+            elif ch.isdigit():
+                digits += 1
+            elif ch.isspace():
+                space += 1
+            else:
+                punct += 1
+        elif b == 0x7F or b < 0x20:
+            ctrl += 1
+        else:
+            high += 1
+    top_val = max(range(256), key=lambda v: hist[v])
+    return {
+        "letters": letters / n, "digits": digits / n, "punct": punct / n,
+        "space": space / n, "ctrl": ctrl / n, "high": high / n, "zero": zero / n,
+        "printable": (letters + digits + punct + space) / n,
+        "top_byte": top_val, "top_ratio": hist[top_val] / n,
+    }
+
+
+def _merge_annotations(flags: list, chunk_bytes: int) -> list:
+    """flags: per-chunk kind ('text' | 'similar:N' or None). Adjacent equal-kind
+    chunks merge, allowing gaps up to MERGE_TOLERANCE_CHUNKS (ImHex tolerance)."""
+    out = []
+    run_kind, run_start, run_end = None, 0, 0
+    gap = 0
+    for i, kind in enumerate(flags):
+        if kind is None:
+            gap += 1
+            if run_kind is not None and gap > MERGE_TOLERANCE_CHUNKS:
+                out.append((run_kind, run_start, run_end))
+                run_kind = None
+            continue
+        # normalize 'similar:0x00' -> keep dominant byte per run only if equal
+        if run_kind is not None and kind != run_kind and gap <= MERGE_TOLERANCE_CHUNKS:
+            out.append((run_kind, run_start, run_end))
+            run_kind = None
+        if run_kind is None:
+            run_kind, run_start = kind, i
+        run_end = i
+        gap = 0
+    if run_kind is not None:
+        out.append((run_kind, run_start, run_end))
+    ann = []
+    for kind, a, b in out:
+        if kind == "text":
+            ann.append({"off": a * chunk_bytes, "len": (b - a + 1) * chunk_bytes, "kind": "text"})
+        else:
+            ann.append({"off": a * chunk_bytes, "len": (b - a + 1) * chunk_bytes,
+                        "kind": "similar", "byte": int(kind.split(":")[1])})
+    return ann
+
+
+def _read_sample(h: int, addr: int, size: int, chunk: int) -> tuple[bytes, int]:
+    """Read up to size bytes chunk by chunk; unreadable holes are skipped
+    (per-chunk reads keep one bad subrange from killing the whole scan)."""
+    out = bytearray()
+    got_total = 0
+    buf = (ctypes.c_ubyte * chunk)()
+    got = ctypes.c_size_t(0)
+    for off in range(0, size, chunk):
+        n = min(chunk, size - off)
+        if k32.ReadProcessMemory(h, ctypes.c_void_p(addr + off), buf, n, ctypes.byref(got)):
+            out += bytes(buf[: got.value])
+            got_total += got.value
+        else:
+            out += b"\x00" * n   # placeholder keeps chunk offsets aligned
+    return bytes(out), got_total
+
+
+def region_analysis(pid: int, addr: int, max_bytes: int = 1024 * 1024) -> dict:
+    """Chunked Shannon entropy + byte-type distribution over one readable
+    region, with plaintext / similar-byte auto annotations (ImHex diagrams).
+    Read-only, bounded sample, explicit trigger from the frontend."""
+    max_bytes = max(ANALYZE_CHUNK, min(int(max_bytes), ANALYZE_MAX_BYTES))
+    h = _open(pid, PROCESS_VM_READ)
+    if not h:
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
+    try:
+        region = None
+        for mbi in _walk_regions(h, 0x7FFFFFFEFFFF):
+            base = mbi.BaseAddress or 0
+            if base <= addr < base + mbi.RegionSize:
+                region = mbi
+                break
+        if region is None or not _is_readable(region.Protect, region.State):
+            raise MoslabError("as_not_readable", "The target address is not in a readable region")
+        size = min(region.RegionSize - (addr - region.BaseAddress), max_bytes)
+        data, got = _read_sample(h, addr, size, ANALYZE_CHUNK)
+        chunks = []
+        flags = []
+        ent_sum = 0.0
+        peak = low = None
+        for off in range(0, got, ANALYZE_CHUNK):
+            block = data[off:off + ANALYZE_CHUNK]
+            ent = round(_shannon_entropy(block), 3)
+            cls = _byte_class(block)
+            chunks.append({"off": off, "entropy": ent,
+                           **{k: round(v, 3) for k, v in cls.items()
+                              if k not in ("top_byte", "top_ratio")}})
+            ent_sum += ent
+            if peak is None or ent > peak["entropy"]:
+                peak = {"off": off, "entropy": ent}
+            if low is None or ent < low["entropy"]:
+                low = {"off": off, "entropy": ent}
+            kind = None
+            if cls["printable"] >= PLAINTEXT_RATIO:
+                kind = "text"
+            elif cls["top_ratio"] >= SIMILAR_RATIO:
+                kind = f"similar:{cls['top_byte']}"
+            flags.append(kind)
+        return {
+            "addr": f"0x{addr:012X}",
+            "region_size": region.RegionSize,
+            "sampled": got,
+            "chunk": ANALYZE_CHUNK,
+            "truncated": got < region.RegionSize - (addr - region.BaseAddress),
+            "chunk_count": len(chunks),
+            "avg_entropy": round(ent_sum / max(1, len(chunks)), 3),
+            "peak": peak,
+            "low": low,
+            "chunks": chunks,
+            "annotations": _merge_annotations(flags, ANALYZE_CHUNK),
+        }
+    finally:
+        _close(h)
+
+
+# ---- strings extraction (ImHex view_find state machine port) ----
+
+STRINGS_MAX_BYTES = 4 * 1024 * 1024   # hard cap per call
+STRINGS_MAX_RESULTS = 512             # result cap (frontend pages visually)
+
+
+def _utf8_check(buf: bytes, i: int) -> int:
+    """Validate one UTF-8 sequence at buf[i]; returns (chars, len) or (0, 0).
+    Rejects overlong encodings, surrogates and > U+10FFFF (ImHex rules)."""
+    b0 = buf[i]
+    if b0 < 0x80:
+        return b0, 1
+    if 0xC2 <= b0 <= 0xDF:
+        cp, need = b0 & 0x1F, 1
+    elif 0xE0 <= b0 <= 0xEF:
+        cp, need = b0 & 0x0F, 2
+    elif 0xF0 <= b0 <= 0xF4:
+        cp, need = b0 & 0x07, 3
+    else:
+        return 0, 0
+    if i + need >= len(buf):
+        return 0, 0
+    for k in range(1, need + 1):
+        b = buf[i + k]
+        if b & 0xC0 != 0x80:
+            return 0, 0
+        cp = (cp << 6) | (b & 0x3F)
+    if need == 2 and cp < 0x800:
+        return 0, 0
+    if need == 3 and cp < 0x10000:
+        return 0, 0
+    if 0xD800 <= cp <= 0xDFFF or cp > 0x10FFFF:
+        return 0, 0
+    return cp, need + 1
+
+
+def _is_word_byte(b: int) -> bool:
+    """Character class for string candidates: printable ASCII plus tab."""
+    return (0x20 <= b < 0x7F) or b == 0x09
+
+
+def _scan_ascii(buf: bytes, min_length: int) -> list:
+    out = []
+    start = None
+    for i, b in enumerate(buf):
+        if _is_word_byte(b):
+            if start is None:
+                start = i
+        else:
+            if start is not None and i - start >= min_length:
+                out.append((start, i - start, "ascii"))
+            start = None
+    if start is not None and len(buf) - start >= min_length:
+        out.append((start, len(buf) - start, "ascii"))
+    return out
+
+
+def _scan_utf16(buf: bytes, min_length: int, little: bool) -> list:
+    """UTF-16 strings built from BMP units whose high byte is zero (ImHex
+    parity rule: LE odd bytes / BE even bytes must be 0x00)."""
+    out = []
+    n = len(buf) & ~1
+    i = 0
+    while i < n:
+        start = i
+        chars = 0
+        text = []
+        while i + 1 < n:
+            lo, hi = (buf[i], buf[i + 1]) if little else (buf[i + 1], buf[i])
+            if hi != 0 or not _is_word_byte(lo):
+                break
+            text.append(chr(lo))
+            chars += 1
+            i += 2
+        if chars >= min_length:
+            out.append((start, i - start, f"utf16{'le' if little else 'be'}", "".join(text)))
+        i = max(i, start) + 2
+    return out
+
+
+def _utf8_char_ok(cp: int) -> bool:
+    """Character class for UTF-8 string candidates: printable ASCII, tab,
+    or any codepoint at/above U+00A0 (real text; excludes C0/C1 controls)."""
+    return cp == 0x09 or 0x20 <= cp < 0x7F or cp >= 0xA0
+
+
+def _scan_utf8(buf: bytes, min_length: int) -> list:
+    out = []
+    i, n = 0, len(buf)
+    while i < n:
+        start = i
+        chars = 0
+        while i < n:
+            cp, size = _utf8_check(buf, i)
+            if not cp or not _utf8_char_ok(cp):
+                break
+            chars += 1
+            i += size
+        if chars >= min_length and i > start:
+            try:
+                out.append((start, i - start, "utf8", buf[start:i].decode("utf-8")))
+            except UnicodeDecodeError:
+                pass
+            i += 1   # the failing byte may start the next string; skip the terminator
+        else:
+            i = start + 1
+    return out
+
+
+def strings_scan(pid: int, addr: int, max_bytes: int = 256 * 1024, min_length: int = 5,
+                 ascii_: bool = True, utf8: bool = True, utf16le: bool = True,
+                 utf16be: bool = False) -> dict:
+    """Extract printable strings from one readable region (bounded sample,
+    ImHex find-state-machine rules). Read-only, explicit trigger."""
+    max_bytes = max(1024, min(int(max_bytes), STRINGS_MAX_BYTES))
+    min_length = max(2, min(int(min_length), 128))
+    h = _open(pid, PROCESS_VM_READ)
+    if not h:
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
+    try:
+        region = None
+        for mbi in _walk_regions(h, 0x7FFFFFFEFFFF):
+            base = mbi.BaseAddress or 0
+            if base <= addr < base + mbi.RegionSize:
+                region = mbi
+                break
+        if region is None or not _is_readable(region.Protect, region.State):
+            raise MoslabError("as_not_readable", "The target address is not in a readable region")
+        size = min(region.RegionSize - (addr - region.BaseAddress), max_bytes)
+        data, got = _read_sample(h, addr, size, ANALYZE_CHUNK)
+        results = []
+        if ascii_:
+            results.extend(_scan_ascii(data, min_length))
+        if utf8:
+            for off, ln, enc, text in _scan_utf8(data, min_length):
+                # skip pure-ASCII runs already covered by the ascii pass
+                if not ascii_ or not all(_is_word_byte(b) for b in data[off:off + ln]):
+                    results.append((off, ln, enc, text))
+        if utf16le:
+            results.extend(_scan_utf16(data, min_length, little=True))
+        if utf16be:
+            results.extend(_scan_utf16(data, min_length, little=False))
+        results.sort(key=lambda r: (r[0], r[1]))
+        seen = []
+        items = []
+        for off, ln, enc, *text in results[:STRINGS_MAX_RESULTS * 2]:
+            if any(a <= off < a + l for a, l in seen):
+                continue
+            seen.append((off, ln))
+            items.append({
+                "off": off,
+                "len": ln,
+                "enc": enc,
+                "text": (text[0] if text else data[off:off + ln].decode("latin-1")),
+            })
+            if len(items) >= STRINGS_MAX_RESULTS:
+                break
+        return {
+            "addr": f"0x{addr:012X}",
+            "sampled": got,
+            "truncated_scan": got < region.RegionSize - (addr - region.BaseAddress),
+            "truncated_results": len(results) > len(items),
+            "min_length": min_length,
+            "items": items,
+        }
+    finally:
+        _close(h)

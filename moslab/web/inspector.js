@@ -410,7 +410,98 @@ function renderHexBytes(raw) {
   rows += kvRow("ASCII", esc(ascii) + (rest > 0 ? suffix : ""), false);
   rows += kvRow("UTF-8 解码", utf8Text ? esc(utf8Text) + (rest > 0 ? suffix : "") : translate("非 UTF-8 序列"), false);
   rows += kvRow("十进制", `${shown.join(", ")}${suffix}`, false);
+  rows += hexTypeRows(shown);
   return rows;
+}
+
+/* ---- ImHex data-inspector type interpretations over the leading bytes ---- */
+
+function hexTypeRows(bytes) {
+  const n = bytes.length;
+  const uLE = (m, off = 0) => {
+    if (n < off + m) return null;
+    let v = 0n;
+    for (let i = 0; i < m; i++) v |= BigInt(bytes[off + i]) << BigInt(8 * i);
+    return v;
+  };
+  const uBE = (m, off = 0) => {
+    if (n < off + m) return null;
+    let v = 0n;
+    for (let i = 0; i < m; i++) v = (v << 8n) | BigInt(bytes[off + i]);
+    return v;
+  };
+  const signExt = (v, bits) => (v & (1n << BigInt(bits - 1)))
+    ? v - (1n << BigInt(bits)) : v;
+  const f32FromBits = (bits) => {
+    if (bits === null) return null;
+    const ab = new ArrayBuffer(4);
+    new Uint32Array(ab)[0] = Number(bits);
+    return new Float32Array(ab)[0];
+  };
+  const fmtF = (x) => !Number.isFinite(x) ? x.toString() : String(Number(x.toPrecision(8)));
+  let out = `<div class="insp-row col"><span class="k">${translate("类型解读")}</span><span class="v"></span></div>`;
+  const row = (label, val) => {
+    if (val) out += kvRow(label, val);
+  };
+
+  // u24/i24, u48/i48 (LE + BE)
+  for (const [bits, kind] of [[24, "u24 / i24"], [48, "u48 / i48"]]) {
+    const m = bits / 8;
+    if (n >= m) {
+      const le = uLE(m), be = uBE(m);
+      const mask = (1n << BigInt(bits)) - 1n;
+      row(kind + "（小端）", esc(`${le.toString(10)} / ${signExt(le & mask, bits).toString(10)}`));
+      row(kind + "（大端）", esc(`${be.toString(10)} / ${signExt(be, bits).toString(10)}`));
+    }
+  }
+  // bfloat16 / fp24 (LE + BE, exponent-aligned float32 reinterpretation)
+  if (n >= 2) row("bfloat16（小端）", esc(fmtF(f32FromBits(uLE(2) << 16n))));
+  if (n >= 3) row("fp24（小端）", esc(fmtF(f32FromBits(uLE(3) << 8n))));
+  if (n >= 2) row("bfloat16（大端）", esc(fmtF(f32FromBits(uBE(2) << 16n))));
+  if (n >= 3) row("fp24（大端）", esc(fmtF(f32FromBits(uBE(3) << 8n))));
+  // fixed point s15.16
+  if (n >= 4) {
+    const s32 = signExt(uLE(4), 32);
+    row("定点 s15.16（小端）", esc((Number(s32) / 65536).toString(10)));
+  }
+  // LEB128 (uleb128 / sleb128)
+  {
+    let v = 0n, shift = 0n, i = 0, done = false;
+    for (; i < Math.min(n, 10); i++) {
+      const b = bytes[i];
+      v |= BigInt(b & 0x7F) << shift;
+      shift += 7n;
+      if (!(b & 0x80)) { done = true; i += 1; break; }
+    }
+    if (done) {
+      let s = signExt(v, Number(shift) >= 64 ? 64 : Number(shift));
+      row("LEB128（uleb / sleb）", esc(`${v.toString(10)} / ${s.toString(10)}`));
+    }
+  }
+  // GUID (mixed endian: fields 1-3 little-endian, field 4 big-endian)
+  if (n >= 16) {
+    const h = (v, w) => v.toString(16).toUpperCase().padStart(w, "0");
+    const d4 = bytes.slice(8, 16).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
+    const guid = `${h(uLE(4), 8)}-${h(uLE(2, 4), 4)}-${h(uLE(2, 6), 4)}-${d4.slice(0, 4)}-${d4.slice(4)}`;
+    row("GUID", esc(guid));
+  }
+  // RGBA8 color (byte order R,G,B,A)
+  if (n >= 4) {
+    const [r, g, b, a] = bytes;
+    row("RGBA8 颜色",
+      `<span class="insp-color" style="background: rgba(${r},${g},${b},${(a / 255).toFixed(3)})"></span>`
+      + `#${[r, g, b, a].map((x) => x.toString(16).padStart(2, "0").toUpperCase()).join("")}`);
+  }
+  // UTF-16LE string
+  {
+    let u16 = "";
+    try {
+      u16 = new TextDecoder("utf-16le", { fatal: true }).decode(new Uint8Array(bytes.slice(0, n & ~1)));
+    } catch { /* not valid UTF-16LE */ }
+    const printable = u16 && [...u16].every((c) => c === "\t" || (c >= " " && c !== "\x7f"));
+    row("UTF-16LE 字符串", printable ? esc(u16) : translate("非可打印 UTF-16LE"));
+  }
+  return out;
 }
 
 function renderAddressBase(raw) {

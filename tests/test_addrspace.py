@@ -144,3 +144,104 @@ def test_no_write_primitives_in_module():
     for banned in ("WriteProcessMemory", "VirtualAllocEx", "VirtualProtectEx",
                    "CreateRemoteThread", "VirtualFreeEx"):
         assert f".{banned}" not in src, f"read-only module must not call {banned}"
+
+
+# ---------------------------------------------------------------- R5: region analysis (ImHex diagrams port)
+
+def test_shannon_entropy_bounds():
+    assert AS._shannon_entropy(b"") == 0.0
+    assert AS._shannon_entropy(b"\x00" * 4096) == 0.0
+    assert AS._shannon_entropy(bytes(range(256))) == 8.0
+    assert AS._shannon_entropy(b"ab") == 1.0
+
+
+def test_byte_class_ratios():
+    c = AS._byte_class(b"ab12!!  ")
+    assert abs(c["printable"] - 1.0) < 1e-9
+    assert c["letters"] == 0.25 and c["digits"] == 0.25 and c["punct"] == 0.25
+    assert AS._byte_class(b"\x00" * 16)["zero"] == 1.0
+
+
+def test_merge_annotations_tolerance():
+    # gap 10 chunks <= tolerance 32 -> the two text runs merge
+    flags = ["text"] * 5 + [None] * 10 + ["text"] * 3 + ["similar:0"] * 45
+    ann = AS._merge_annotations(flags, 4096)
+    assert ann[0]["kind"] == "text" and ann[0]["len"] == 18 * 4096
+    assert ann[1]["kind"] == "similar" and ann[1]["byte"] == 0
+    # gap 40 chunks > tolerance -> split
+    flags2 = ["text"] * 5 + [None] * 40 + ["text"] * 3
+    ann2 = AS._merge_annotations(flags2, 4096)
+    assert len(ann2) == 2 and ann2[0]["len"] == 5 * 4096 and ann2[1]["len"] == 3 * 4096
+
+
+def test_region_analysis_self_image_region():
+    me = os.getpid()
+    r = AS.regions(me, limit=400)
+    row = next(x for x in r["items"] if x["readable"] and x["size"] >= 65536 and x["type"] == "image")
+    base = int(row["base"], 16)
+    a = AS.region_analysis(me, base, max_bytes=256 * 1024)
+    assert a["sampled"] > 0 and a["chunk_count"] == len(a["chunks"])
+    assert a["peak"]["entropy"] >= a["low"]["entropy"]
+    assert all(0 <= ch["entropy"] <= 8 for ch in a["chunks"])
+    assert abs(sum(ch["entropy"] for ch in a["chunks"]) / len(a["chunks"]) - a["avg_entropy"]) < 0.01
+    for ann in a["annotations"]:
+        assert ann["off"] + ann["len"] <= a["sampled"] + AS.ANALYZE_CHUNK
+
+
+def test_region_analysis_rejects_unreadable():
+    with pytest.raises(MoslabError) as ei:
+        AS.region_analysis(os.getpid(), 0x10000)
+    assert ei.value.code == "as_not_readable"
+
+
+# ---------------------------------------------------------------- R5: strings scan (ImHex view_find port)
+
+def test_utf8_check_rejects_bad_sequences():
+    ok = lambda buf: AS._utf8_check(buf, 0)
+    assert ok(b"a")[0] == 0x61
+    assert ok("中".encode("utf8")) == (0x4E2D, 3)
+    assert ok(b"\xC0\xAF")[0] == 0            # overlong 2-byte
+    assert ok(b"\xE0\x80\x80")[0] == 0        # overlong 3-byte
+    assert ok(b"\xED\xA0\x80")[0] == 0        # surrogate
+    assert ok(b"\xF4\x90\x80\x80")[0] == 0    # > U+10FFFF
+    assert ok(b"\x80")[0] == 0                # stray continuation
+
+
+def test_scan_utf8_state_machine():
+    buf = b"hello" + b"\x00" + "中文测试ok".encode("utf8") + b"\x80\xff" + b"end!!"
+    texts = [t[3] for t in AS._scan_utf8(buf, 5)]
+    assert texts == ["hello", "中文测试ok", "end!!"]
+
+
+def test_scan_utf16_parity_rules():
+    u = "wide string here".encode("utf-16-le")
+    r = AS._scan_utf16(u + b"\x00\x00" + b"z\x00" * 6, 5, little=True)
+    assert any(t[3] == "wide string here" for t in r)
+    # a nonzero high byte breaks the LE string (parity rule)
+    bad = b"a\x00b\x00X\x01c\x00d\x00e\x00"
+    assert [t[3] for t in AS._scan_utf16(bad, 2, little=True)] == ["ab", "cde"]
+    # BE: even positions must be zero
+    be = b"\x00a\x00b\x00c\x00d\x00e\x00f\x00g\x00h\x00i\x00j\x00k\x00l\x00m\x00n\x00o\x00p"
+    assert any(t[3] == "abcdefghijklmnop" for t in AS._scan_utf16(be, 5, little=False))
+
+
+def test_strings_scan_self_region_dedup():
+    me = os.getpid()
+    r = AS.regions(me, limit=400)
+    row = next(x for x in r["items"] if x["readable"] and x["size"] >= 65536 and x["type"] == "image")
+    base = int(row["base"], 16)
+    s = AS.strings_scan(me, base, max_bytes=128 * 1024, min_length=6)
+    assert s["sampled"] > 0 and s["min_length"] == 6
+    assert len(s["items"]) <= AS.STRINGS_MAX_RESULTS
+    offs = sorted(it["off"] for it in s["items"])
+    assert offs == sorted(set(offs)), "offsets must be deduplicated"
+    encs = {it["enc"] for it in s["items"]}
+    assert encs <= {"ascii", "utf8", "utf16le", "utf16be"}
+    for it in s["items"]:
+        assert len(it["text"]) >= 6
+
+
+def test_strings_scan_rejects_unreadable():
+    with pytest.raises(MoslabError) as ei:
+        AS.strings_scan(os.getpid(), 0x10000)
+    assert ei.value.code == "as_not_readable"
