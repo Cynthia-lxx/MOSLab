@@ -3,6 +3,7 @@
 from .parser import (
     exports,
     imports,
+    packed_report,
     parse_summary,
     parse_headers,
     resources,
@@ -13,6 +14,7 @@ from .resedit import extract, pack_zip, replace_resources
 __all__ = [
     "exports",
     "imports",
+    "packed_report",
     "parse_summary",
     "parse_headers",
     "resources",

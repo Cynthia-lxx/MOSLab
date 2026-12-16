@@ -56,6 +56,12 @@ def imports(
     return pe_core.imports(_require_path(path), offset, limit)
 
 
+@router.get("/packed")
+def packed(path: str) -> dict:
+    """Import-table statistics + packed heuristic (PhIsExecutablePacked-style)."""
+    return pe_core.packed_report(_require_path(path))
+
+
 @router.get("/exports")
 def exports(
     path: str,

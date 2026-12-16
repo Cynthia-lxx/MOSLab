@@ -166,6 +166,14 @@ def _flags_to_names(value: int, table: list[tuple[int, str]]) -> list[str]:
     return [name for bit, name in table if value & bit]
 
 
+# section-name substrings that identify well-known packers (UPX, Themida,
+# VMProtect, ASPack, MPRESS, Enigma, PETITE, MEW ...); matched case-insensitively
+_PACKER_SECTION_MARKERS = (
+    "upx", ".aspack", ".adata", ".themida", ".vmp", ".nsp", "petite",
+    ".mew", ".mpress", ".enigma", ".upack", ".wwpack", ".pec", ".molebox",
+)
+
+
 # ---------------------------------------------------------------- summary
 
 def _file_info(path: str) -> dict[str, Any]:
@@ -277,6 +285,94 @@ def imports(path: str, offset: int = 0, limit: int = 200) -> dict[str, Any]:
     return {"total": total, "offset": offset, "limit": limit,
             "items": rows[offset:offset + limit],
             "dll_count": len(entries)}
+
+
+def packed_report(path: str) -> dict[str, Any]:
+    """Import-table statistics + packed heuristic (modeled on PhIsExecutablePacked).
+
+    The ported part is the measurement: walk the on-disk import table (normal
+    + delay) and count modules/functions. The verdict is a transparent
+    layered heuristic — no imports at all, or very few imports for the image
+    size, plus executable-section entropy and known packer section names.
+    Raw counts are always returned so the caller is never stuck with a bare
+    boolean.
+    """
+    pe = _load(path)
+    _ensure_dirs(pe, "imports")
+    oh = pe.OPTIONAL_HEADER
+
+    dlls: list[dict[str, Any]] = []
+    normal_funcs = 0
+    for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
+        dll = entry.dll.decode("utf-8", "replace") if isinstance(entry.dll, bytes) else str(entry.dll)
+        n = len(entry.imports or [])
+        normal_funcs += n
+        dlls.append({"dll": dll, "functions": n, "delay": False})
+    delay_funcs = 0
+    for entry in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []):
+        dll = entry.dll.decode("utf-8", "replace") if isinstance(entry.dll, bytes) else str(entry.dll)
+        n = len(entry.imports or [])
+        delay_funcs += n
+        dlls.append({"dll": dll, "functions": n, "delay": True})
+
+    modules = len(dlls)
+    functions = normal_funcs + delay_funcs
+
+    secs = []
+    packer_hits: list[str] = []
+    exec_entropy_high = False
+    for s in pe.sections:
+        name = s.Name.rstrip(b"\x00").decode("utf-8", "replace")
+        entropy = round(s.get_entropy(), 4)
+        executable = bool(s.Characteristics & 0x20000000)
+        low = name.lower()
+        for marker in _PACKER_SECTION_MARKERS:
+            if marker in low:
+                packer_hits.append(name)
+                break
+        if executable and s.SizeOfRawData > 0x1000 and entropy > 7.2:
+            exec_entropy_high = True
+        secs.append({
+            "name": name,
+            "virtual_size": s.Misc_VirtualSize,
+            "raw_size": s.SizeOfRawData,
+            "executable": executable,
+            "entropy": entropy,
+        })
+
+    reasons: list[str] = []
+    if modules == 0:
+        reasons.append("no_imports")
+    elif modules <= 2 and functions <= 20:
+        reasons.append("few_imports")
+    if exec_entropy_high:
+        reasons.append("exec_entropy")
+    if packer_hits:
+        reasons.append("packer_sections")
+
+    size_of_image = oh.SizeOfImage
+    # few imports only count against a real image; tiny utility DLLs and
+    # drivers legitimately have a single import
+    packed = bool(reasons) and (
+        "no_imports" in reasons
+        or "packer_sections" in reasons
+        or ("few_imports" in reasons and size_of_image > 0x60000)
+        or "exec_entropy" in reasons
+    )
+
+    return {
+        "file": _file_info(path),
+        "import_modules": modules,
+        "import_functions": functions,
+        "delay_modules": sum(1 for d in dlls if d["delay"]),
+        "size_of_image": size_of_image,
+        "dlls": dlls[:64],
+        "dll_truncated": len(dlls) > 64,
+        "sections": secs,
+        "packer_sections": packer_hits,
+        "packed": packed,
+        "reasons": reasons,
+    }
 
 
 def exports(path: str, offset: int = 0, limit: int = 200) -> dict[str, Any]:

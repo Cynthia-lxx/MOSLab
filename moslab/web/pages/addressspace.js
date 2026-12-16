@@ -57,7 +57,7 @@ export async function mount(el) {
   /* ---- Page header skeleton (paints immediately, no network await — progressive readiness) ---- */
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("地址空间")}<span class="page-hint" title="${esc(translate("遍历目标进程的虚拟内存区域与模块映射，支持有界内容预览；不包含任何写入能力。点击可读区域行查看内容预览。"))}">?</span></h1>
+      <h1>${translate("地址空间")}<span class="page-hint" title="${esc(translate("遍历目标进程的虚拟内存区域与模块映射，支持有界内容预览；不包含任何写入能力。点击可读区域行查看内容预览，右键模块单元格查看导入表与加壳检测。"))}">?</span></h1>
       <div class="page-head-actions">
         <div id="as-picker"></div>
         <button id="as-refresh" type="button" class="as-btn" data-tip="${translate("重新加载当前进程的区域数据")}">${translate("刷新")}</button>
@@ -228,7 +228,7 @@ export async function mount(el) {
       : "";
     const pt = row.protect.replace("+", "");
     return `
-      <tr${modSend} class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-size="${row.size}" data-rd="${row.readable ? 1 : 0}">
+      <tr${modSend} class="${row.readable ? "rd" : "nord"}" data-addr="${row.base}" data-size="${row.size}" data-rd="${row.readable ? 1 : 0}" data-mbase="${esc(row.module_base || "")}">
         <td class="mono" data-inspect="a:${row.base}"
             data-handoff="${esc(JSON.stringify({ type: "vaddr", payload: { addr: row.base } }))}">${esc(row.base)}</td>
         <td data-inspect="s:${row.size}">${esc(row.size_h)}</td>
@@ -615,6 +615,103 @@ export async function mount(el) {
     const addr = `0x${(hexBase + Number(row.dataset.off)).toString(16).toUpperCase().padStart(12, "0")}`;
     loadHex(addr, hexSize);
     switchTab("hex");
+  });
+
+  /* ---- Module PE detail: right-click a mapped module cell for the
+         import-table / packed report (modeled on PhIsExecutablePacked:
+         count import modules/functions, flag the suspiciously few) ---- */
+  const pePanel = document.createElement("div");
+  pePanel.className = "as-pepanel";
+  pePanel.style.display = "none";
+  el.appendChild(pePanel);
+  let pePanelReq = 0;
+  // click-away close (the contextmenu gesture re-opens with fresh content anyway)
+  document.addEventListener("click", (ev) => {
+    if (pePanel.style.display !== "none" && !pePanel.contains(ev.target)) closePePanel();
+  });
+  const PE_REASON_TEXT = {
+    no_imports: "无导入表",
+    few_imports: "导入过少",
+    exec_entropy: "可执行区段熵偏高",
+    packer_sections: "区段名命中打包器",
+  };
+  function closePePanel() {
+    pePanel.style.display = "none";
+    pePanelReq++;
+  }
+  function renderPe(r) {
+    const badge = r.packed
+      ? `<span class="iv-kbadge iv-k-mem">${esc(translate("检出加壳特征"))}</span>`
+      : `<span class="iv-kbadge iv-k-irq">${esc(translate("未见加壳特征"))}</span>`;
+    const reasons = r.reasons.map((c) =>
+      `<span class="as-pe-reason">${esc(translate(PE_REASON_TEXT[c] || c))}</span>`).join("");
+    const secs = r.sections.map((s, i) => `
+      <div class="fa-tr as-pe-sec mono row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms">
+        <span class="n" title="${esc(s.name)}">${esc(s.name)}</span>
+        <span data-inspect="n:${s.entropy}">${s.entropy}</span>
+        <span class="x">${s.executable ? "x" : ""}</span>
+      </div>`).join("");
+    const dlls = r.dlls.map((d, i) => `
+      <div class="fa-tr as-pe-dll mono row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms">
+        <span class="n" title="${esc(d.dll)}">${esc(d.dll)}</span>
+        <span data-inspect="n:${d.functions}">${d.functions}</span>${d.delay ? `<span class="d">${esc(translate("延迟"))}</span>` : ""}
+      </div>`).join("");
+    return `
+      ${badge}
+      ${reasons ? `<div class="as-pe-reasons">${reasons}</div>` : ""}
+      <div class="as-pe-stats">
+        <div class="fa-tr"><span class="k">${esc(translate("导入模块"))}</span><span class="v mono" data-inspect="n:${r.import_modules}">${r.import_modules}</span></div>
+        <div class="fa-tr"><span class="k">${esc(translate("导入函数"))}</span><span class="v mono" data-inspect="n:${r.import_functions}">${r.import_functions}</span></div>
+        <div class="fa-tr"><span class="k">${esc(translate("映像大小"))}</span><span class="v mono" data-inspect="s:${r.size_of_image}">${(r.size_of_image / 1048576).toFixed(1)} MB</span></div>
+        <div class="fa-tr"><span class="k">${esc(translate("文件大小"))}</span><span class="v mono" data-inspect="s:${r.file.size}">${(r.file.size / 1048576).toFixed(1)} MB</span></div>
+      </div>
+      <div class="as-pe-block"><div class="fa-dim">${esc(translate("区段"))}</div>${secs}</div>
+      <div class="as-pe-block"><div class="fa-dim">${esc(translate("导入 DLL"))}${r.dll_truncated ? ` · ${esc(translate("已截断"))}` : ""}</div>${dlls || `<div class="fa-dim">${esc(translate("无导入表"))}</div>`}</div>`;
+  }
+  async function openPePanel(path, x, y, displayName) {
+    const req = ++pePanelReq;
+    pePanel.style.display = "block";
+    pePanel.innerHTML = `
+      <div class="as-pe-head">
+        <span class="as-pe-name mono" title="${esc(path || displayName || "")}">${esc(displayName || modBase(path))}</span>
+        ${path ? `<button type="button" class="as-btn handoff-btn" data-send="${esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: modBase(path), path } }))}">${esc(translate("发送到"))}</button>` : ""}
+        <button type="button" class="as-pe-close" aria-label="close">×</button>
+      </div>
+      <div class="as-pe-body"><ui-spinner></ui-spinner></div>`;
+    pePanel.style.left = `${Math.max(8, Math.min(x + 10, window.innerWidth - 388))}px`;
+    pePanel.style.top = `${Math.max(8, Math.min(y + 8, window.innerHeight - 480))}px`;
+    pePanel.querySelector(".as-pe-close").addEventListener("click", closePePanel);
+    if (!path) return;   // placeholder open: the caller resolves the full path next
+    try {
+      const r = await apiGet("/api/pe/packed", { path });
+      if (req !== pePanelReq) return;
+      pePanel.querySelector(".as-pe-body").innerHTML = renderPe(r);
+    } catch (err) {
+      if (req !== pePanelReq) return;
+      pePanel.querySelector(".as-pe-body").innerHTML =
+        `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    }
+  }
+  regionsEl.addEventListener("contextmenu", (ev) => {
+    const cell = ev.target.closest("td.mod");
+    const tr = cell?.closest("tr[data-mbase]");
+    const name = cell?.textContent?.trim();
+    if (!cell || !name || !tr?.dataset.mbase) return;
+    ev.preventDefault();
+    ev.stopPropagation();   // the PE panel replaces the handoff menu here; sending stays available inside the panel
+    // the region table carries short names only; resolve the full path via
+    // the module record, then run the packed report on it
+    openPePanel(null, ev.clientX, ev.clientY, name);
+    apiGet("/api/addrspace/module", { pid: targetPid, base: tr.dataset.mbase })
+      .then((info) => {
+        if (info?.path) return openPePanel(info.path, ev.clientX, ev.clientY, name);
+        throw new Error(info?.error ?? "no path");
+      })
+      .catch((err) => {
+        if (pePanel.style.display === "none") return;
+        pePanel.querySelector(".as-pe-body").innerHTML =
+          `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+      });
   });
 
   /* ---- Data loading ---- */

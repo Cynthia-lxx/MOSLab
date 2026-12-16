@@ -30,6 +30,7 @@ _ROUTE_MODULES = [
     ("addrspace", "addrspace_api"), ("app", "app_api"), ("clock", "clock_api"),
     ("diskio", "diskio_api"), ("fs", "fs_api"), ("inputdisp", "inputdisp_api"),
     ("iodev", "iodev_api"),
+    ("pe", "pe_api"),
     ("procs", "procs_api"), ("sched", "sched_api"), ("sharedmem", "sharedmem_api"),
     ("dlock", "dlock_api"),
     ("shell", "shell_api"), ("sync", "sync_api"), ("syscalls", "syscalls_api"),
@@ -70,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(vmpaging_api.router, prefix="/api/mm/vmpaging", tags=["mm-vmpaging"])
     app.include_router(clock_api.router, prefix="/api/clock", tags=["clock"])
     app.include_router(iodev_api.router, prefix="/api/iodev", tags=["iodev"])
+    app.include_router(pe_api.router, prefix="/api/pe", tags=["pe"])
     app.include_router(diskio_api.router, prefix="/api/diskio", tags=["diskio"])
     app.include_router(inputdisp_api.router, prefix="/api/inputdisp", tags=["inputdisp"])
     app.include_router(power_api.router, prefix="/api/power", tags=["power"])
