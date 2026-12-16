@@ -414,7 +414,9 @@ def _parse_nodes(raw: bytes, count: int) -> list[dict]:
             item["tid"] = int.from_bytes(node[_NODE_TID_OFF:_NODE_TID_OFF + 4], "little")
         else:
             name = node[_NODE_NAME_OFF:_NODE_NAME_OFF + 128].decode("utf-16-le", "ignore")
-            item["name"] = name.split("\x00")[0] or ""
+            # recent Windows builds return the object name with the root
+            # prefix ("\MOSLAB-DL-A"); normalize it away for display/matching
+            item["name"] = name.split("\x00")[0].lstrip("\\") or ""
         nodes.append(item)
     return nodes
 

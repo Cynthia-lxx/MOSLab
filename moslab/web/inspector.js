@@ -30,6 +30,7 @@
 import { apiGet, apiPost } from "./api.js";
 import { t as translate } from "./i18n.js";
 import { openCalc } from "./calc.js";
+import { DATA_UNITS, convertData } from "./unitconv.js";
 
 /* ---- Constant tables ---- */
 
@@ -155,6 +156,25 @@ function renderNumber(raw) {
   if (fits) rows += kvRow("可容纳类型", fits, false);
   rows += kvRow("置位 / 是否 2 的幂", `${popcount} / ${isPow2 ? translate("是") + (B > 1n ? `（2^${B.toString(2).length - 1}）` : "") : translate("否")}`);
 
+  // Programmer-mode width reinterpretation (Calculator sciset.cpp semantics):
+  // the value is stored lossless, the low bits of each width are re-read via
+  // two's-complement sign extension. Only rows where the re-reading differs
+  // from the value itself are shown.
+  const widthRows = [];
+  for (const [w, nm] of [[8, "BYTE"], [16, "WORD"], [32, "DWORD"], [64, "QWORD"]]) {
+    const mask = (1n << BigInt(w)) - 1n;
+    const tr = B & mask;
+    const signed = (tr >> BigInt(w - 1)) & 1n ? tr - (1n << BigInt(w)) : tr;
+    if (tr === B && signed === tr) continue;
+    const uHex = "0x" + tr.toString(16).toUpperCase().padStart(w / 4, "0");
+    widthRows.push(kvRow(`${nm}（低 ${w} 位）`,
+      `${tr.toString(10)} / ${signed.toString(10)} · ${uHex}`));
+  }
+  if (widthRows.length) {
+    rows += `<div class="insp-row col"><span class="k">${translate("位宽重解释（补码）")}</span><span class="v"></span></div>`
+      + widthRows.join("");
+  }
+
   // Timestamp readings (shown conditionally); the first hit wins for the calculator seed
   const tsRows = [];
   let tsMs = null;
@@ -224,6 +244,27 @@ function renderSize(raw) {
     : kvRow("换算（1024 进制）", convHtml);
   rows += kvRow("4KB 页数", pages === 1 ? "1" : `${fmtInt(pages)}（${translate("页内余量")} ${fmtInt(n % 4096)}）`);
   if (pow !== null) rows += kvRow("2 的幂", `<span class="insp-accent">2^${pow}</span>`);
+
+  // Decimal ladder + fun reference units (Windows Calculator Data category,
+  // decimal 1000-based; ConversionData model from unitconv.js)
+  const unitVal = (id) => convertData(n, "B") / convertData(1, id);
+  const fmtUnit = (v) => v >= 1000 ? fmtInt(Math.round(v)) : String(Number(v.toPrecision(4)));
+  const ladder = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
+  let best = null;
+  for (let i = ladder.length - 1; i >= 0; i--) {
+    const v = unitVal(ladder[i]);
+    if (v >= 1) { best = `${fmtUnit(v)} ${ladder[i]}`; break; }
+  }
+  if (!best) best = `${fmtUnit(unitVal("B"))} B`;
+  rows += kvRow("十进制换算（1000 进制）", `<span class="insp-accent">${esc(best)}</span>`);
+  const refs2 = DATA_UNITS.filter((u) => u.ref && u.ref)
+    .map((u) => ({ u, r: unitVal(u.id) }))
+    .filter((x) => x.r >= 0.5)
+    .sort((a, b) => b.r - a.r)
+    .slice(0, 3)
+    .map((x) => `≈ ${x.r >= 10 ? fmtInt(Math.round(x.r)) : x.r.toFixed(2)} ${translate(x.u.zh)}`)
+    .join(" · ");
+  if (refs2) rows += kvRow("参照单位", esc(refs2), false);
   return rows;
 }
 
@@ -300,6 +341,32 @@ function floatBitsHex(x, nbytes) {
     .map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
 }
 
+/* Precision display strategies (Calculator Ratpak conv.cpp:1083-1117 +
+   _snaprat): snap zero-noise near round values, force scientific notation
+   when the decimal expansion exceeds double precision. */
+function snapZero(x) {
+  // tolerance: relative to the value, floored at 1e-12 so underflow-scale
+  // noise (1e-16) snaps to zero without swallowing legit small precision
+  const eps = 1e-15 * Math.max(Math.abs(x), 1e-12);
+  const r = Math.round(x);
+  if (Math.abs(x - r) <= eps) return r;
+  // representation-noise snap (0.30000000000000004 -> 0.3)
+  const s = Number(x.toPrecision(12));
+  if (s !== x && Math.abs(x - s) <= eps) {
+    return Object.is(s, -0) ? 0 : s;
+  }
+  return x;
+}
+
+function fmtNumStrategy(x) {
+  if (!Number.isFinite(x)) return String(x);
+  const s = snapZero(x);
+  const dec = Math.abs(s) < 1e21 ? s.toString() : s.toExponential();
+  const sig = dec.replace(/[-.]/g, "").replace(/e.*$/i, "").replace(/^0+/, "");
+  if (sig.length > 15) return s.toExponential(10);   // beyond double precision
+  return dec;
+}
+
 function renderFloat(raw) {
   const t = String(raw).trim();
   if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t) || !Number.isFinite(Number(t))) {
@@ -307,10 +374,14 @@ function renderFloat(raw) {
   }
   const x = Number(t);
   let rows = "";
-  rows += kvRow("十进制", `<span class="insp-accent">${esc(t)}</span>`);
+  rows += kvRow("十进制", `<span class="insp-accent">${esc(fmtNumStrategy(x))}</span>`);
   rows += kvRow("科学计数法", x.toExponential(6));
   rows += kvRow("IEEE-754 位型（64 位，小端）", floatBitsHex(x, 8));
   rows += kvRow("IEEE-754 位型（32 位，fround，小端）", floatBitsHex(Math.fround(x), 4));
+  const snapped = snapZero(x);
+  if (snapped !== x) {
+    rows += kvRow("吸零去噪", esc(String(snapped)));
+  }
   return rows;
 }
 
