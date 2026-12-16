@@ -4902,6 +4902,21 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .dl-sys-tid { min-width: 84px; color: var(--ui-accent, #d8a03d); }
 .dl-sys-row .dl-chain { margin: 0; }
 
+/* patrol chain tree: identical chains collapse into one group, the chain
+   body renders as vertically indented rows, cycle nodes tinted red */
+.dl-tree-group { display: flex; flex-direction: column; gap: 3px; }
+.dl-tree-root { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dl-tree-branch { display: flex; flex-direction: column; gap: 3px; padding-left: 24px; }
+.dl-tree-row {
+  display: flex; align-items: center; gap: 6px; font-size: 12px;
+  animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out) backwards;
+}
+.dl-tree-elbow { color: var(--ui-text-muted, #888); flex: none; }
+.dl-node-cycle {
+  border-color: #e5534b !important; color: #e5534b !important;
+  background: color-mix(in srgb, #e5534b 14%, transparent);
+}
+
 /* ---------------------------------------------------------------- banker (safe state sim)
    Trajectory plane (SVG), single-resource banker table, multi-resource
    matrices and the two-path comparison. */

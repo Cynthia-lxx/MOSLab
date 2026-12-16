@@ -1386,6 +1386,11 @@ const DICTS = {
     "CD": "CDs",
     "DVD": "DVDs",
     "吸零去噪": "Snapped",
+    /* R6b: dlock patrol chain tree */
+    "线程 ×{n}": "{n} threads",
+    "链组": "chain groups",
+    "无等待对象": "no wait objects",
+    "环含 {n} 节点": "ring of {n} nodes",
     "状态": "State",
     "状态 {k}": "State {k}",
     "目标进程": "Target process",

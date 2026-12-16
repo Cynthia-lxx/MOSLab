@@ -577,20 +577,50 @@ export async function mount(el) {
   const sysBox = body5.querySelector("#dl-sys");
   const sysPicker = createProcPicker({ host: body5.querySelector("#dl-sys-pick"), lazy: true });
 
-  function sysNode(n, i, total) {
+  function sysNode(n, opts = {}) {
     const inner = n.typeName === "Thread"
       ? `${esc(translate("线程"))} ${n.tid}`
       : `${esc(n.typeName)}${n.name ? ` · ${esc(n.name)}` : ""}`;
-    return `<span class="dl-node${n.typeName === "Thread" ? " dl-node-thread" : " dl-node-lock"}" title="${esc(translate("状态代码"))} ${n.status}">${inner}</span>`
-      + (i < total - 1 ? `<span class="dl-arrow">→</span>` : "");
+    const tip = `${n.statusName || ""}${n.statusName ? " · " : ""}${translate("状态代码")} ${n.status}`;
+    return `<span class="dl-node${n.typeName === "Thread" ? " dl-node-thread" : " dl-node-lock"}${opts.cycle ? " dl-node-cycle" : ""}" title="${esc(tip)}">${inner}</span>`;
   }
 
+  /* Chains with identical node sequences collapse into one group (an idle
+     process yields many trivial single-node chains); each group renders as a
+     vertical indented chain, cycle nodes marked red (WCT cycle = node count
+     inside the ring, so the tail `cycle` nodes are the ring). */
   function renderInspect(d) {
-    const chainRows = (d.chains || []).map((c) => `
-      <div class="dl-sys-row mono">
-        <span class="dl-sys-tid">TID ${c.tid}</span>
-        <span class="dl-chain">${(c.nodes || []).map((n, i) => sysNode(n, i, (c.nodes || []).length)).join("") || `<span class="fa-dim">${esc(translate("无链数据"))}</span>`}</span>
-      </div>`).join("");
+    const groups = new Map();
+    for (const c of d.chains || []) {
+      const sig = (c.nodes || []).map((n) =>
+        n.typeName === "Thread" ? `T${n.tid}` : `O:${n.typeName}:${n.name || ""}`).join(">");
+      if (!groups.has(sig)) groups.set(sig, []);
+      groups.get(sig).push(c);
+    }
+    const groupRows = [...groups.values()].map((chains, i) => {
+      const first = chains[0];
+      const nodes = first.nodes || [];
+      const ringStart = first.deadlock ? Math.max(0, nodes.length - (first.cycle || 0)) : nodes.length;
+      const rootChips = chains.length === 1
+        ? (nodes[0] ? sysNode(nodes[0]) : `<span class="dl-node dl-node-thread">TID ${first.tid}</span>`)
+        : `<span class="dl-node dl-node-thread" title="${esc(chains.map((c) => c.tid).join(", "))}">${esc(translate("线程 ×{n}", { n: chains.length }))}</span>`;
+      const tidList = chains.length > 1 && chains.length <= 4
+        ? ` <span class="fa-dim mono">${chains.map((c) => c.tid).join(", ")}</span>` : "";
+      const cycleBadge = first.deadlock
+        ? ` <span class="iv-kbadge iv-k-mem">${esc(translate("环含 {n} 节点", { n: first.cycle }))}</span>` : "";
+      const idleNote = nodes.length <= 1 && !first.deadlock
+        ? ` <span class="fa-dim">${esc(translate("无等待对象"))}</span>` : "";
+      const tail = nodes.slice(1).map((n, j) => `
+        <div class="dl-tree-row" style="animation-delay: ${Math.min(i * 4 + j, 16) * 20}ms">
+          <span class="dl-tree-elbow mono">└─</span>
+          ${sysNode(n, { cycle: first.deadlock && j + 1 >= ringStart })}
+        </div>`).join("");
+      return `
+      <div class="dl-sys-row dl-tree-group mono row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms">
+        <div class="dl-tree-root">${rootChips}${tidList}${cycleBadge}${idleNote}</div>
+        ${tail ? `<div class="dl-tree-branch">${tail}</div>` : ""}
+      </div>`;
+    }).join("");
     const restrictChips = (d.restricted || []).map((r) =>
       `<span class="iv-kbadge iv-cls" title="${esc(r.err || "")}">${esc(translate("受限"))} TID ${r.tid}</span>`).join("");
     const truncNote = d.truncated
@@ -598,10 +628,10 @@ export async function mount(el) {
     sysBox.innerHTML = `
       <div class="dl-verdict">
         <span class="iv-kbadge ${d.deadlock ? "iv-k-mem" : "iv-cls"}">${d.deadlock ? esc(translate("死锁成立")) : esc(translate("未见环"))}</span>
-        <span class="mono">${esc(translate("线程总数"))} ${d.totalThreads} · ${esc(translate("走查"))} ${(d.chains || []).length} · ${esc(translate("受限"))} ${(d.restricted || []).length}</span>
+        <span class="mono">${esc(translate("线程总数"))} ${d.totalThreads} · ${esc(translate("走查"))} ${(d.chains || []).length} · ${esc(translate("链组"))} ${groups.size} · ${esc(translate("受限"))} ${(d.restricted || []).length}</span>
         ${d.deadlock ? `<span class="mono">${esc(translate("死锁线程"))} ${(d.deadlockTids || []).join(", ")}</span>` : ""}
       </div>
-      ${chainRows || `<div class="fa-dim">${esc(translate("无线程数据"))}</div>`}
+      ${groupRows || `<div class="fa-dim">${esc(translate("无线程数据"))}</div>`}
       ${restrictChips ? `<div class="dl-book-row"><span class="fa-dim">${esc(translate("受限线程"))}</span>${restrictChips}</div>` : ""}
       ${truncNote}
       <div class="fa-dim dl-note">${esc(translate("系统进程与其他会话进程受限属正常观察, 打开失败的线程不参与判环"))}</div>`;
