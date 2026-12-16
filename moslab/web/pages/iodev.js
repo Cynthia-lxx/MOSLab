@@ -347,8 +347,8 @@ export async function mount(el) {
       + rows.map((r) => `
         <div class="fa-tr cols4 iv-res-cols mono">
           <span class="iv-kbadge iv-k-${r.kind}">${translate(KIND_LABELS[r.kind])}</span>
-          <span>${resValue(r)}</span>
-          <span>${r.end === null || r.end === undefined ? "—" : hex(r.end, r.kind === "port" ? 4 : 8)}</span>
+          <span data-inspect="n:${r.value}">${resValue(r)}</span>
+          <span>${r.end === null || r.end === undefined ? "—" : `<span data-inspect="n:${r.end}">${hex(r.end, r.kind === "port" ? 4 : 8)}</span>`}</span>
           <span class="iv-dev">${esc(r.device || "—")}</span>
         </div>`).join("");
   }
