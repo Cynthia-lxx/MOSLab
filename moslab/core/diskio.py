@@ -70,8 +70,12 @@ IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = _ctl(0x00000007, 0x0028)
 # with ERROR_INVALID_FUNCTION (1) for EVERY query; this was the real root
 # cause behind all storage probes failing with win32 1 (2026-12-14)
 IOCTL_STORAGE_QUERY_PROPERTY = _ctl(0x0000002D, 0x0500)
-SMART_RCV_DRIVE_DATA = _ctl(0x00000007, 0x220C, 0, 1)
-IOCTL_SCSI_PASS_THROUGH = _ctl(0x00000004, 0x0405, 0, 3)
+SMART_RCV_DRIVE_DATA = _ctl(0x00000007, 0x0022, 0, 3)   # 0x7C088 (ntdddisk: func 0x22)
+# 0x4D004 — CTL_CODE(4, 0x0401, METHOD_BUFFERED, FILE_READ|FILE_WRITE). The old
+# value built the DIRECT code (func 0x0405, 0x4D014) under this name; every
+# pass-through then failed with win32 87 because the SPT (non-DIRECT)
+# structure was sent under a DIRECT ioctl (2026-12-16 USB-bridge SAT probe)
+IOCTL_SCSI_PASS_THROUGH = _ctl(0x00000004, 0x0401, 0, 3)
 # func is 0x0000 — empirically verified on a live C: handle (2026-12-14):
 # 0x560000 returns extents, 0x560080 (func 0x20) fails with win32 1
 IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = _ctl(0x00000056, 0x0000)
