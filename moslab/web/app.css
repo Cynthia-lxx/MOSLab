@@ -30,6 +30,9 @@
 button, input, select, textarea { font-family: inherit; }
 
 :root {
+  /* the app is dark-only (themes.css ships dark hue variants): native form
+     controls (spinners, select popups, checkboxes) render in dark scheme */
+  color-scheme: dark;
   /* Monospace font stack: CJK falls back to YaHei, avoiding the browser default of dropping CJK into SimSun */
   --moslab-font-mono: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
   /* UI font: Comfortaa covers Latin glyphs, CJK prefers system Noto Sans SC (installed locally as
@@ -4941,6 +4944,16 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .bk-seq-cur { border-color: var(--ui-accent, #d8a03d); color: var(--ui-accent, #d8a03d); }
 .fa-thead.bk2-row, .fa-tr.bk2-row { grid-template-columns: 50px repeat(3, 110px) 130px; }
 .bk2-row.bk2-hl { background: color-mix(in srgb, var(--ui-accent, #d8a03d) 14%, transparent); }
+.bk-amt, .bk2-total, .bk2-req-amt, .bk3-req-v,
+.bk2-req-proc, .bk3-req-proc {
+  padding: 3px 6px; background: var(--ui-surface, #1c1c1c); color: var(--ui-text, #ddd);
+  border: 1px solid var(--ui-border, #333); border-radius: 5px;
+  font-family: var(--moslab-font-mono, monospace); font-size: 12px;
+}
+.bk-amt { width: 56px; }
+.bk2-req-amt { width: 64px; }
+.bk-amt:focus, .bk2-total:focus, .bk2-req-amt:focus, .bk3-req-v:focus,
+.bk2-req-proc:focus, .bk3-req-proc:focus { border-color: var(--ui-accent, #d8a03d); outline: none; }
 .bk2-in, .bk3-in { width: 64px; background: transparent; border: 1px solid var(--ui-border, #333); border-radius: 4px;
   color: inherit; font: inherit; padding: 1px 4px; text-align: center; }
 .bk2-in:focus, .bk3-in:focus { border-color: var(--ui-accent, #d8a03d); outline: none; }
