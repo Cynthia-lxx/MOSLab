@@ -314,7 +314,7 @@ function region2(body) {
     trial[i] += n;
     const r = safety(trial, st.max, st.total - trial.reduce((a, b) => a + b, 0));
     reqVerdict.innerHTML = r.safe
-      ? `<span class="iv-kbadge iv-k-irq">${esc(translate("接受, 试分配后仍安全"))} · ${r.seq.map((p) => `P${p + 1}`).join(" → ")}</span>`
+      ? `<span class="iv-kbadge iv-k-irq">${esc(translate("接受"))} · ${r.seq.map((p) => `P${p + 1}`).join(" → ")}</span>`
       : `<span class="iv-kbadge iv-k-mem">${esc(translate("拒绝, 试分配后无安全序列, 请求落在安全边缘之外"))}</span>`;
   }
 
@@ -412,7 +412,7 @@ function region3(body) {
     const r = detection(st.C, st.R, aOf());
     verdictEl.innerHTML = r.deadlock
       ? `<span class="iv-kbadge iv-k-mem">${esc(translate("检测出死锁集合"))} { ${r.dead.map((p) => `P${p + 1}`).join(", ")} }</span>`
-      : `<span class="iv-kbadge iv-k-irq">${esc(translate("无死锁, 全部进程可完成"))}</span>`;
+      : `<span class="iv-kbadge iv-k-irq">${esc(translate("全部进程可完成"))}</span>`;
   });
 
   body.querySelector(".bk3-banker").addEventListener("click", () => {
@@ -457,8 +457,8 @@ function region3(body) {
 export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("安全状态与银行家算法")}<span class="page-hint" title="${esc(translate("全部为页内模拟, 不读取系统状态。"))}">?</span></h1>
-      <p>${translate("资源轨迹、安全序列搜索与多资源银行家的模拟。")}</p>
+      <h1>${translate("安全状态与银行家算法")}<span class="page-hint" title="${esc(translate("页内模拟"))}">?</span></h1>
+      <p>${translate("资源轨迹、安全序列搜索与多资源银行家")}</p>
     </div>
     <div class="pw-wrap">
       <div id="bk-cards"></div>
