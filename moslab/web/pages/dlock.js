@@ -607,7 +607,7 @@ export async function mount(el) {
       const tidList = chains.length > 1 && chains.length <= 4
         ? ` <span class="fa-dim mono">${chains.map((c) => c.tid).join(", ")}</span>` : "";
       const cycleBadge = first.deadlock
-        ? ` <span class="iv-kbadge iv-k-mem">${esc(translate("环含 {n} 节点", { n: first.cycle }))}</span>` : "";
+        ? ` <span class="iv-kbadge iv-warn">${esc(translate("环含 {n} 节点", { n: first.cycle }))}</span>` : "";
       const idleNote = nodes.length <= 1 && !first.deadlock
         ? ` <span class="fa-dim">${esc(translate("无等待对象"))}</span>` : "";
       const tail = nodes.slice(1).map((n, j) => `
@@ -625,12 +625,34 @@ export async function mount(el) {
       `<span class="iv-kbadge iv-cls" title="${esc(r.err || "")}">${esc(translate("受限"))} TID ${r.tid}</span>`).join("");
     const truncNote = d.truncated
       ? `<span class="fa-dim">${esc(translate("线程多于走查上限, 已覆盖前 {n} 个", { n: d.limit }))}</span>` : "";
+    /* differential view: consecutive patrol snapshots on the same target —
+       threads holding the identical chain across runs are persistent
+       blockers, transient waits drop out (persist counter resets) */
+    const tl = d.timeline || { runs: 0, tids: [] };
+    let diffHtml = "";
+    if (tl.runs < 2) {
+      diffHtml = `<div class="fa-dim dl-note">${esc(translate("差分 {n} 次快照", { n: tl.runs }))}${tl.runs === 1 ? ` · ${esc(translate("再巡检一次开始对照"))}` : ""}</div>`;
+    } else {
+      const rows = (tl.tids || []).filter((x) => x.persist >= 2 || x.deadlock).slice(0, 16).map((x) =>
+        `<span class="iv-kbadge ${x.deadlock ? "iv-warn" : x.persist >= 3 ? "iv-warn" : "iv-cls"}"
+               title="${esc(translate("差分按相邻快照累积, 点击巡检逐次计入"))}">TID ${x.tid} · ${esc(translate("连续 {n} 次同链", { n: x.persist }))}${x.deadlock ? ` · ${esc(translate("环检出"))}` : ""}</span>`).join("");
+      const suspects = (tl.tids || []).filter((x) => x.persist >= 3 && x.stable && !x.deadlock).length;
+      diffHtml = `
+      <div class="dl-verdict">
+        <span class="iv-kbadge iv-cls">${esc(translate("差分 {n} 次快照", { n: tl.runs }))}</span>
+        ${tl.stable ? `<span class="mono fa-dim">${esc(translate("链全程稳定"))}</span>` : ""}
+        ${suspects ? `<span class="mono">${esc(translate("持续阻塞嫌疑 {n} 线程", { n: suspects }))}</span>` : ""}
+      </div>
+      ${rows ? `<div class="dl-book-row"><span class="fa-dim">${esc(translate("持续等待线程"))}</span>${rows}</div>` : `<div class="fa-dim dl-note">${esc(translate("无持续等待线程"))}</div>`}
+      <div class="fa-dim dl-note">${esc(translate("差分按相邻快照累积, 点击巡检逐次计入"))}</div>`;
+    }
     sysBox.innerHTML = `
       <div class="dl-verdict">
-        <span class="iv-kbadge ${d.deadlock ? "iv-k-mem" : "iv-cls"}">${d.deadlock ? esc(translate("死锁成立")) : esc(translate("未见环"))}</span>
+        <span class="iv-kbadge ${d.deadlock ? "iv-warn" : "iv-cls"}">${d.deadlock ? esc(translate("死锁成立")) : esc(translate("未见环"))}</span>
         <span class="mono">${esc(translate("线程总数"))} ${d.totalThreads} · ${esc(translate("走查"))} ${(d.chains || []).length} · ${esc(translate("链组"))} ${groups.size} · ${esc(translate("受限"))} ${(d.restricted || []).length}</span>
         ${d.deadlock ? `<span class="mono">${esc(translate("死锁线程"))} ${(d.deadlockTids || []).join(", ")}</span>` : ""}
       </div>
+      ${diffHtml}
       ${groupRows || `<div class="fa-dim">${esc(translate("无线程数据"))}</div>`}
       ${restrictChips ? `<div class="dl-book-row"><span class="fa-dim">${esc(translate("受限线程"))}</span>${restrictChips}</div>` : ""}
       ${truncNote}

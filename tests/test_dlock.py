@@ -198,3 +198,25 @@ def test_inspect_invalid_and_missing_pid():
         dlock.inspect_process(0)
     with pytest.raises(dlock.DlockError):
         dlock.inspect_process(999999)
+
+
+def test_inspect_timeline_differential():
+    """Patrol differential: consecutive snapshots on the same target — own
+    idle threads keep identical chains, so persistence grows with each call;
+    stale windows are dropped when the target vanishes from the snapshot."""
+    import os
+    dlock._timeline.clear()
+    me = os.getpid()
+    r1 = dlock.inspect_process(me, 8)
+    assert r1["timeline"]["runs"] == 1 and r1["timeline"]["tids"] == []
+    r2 = dlock.inspect_process(me, 8)
+    t2 = r2["timeline"]
+    assert t2["runs"] == 2 and t2["tids"], "own threads present in both runs"
+    assert all(t["persist"] >= 1 for t in t2["tids"])
+    r3 = dlock.inspect_process(me, 8)
+    t3 = r3["timeline"]
+    assert t3["runs"] == 3 and t3["tids"]
+    top = t3["tids"][0]
+    assert top["persist"] >= 2 and top["stable"]
+    assert not any(t["deadlock"] for t in t3["tids"])
+    dlock._timeline.clear()

@@ -342,18 +342,69 @@ def _walk_thread(sess, tid: int) -> dict:
 
 INSPECT_THREAD_CAP = 64
 
+# Patrol differential: a rolling per-pid window of chain signatures. Every
+# inspect_process() call records exactly one snapshot (explicit-request tier
+# only); threads whose chain stays identical across consecutive runs are
+# persistent blockers (deadlock suspects) as opposed to transient waiters.
+TIMELINE_RUNS = 8
+_TIMELINE_PIDS = 16
+_timeline: dict[int, list[dict]] = {}
+
+
+def _chain_sig(c: dict) -> str:
+    """Stable per-thread chain signature (node sequence with names/tids)."""
+    return ">".join(
+        f"T{n['tid']}" if n.get("typeName") == "Thread"
+        else f"O:{n.get('typeName')}:{n.get('name') or ''}"
+        for n in c.get("nodes") or [])
+
+
+def _timeline_record(pid: int, chains: list[dict]) -> None:
+    run = {c["tid"]: {"sig": _chain_sig(c), "cycle": c["cycle"]} for c in chains}
+    win = _timeline.setdefault(pid, [])
+    win.append(run)
+    if len(win) > TIMELINE_RUNS:
+        win.pop(0)
+    while len(_timeline) > _TIMELINE_PIDS:
+        _timeline.pop(next(iter(_timeline)))
+
+
+def _timeline_analysis(win: list[dict]) -> dict:
+    runs = len(win)
+    if runs < 2:
+        return {"runs": runs, "tids": [], "stable": False}
+    tids = set.intersection(*(set(r) for r in win))
+    out = []
+    for tid in sorted(tids):
+        sigs = [r[tid]["sig"] for r in win]
+        cycles = [r[tid]["cycle"] for r in win]
+        persist = 1
+        for i in range(runs - 2, -1, -1):
+            if sigs[i] == sigs[i + 1]:
+                persist += 1
+            else:
+                break
+        out.append({"tid": tid, "persist": persist,
+                    "stable": len(set(sigs)) == 1,
+                    "deadlock": any(c > 0 for c in cycles)})
+    out.sort(key=lambda t: (-t["persist"], t["tid"]))
+    return {"runs": runs, "tids": out,
+            "stable": bool(out) and all(t["stable"] for t in out)}
+
 
 def inspect_process(pid: int, limit: int = 16) -> dict:
     """Cross-process wait-chain patrol (plan-dl batch 4): walk the WCT chain
     of every walkable thread of a real system process. Explicit request tier,
     thread count capped (compute discipline); restricted threads (access
     denied on OpenThread / walk) are reported honestly instead of hidden —
-    a normal observation for system processes."""
+    a normal observation for system processes. Each call records one snapshot
+    into the per-pid differential window (see _timeline_record)."""
     pid = int(pid)
     if pid <= 0:
         raise DlockError("invalid pid", {"pid": pid})
     item = next((it for it in procs._snapshot_raw() if it["pid"] == pid), None)
     if item is None:
+        _timeline.pop(pid, None)   # target gone: drop its stale window
         raise DlockError("process not in the system snapshot", {"pid": pid})
     name = item.get("name") or ""
     try:
@@ -378,6 +429,7 @@ def inspect_process(pid: int, limit: int = 16) -> dict:
     finally:
         _adv.CloseThreadWaitChainSession(sess)
     deadlocked = [c["tid"] for c in chains if c["deadlock"]]
+    _timeline_record(pid, chains)
     return {
         "pid": pid,
         "name": name,
@@ -388,6 +440,7 @@ def inspect_process(pid: int, limit: int = 16) -> dict:
         "restricted": restricted,
         "deadlock": bool(deadlocked),
         "deadlockTids": deadlocked,
+        "timeline": _timeline_analysis(_timeline.get(pid, [])),
     }
 
 
