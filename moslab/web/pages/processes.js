@@ -585,6 +585,7 @@ export async function mount(el) {
         <td class="wnd-title"><span data-inspect="f:${esc(r.title)}">${esc(r.title || "—")}</span></td>
         <td>${esc(r.cls || "—")}</td>
         <td>${flags}</td>
+        <td>${r.hung ? `<span class="iv-kbadge iv-warn">${translate("无响应")}</span>` : "—"}</td>
         <td class="num">${rect}</td>
       </tr>`;
     }).join("");
@@ -593,7 +594,7 @@ export async function mount(el) {
         <thead><tr>
           <th class="num">${translate("PID")}</th><th>${translate("名称")}</th>
           <th>${translate("标题")}</th><th>${translate("类名")}</th>
-          <th>${translate("可见")}</th><th class="num">${translate("尺寸")}</th>
+          <th>${translate("可见")}</th><th>${translate("响应")}</th><th class="num">${translate("尺寸")}</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
@@ -608,9 +609,12 @@ export async function mount(el) {
       const d = extraData[extraTab];
       const q = extraQuery.toLowerCase();
       const shown = q ? d.items.filter((r) => _matchRow(r, q)) : d.items;
+      const hungN = extraTab === "wnd"
+        ? d.items.filter((r) => r.hung && r.visible).length : 0;
       extraCountEl.textContent =
         `${translate("共 {n} / {t} 条", { n: shown.length, t: d.total })}` +
-        (d.capped ? ` · ${translate("已截断")}` : "");
+        (d.capped ? ` · ${translate("已截断")}` : "") +
+        (extraTab === "wnd" && hungN ? ` · ${translate("无响应 {n} 个", { n: hungN })}` : "");
       extraBodyEl.innerHTML = extraTab === "net" ? renderNet(d) : renderWnd(d);
       extraBodyEl.querySelectorAll("tr[data-clickable]").forEach((tr) => {
         tr.addEventListener("click", (ev) => {

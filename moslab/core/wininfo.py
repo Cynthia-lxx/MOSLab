@@ -19,6 +19,8 @@ _user.GetWindowTextW.argtypes = (wt.HWND, wt.LPWSTR, ctypes.c_int)
 _user.GetClassNameW.argtypes = (wt.HWND, wt.LPWSTR, ctypes.c_int)
 _user.IsWindowVisible.argtypes = (wt.HWND,)
 _user.IsIconic.argtypes = (wt.HWND,)
+_user.IsHungAppWindow.argtypes = (wt.HWND,)
+_user.IsHungAppWindow.restype = wt.BOOL
 _user.GetWindowRect.argtypes = (wt.HWND, ctypes.POINTER(wt.RECT))
 _user.GetWindowLongW.argtypes = (wt.HWND, ctypes.c_int)
 _dwm.DwmGetWindowAttribute.argtypes = (wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD)
@@ -78,6 +80,10 @@ def windows() -> dict:
             "cls": cls.value,
             "visible": bool(_user.IsWindowVisible(hwnd)),
             "minimized": bool(_user.IsIconic(hwnd)),
+            # UI-thread responsiveness (IsHungAppWindow): the not-responding
+            # state = the UI thread stuck in a blocking wait (deadlock symptom,
+            # the live counterpart of the WER hang archive)
+            "hung": bool(_user.IsHungAppWindow(hwnd)),
             "rect": {"x": rect.left, "y": rect.top,
                      "w": rect.right - rect.left, "h": rect.bottom - rect.top}
                      if ok_rect else None,

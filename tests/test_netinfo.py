@@ -50,6 +50,7 @@ def test_windows_surface():
         assert x["pid"] > 0
         assert x["tid"] > 0
         assert x["style"].startswith("0x")
+        assert isinstance(x["hung"], bool)   # IsHungAppWindow responsiveness
     vis = [x for x in w["items"] if x["visible"] and x["title"]]
     assert vis, "an interactive session always has visible titled windows"
     assert all(x["rect"] for x in vis)
