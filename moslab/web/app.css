@@ -4899,6 +4899,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .dl-fade { animation: ev-status-in calc(140ms * var(--motion-scale, 1)) ease-out; }
 .dl-verdict { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 6px; font-size: 12px; }
 .dl-chain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 12px; }
+.dl-wer-table td:nth-child(4), .dl-wer-table td:nth-child(5) { white-space: nowrap; }
+.dl-wer-table td.dl-wer-path { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-node { padding: 3px 9px; border: 1px solid var(--ui-border, #333); border-radius: 10px; white-space: nowrap; }
 .dl-node-thread { border-color: var(--ui-accent, #d8a03d); color: var(--ui-accent, #d8a03d); }
 .dl-arrow { color: var(--ui-text-muted, #888); }

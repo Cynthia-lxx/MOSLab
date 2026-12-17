@@ -677,6 +677,66 @@ export async function mount(el) {
     }
   });
 
+  /* ================================================================ section 6: hang and crash archive (WER records) */
+  const body6 = makeSection("dl-sec-wer", "wer", translate("挂起与崩溃档案"), "", false);
+  body6.innerHTML = `
+    <div class="dl-cfg">
+      <button type="button" class="as-btn dl-wer-btn">${esc(translate("读取事件日志"))}</button>
+      <span id="dl-wer-count" class="mono"></span>
+      <span class="fa-dim">${esc(translate("Windows 错误报告存档的挂起与崩溃记录"))}</span>
+    </div>
+    <div id="dl-wer" class="dl-fade"></div>`;
+  const werBox = body6.querySelector("#dl-wer");
+  const werCount = body6.querySelector("#dl-wer-count");
+
+  const WER_TYPE_BADGE = {
+    hang: ["iv-k-port", "挂起"],
+    crash: ["iv-warn", "崩溃"],
+    report: ["iv-cls", "报告"],
+  };
+
+  function renderWer(d) {
+    werCount.textContent = `${translate("共 {n} 条", { n: d.total })}${d.capped ? ` · ${translate("已截断")}` : ""}`;
+    const rows = (d.items || []).map((it, i) => {
+      const [cls, label] = WER_TYPE_BADGE[it.type] || ["iv-cls", it.type];
+      const tip = Object.entries(it.detail || {})
+        .map(([k, v]) => `${k} = ${v}`).join("\n");
+      return `
+      <tr class="mono row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms"
+          title="${esc(tip)}">
+        <td><span data-inspect="t:${esc(it.ts)}">${esc(it.ts.slice(0, 19).replace("T", " "))}</span></td>
+        <td><span class="iv-kbadge ${cls}">${esc(translate(label))}</span></td>
+        <td>${esc(it.app || "—")}</td>
+        <td>${it.code ? `<span data-inspect="n:${esc(parseInt(it.code, 16) || 0)}">${esc(it.code)}</span>` : "—"}</td>
+        <td>${esc(it.module || "—")}</td>
+        <td class="dl-wer-path">${esc(it.path || "—")}</td>
+      </tr>`;
+    }).join("");
+    werBox.innerHTML = rows ? `
+      <table class="proc-table mono dl-wer-table">
+        <thead><tr>
+          <th>${esc(translate("时间"))}</th><th>${esc(translate("类型"))}</th>
+          <th>${esc(translate("进程"))}</th><th>${esc(translate("异常代码"))}</th>
+          <th>${esc(translate("模块"))}</th><th>${esc(translate("路径"))}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`
+      : `<div class="fa-dim">${esc(translate("无挂起或崩溃记录"))}</div>`;
+  }
+
+  body6.querySelector(".dl-wer-btn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    werBox.innerHTML = `<ui-spinner></ui-spinner>`;
+    try {
+      renderWer(await apiGet("/api/dlock/wer?limit=200"));
+    } catch (e) {
+      werBox.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   /* restore session state on mount */
   try {
     const st = await apiGet("/api/dlock/state");

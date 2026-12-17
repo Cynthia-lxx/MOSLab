@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from moslab.core import dlock
+from moslab.core import dlock, wer
 
 router = APIRouter()
 
@@ -39,6 +39,13 @@ def get_inspect(pid: int, limit: int = 16) -> dict:
     """Cross-process wait-chain patrol (batch 4): walk a real process's
     threads; restricted threads are reported, not hidden."""
     return dlock.inspect_process(pid, limit)
+
+
+@router.get("/wer")
+def get_wer(limit: int = 200) -> dict:
+    """Hang/crash archive from the Application channel (WER records),
+    newest first — explicit request tier, no polling."""
+    return wer.archive(limit)
 
 
 @router.get("/detect")
