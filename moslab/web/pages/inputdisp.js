@@ -6,14 +6,14 @@
  * - Raw input stream: a backend message-pump thread feeds WM_INPUT into a
  *   ring buffer; the page polls ?since= like the fs watch stream, with kind
  *   filters, pause/clear and an events-per-second sparkline. Start/stop is
- *   explicit; the session keeps recording while you navigate away.
+ *   explicit; the session keeps recording while you navigate away. The
+ *   injection row sends SendInput events (1 px cursor nudge + mirror, inert
+ *   F15 press/release) that surface in the stream like physical ones.
  * - HID devices: the raw input device list (mouse/keyboard/HID details),
  *   keyboard layouts and the system mouse-button count.
  * - Monitor topology: coords / primary flag / effective DPI per monitor, the
  *   mode list (resolution x refresh) and the EDID block from the registry.
  * - Thin client: SM_REMOTESESSION + the WTS session list (5.7, one card).
- *
- * SendInput injection demos are deliberately out of scope (pending decision).
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
@@ -58,8 +58,10 @@ function rawRow(ev) {
   } else if (ev.kind === "key") {
     detail = `${ev.vkey} · ${translate(RAW_KEY_MSGS[ev.msg] || ev.msg)} · make ${ev.make}`;
   }
-  return `<span class="id-raw-badge id-k-${ev.kind}">${translate(RAW_KIND_LABELS[ev.kind] || ev.kind)}</span>` +
-    `<span class="id-raw-detail mono">${esc(detail)}</span>`;
+  return `<span class="id-raw-badges">` +
+    (ev.inj ? `<span class="id-raw-badge id-inj-badge">${translate("注入")}</span>` : "") +
+    `<span class="id-raw-badge id-k-${ev.kind}">${translate(RAW_KIND_LABELS[ev.kind] || ev.kind)}</span>` +
+    `</span><span class="id-raw-detail mono">${esc(detail)}</span>`;
 }
 
 export async function mount(el) {
@@ -139,6 +141,12 @@ export async function mount(el) {
           </div>
           <span id="idr-err" class="vmp-err"></span>
         </div>
+        <div class="id-inject">
+          <span class="k" data-tip="${esc(translate("合成事件与物理输入走同一条原始输入管道，监视中作为普通事件出现"))}">${translate("注入")}</span>
+          <button id="idr-inj-move" type="button" class="as-btn" data-tip="${esc(translate("合成一次 1 px 位移与其镜像，光标停在原位"))}">${translate("光标 1 px 回弹")}</button>
+          <button id="idr-inj-key" type="button" class="as-btn" data-tip="${esc(translate("合成 F15 键的按下与抬起"))}">${translate("F15 按下抬起")}</button>
+          <span id="idr-inj-msg" class="fa-dim"></span>
+        </div>
         <div id="idr-empty" class="panel placeholder-panel">
           <span>${translate("选定开始监视后，鼠标与键盘的原始事件会逐条出现在这里。")}</span>
         </div>
@@ -186,6 +194,11 @@ export async function mount(el) {
     let pollBusy = false;
     const rows = [];
     const rates = new Map();
+    const matchers = [];
+
+    function armMatcher(kind, pred) {
+      matchers.push({ kind, pred, expire: Date.now() + 2500 });
+    }
 
     function visibleRows() {
       return rows.filter((ev) => filter === "all" || ev.kind === filter);
@@ -193,10 +206,13 @@ export async function mount(el) {
 
     function eventRow(ev, delayIdx) {
       const div = document.createElement("div");
-      div.className = "id-raw-ev row-in";
+      div.className = "id-raw-ev row-in" + (ev.inj ? " id-inj" : "");
       div.style.animationDelay = `${Math.min(delayIdx, 16) * 20}ms`;
       div.dataset.seq = ev.seq;
       div.innerHTML = `<span class="id-raw-ts mono">${esc(ev.ts.length > 8 ? ev.ts.slice(11, 19) : ev.ts)}</span>` + rawRow(ev);
+      if (ev.inj) {
+        setTimeout(() => div.classList.remove("id-inj"), 1800);
+      }
       return div;
     }
 
@@ -237,6 +253,20 @@ export async function mount(el) {
       }
       const cutoff = Math.floor(Date.now() / 1000) - SPARK_N - 5;
       for (const k of rates.keys()) if (k < cutoff) rates.delete(k);
+      const now = Date.now();
+      for (let i = matchers.length - 1; i >= 0; i--) {
+        if (matchers[i].expire < now) matchers.splice(i, 1);
+      }
+      for (const ev of fresh) {
+        for (let i = 0; i < matchers.length; i++) {
+          const m = matchers[i];
+          if (m.kind === ev.kind && m.pred(ev)) {
+            ev.inj = true;
+            matchers.splice(i, 1);
+            break;
+          }
+        }
+      }
       rows.push(...fresh);
       while (rows.length > ROWS_MAX * 2) rows.shift();
       const add = fresh.filter((ev) => filter === "all" || ev.kind === filter);
@@ -334,6 +364,34 @@ export async function mount(el) {
       sec.querySelectorAll("#idr-filters .fw-fchip").forEach((c) => c.classList.toggle("on", c === chip));
       renderEvents();
     });
+
+    const injMsg = $("idr-inj-msg");
+    const injMove = $("idr-inj-move");
+    const injKey = $("idr-inj-key");
+    async function doInject(btn, url, expected) {
+      injMsg.classList.remove("vmp-err");
+      injMsg.textContent = "";
+      btn.disabled = true;
+      try {
+        const r = await apiPost(url, {});
+        expected.forEach(([kind, pred]) => armMatcher(kind, pred));
+        injMsg.textContent = translate("已注入 {n} 条", { n: r.injected }) +
+          (running ? "" : ` · ${translate("开启监视后可对照事件流")}`);
+      } catch (e) {
+        injMsg.textContent = errText(e);
+        injMsg.classList.add("vmp-err");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    injMove.addEventListener("click", () => doInject(injMove, "/api/inputdisp/inject/move", [
+      ["mouse_move", (ev) => ev.dx === 1 && ev.dy === 0],
+      ["mouse_move", (ev) => ev.dx === -1 && ev.dy === 0],
+    ]));
+    injKey.addEventListener("click", () => doInject(injKey, "/api/inputdisp/inject/key", [
+      ["key", (ev) => ev.vkey === "0x7E" && ev.msg === "key_down"],
+      ["key", (ev) => ev.vkey === "0x7E" && ev.msg === "key_up"],
+    ]));
 
     /* resume a session started earlier (navigation round-trip) */
     (async () => {

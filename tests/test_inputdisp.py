@@ -10,6 +10,7 @@ from ctypes import wintypes
 import pytest
 
 from moslab.core import inputdisp
+from moslab.core.errors import MoslabError
 
 
 def test_hid_structure():
@@ -89,6 +90,34 @@ def test_raw_session_roundtrip():
     assert inputdisp.raw_state()["running"] is True
     inputdisp.raw_stop()
     assert inputdisp.raw_state()["running"] is False
+
+
+def test_inject_move_roundtrip():
+    pt = wintypes.POINT()
+    ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+    inputdisp.raw_start()
+    try:
+        time.sleep(0.2)
+        before = inputdisp.raw_state()["seq"]
+        r = inputdisp.inject_move()
+        assert r["injected"] == 2 and r["kind"] == "move"
+        time.sleep(0.4)
+        ev = inputdisp.raw_events(since=before, limit=100)
+        moves = [e for e in ev["events"] if e["kind"] == "mouse_move"]
+        assert any(e["dx"] == 1 and e["dy"] == 0 for e in moves)
+        assert any(e["dx"] == -1 and e["dy"] == 0 for e in moves)
+    finally:
+        inputdisp.raw_stop()
+        ctypes.windll.user32.SetCursorPos(pt.x, pt.y)
+
+
+def test_inject_key():
+    r = inputdisp.inject_key()
+    assert r["injected"] == 2 and r["vkey"] == "0x7E" and r["kind"] == "key"
+    with pytest.raises(MoslabError):
+        inputdisp.inject_key(0x00)
+    with pytest.raises(MoslabError):
+        inputdisp.inject_key(0x1FF)
 
 
 def test_raw_events_params():

@@ -4728,6 +4728,8 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .page--inputdisp .sync-sec.open { flex: 1 1 0; min-height: 150px; }
 
 .id-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
+.id-inject { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.id-inject .k { font-size: 12px; color: var(--ui-text-muted, #888); }
 
 /* raw input stream */
 .id-events {
@@ -4735,12 +4737,16 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   overflow-y: auto; min-height: 120px; flex: 1 1 auto;
 }
 .id-raw-ev {
-  display: grid; grid-template-columns: 74px 70px 1fr; gap: 10px;
+  display: grid; grid-template-columns: 74px auto 1fr; gap: 10px;
   align-items: baseline; font-size: 12.5px; padding: 2.5px 8px; border-radius: 6px;
+  transition: background-color calc(160ms * var(--motion-scale, 1)) ease;
 }
 .id-raw-ev:hover { background: var(--ui-hover, rgba(255, 255, 255, 0.04)); }
+.id-raw-ev.id-inj { background: rgba(224, 162, 60, 0.13); }
 .id-raw-ts { color: var(--ui-text-muted, #888); font-size: 11.5px; }
+.id-raw-badges { display: inline-flex; gap: 4px; min-width: 66px; }
 .id-raw-badge { font-size: 11px; text-align: center; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.id-raw-badge.id-inj-badge { color: #e0a23c; }
 .id-raw-detail { word-break: break-all; color: var(--ui-text, #ddd); }
 .id-raw-badge.id-k-mouse_move { color: #66ccff; }
 .id-raw-badge.id-k-mouse_button { color: #d8a03d; }

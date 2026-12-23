@@ -351,6 +351,86 @@ def raw_events(since: int = 0, limit: int = 500) -> dict:
         return _RAW.events_since(since, limit)
 
 
+# ------------------------------------------------------------- injection (SendInput)
+
+MOUSEEVENTF_MOVE = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+VK_F15 = 0x7E   # an inert key: no system shortcut and no text output binds it
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD),
+                ("wParamH", wintypes.WORD)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT), ("hi", _HARDWAREINPUT)]
+
+
+class _INPUT(ctypes.Structure):
+    _anonymous_ = ("u",)
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+
+user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int)
+user32.SendInput.restype = wintypes.UINT
+
+_INJECT_LOCK = threading.Lock()
+
+
+def _send_inputs(items: list) -> None:
+    arr = (_INPUT * len(items))()
+    for i, (dev_type, kwargs) in enumerate(items):
+        arr[i].type = dev_type
+        slot = arr[i].mi if dev_type == INPUT_MOUSE else arr[i].ki
+        for name, value in kwargs.items():
+            setattr(slot, name, value)
+    sent = user32.SendInput(len(items), arr, ctypes.sizeof(_INPUT))
+    if sent != len(items):
+        raise MoslabError("inject_failed",
+                          f"SendInput accepted {sent} of {len(items)} events")
+
+
+def inject_move(dx: int = 1, dy: int = 0) -> dict:
+    """Relative mouse move by (dx, dy) followed by the mirrored step, so the
+    cursor ends where it started. The two WM_INPUT deltas appear in the raw
+    input stream exactly like physical ones."""
+    with _INJECT_LOCK:
+        _send_inputs([
+            (INPUT_MOUSE, {"dx": dx, "dy": dy, "dwFlags": MOUSEEVENTF_MOVE}),
+            (INPUT_MOUSE, {"dx": -dx, "dy": -dy, "dwFlags": MOUSEEVENTF_MOVE}),
+        ])
+    return {"kind": "move", "dx": dx, "dy": dy, "injected": 2,
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
+def inject_key(vkey: int = VK_F15) -> dict:
+    """Key press + release of an inert vkey (F15 by default)."""
+    if not 0x01 <= vkey <= 0xFE:
+        raise MoslabError("inject_failed", f"vkey out of range: {vkey:#x}")
+    with _INJECT_LOCK:
+        _send_inputs([
+            (INPUT_KEYBOARD, {"wVk": vkey, "dwFlags": 0}),
+            (INPUT_KEYBOARD, {"wVk": vkey, "dwFlags": KEYEVENTF_KEYUP}),
+        ])
+    return {"kind": "key", "vkey": f"0x{vkey:02X}", "injected": 2,
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
 # ------------------------------------------------------------- HID devices
 
 _RIM_TYPE_NAMES = {0: "mouse", 1: "keyboard", 2: "hid"}

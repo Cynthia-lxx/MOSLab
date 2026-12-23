@@ -43,3 +43,13 @@ def get_monitors():
 @router.get("/rdp")
 def get_rdp():
     return inputdisp.rdp()
+
+
+@router.post("/inject/move")
+def post_inject_move():
+    return inputdisp.inject_move()
+
+
+@router.post("/inject/key")
+def post_inject_key():
+    return inputdisp.inject_key()
