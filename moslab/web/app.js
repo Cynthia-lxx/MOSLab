@@ -41,6 +41,7 @@ register("syscalls", () => import("./pages/syscalls.js"));
 register("shell", () => import("./pages/shell.js"));
 register("win32api", () => import("./pages/win32api.js"));
 register("addressspace", () => import("./pages/addressspace.js"));
+register("peview", () => import("./pages/peview.js"));
 register("processes", () => import("./pages/processes.js"));
 register("syncobjects", () => import("./pages/syncobjects.js"));
 register("scheduling", () => import("./pages/scheduling.js"));

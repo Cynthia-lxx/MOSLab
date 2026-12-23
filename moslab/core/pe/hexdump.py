@@ -74,11 +74,13 @@ def hexdump(path: str, rva: int | None = None, file_offset: int | None = None,
     rows = []
     for i in range(0, len(blob), 16):
         chunk = blob[i:i + 16]
+        row_rva = base_rva + i
         rows.append({
-            "rva": base_rva + i,
+            "rva": row_rva,
             "file_offset": row0 + i,
             "hex": chunk.hex(" "),
             "ascii": "".join(chr(b) if b in printable else "." for b in chunk),
+            "section": section_of_rva(pe, row_rva),  # per row: blocks may cross section boundaries
         })
     return {
         "rva": rva,

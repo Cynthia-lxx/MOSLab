@@ -47,6 +47,12 @@ def headers(body: dict) -> dict:
     return pe_core.parse_headers(_require_path(body.get("path")))
 
 
+@router.get("/fieldmap")
+def fieldmap(path: str) -> dict:
+    """Byte-exact header field tables (ImHex-style overlay data source)."""
+    return pe_core.fieldmap(_require_path(path))
+
+
 @router.get("/imports")
 def imports(
     path: str,

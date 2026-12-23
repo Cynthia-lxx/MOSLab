@@ -17,6 +17,19 @@ from .parser import _ensure_dirs, get_pe, section_of_rva
 _md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 _md.detail = False
 
+# detail+skipdata engine for the file disasm view (ImHex instruction model:
+# group-based type classification + last-IMM direct target + SKIPDATA stream)
+_md_detail = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+_md_detail.detail = True
+_md_detail.skipdata = True
+
+_TYPE_BY_GROUP = (
+    (capstone.CS_GRP_CALL, "call"),
+    (capstone.CS_GRP_JUMP, "jump"),
+    (capstone.CS_GRP_RET, "ret"),
+    (capstone.CS_GRP_INT, "int"),
+)
+
 _MAX_IMAGE = 64 * 1024 * 1024
 _XREF_CACHE: dict[tuple[str, int, int], dict[int, list[int]]] = {}
 
@@ -59,17 +72,38 @@ def disasm(path: str, rva: int = 0, count: int = 200) -> dict:
     count = max(1, min(count, 1000))
     iat = _iat_map(pe)
     items = []
-    pos = rva
+    # single pass over one window (no per-instruction re-slicing); SKIPDATA
+    # turns data/padding into .byte entries so the sweep never stalls
     end = min(rva + count * 16 + 64, len(img))
-    while pos < end and len(items) < count:
-        ins = next(_md.disasm(img[pos: pos + 16], pos), None)
-        if ins is not None:
+    for ins in _md_detail.disasm(img[rva:end], rva):
+        if ins.mnemonic == ".byte":
+            items.append({
+                "rva": ins.address, "size": ins.size,
+                "bytes": ins.op_str.replace("0x", "").rjust(2, "0"),
+                "mnemonic": "db", "op": ins.op_str,
+                "type": "data", "target": None,
+                "section": section_of_rva(pe, ins.address),
+            })
+        else:
+            itype = "none"
+            for grp, name in _TYPE_BY_GROUP:
+                if grp in ins.groups:
+                    itype = name
+                    break
+            target = None
+            if itype in ("call", "jump"):
+                for op in reversed(ins.operands):
+                    if op.type == capstone.CS_OP_IMM:
+                        target = op.imm & 0xFFFFFFFFFFFFFFFF if op.imm < 0 else op.imm
+                        break
             item = {
                 "rva": ins.address,
                 "size": ins.size,
                 "bytes": ins.bytes.hex(" "),
                 "mnemonic": ins.mnemonic,
                 "op": ins.op_str,
+                "type": itype,
+                "target": target,
                 "section": section_of_rva(pe, ins.address),
             }
             # rip-relative target hits the IAT → attach a dll!func comment (IDA flavor)
@@ -81,16 +115,8 @@ def disasm(path: str, rva: int = 0, count: int = 200) -> dict:
                 elif 0 <= tgt < len(img):
                     item["rip_target"] = tgt
             items.append(item)
-            pos += ins.size
-        else:
-            # invalid bytes (data/alignment padding): emit db and skip 1 byte, continuing the linear sweep
-            items.append({
-                "rva": pos, "size": 1,
-                "bytes": f"{img[pos]:02X}",
-                "mnemonic": "db", "op": f"0x{img[pos]:02X}",
-                "section": section_of_rva(pe, pos),
-            })
-            pos += 1
+        if len(items) >= count:
+            break
     next_rva = items[-1]["rva"] + items[-1]["size"] if items else rva
     return {
         "start_rva": rva,

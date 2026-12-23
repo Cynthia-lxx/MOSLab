@@ -262,6 +262,99 @@ def parse_headers(path: str) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------- field map
+
+def _struct_fields(st: Any, exclude: set[str] | None = None) -> list[dict[str, Any]]:
+    """Generic field table from a pefile Structure (ImHex-style field map).
+
+    Offsets come from pefile's own __field_offsets__; sizes are derived from
+    the gap to the next field (the trailing field closes at the struct end).
+    Aliased fields (Section.Misc / Misc_PhysicalAddress / Misc_VirtualSize
+    share one offset) are collapsed to their offset — the first name wins,
+    the rest are kept as `aliases` for the tooltip.
+    """
+    exclude = exclude or set()
+    offs = st.__field_offsets__
+    slen = st.__format_length__
+    ordered = sorted((o, n) for n, o in offs.items() if n not in exclude)
+    by_off: dict[int, list[str]] = {}
+    for o, n in ordered:
+        by_off.setdefault(o, []).append(n)
+    result = []
+    for i, (o, n) in enumerate(ordered):
+        if n not in by_off[o]:
+            continue  # alias collapsed
+        size = (ordered[i + 1][0] if i + 1 < len(ordered) else slen) - o
+        value = getattr(st, by_off[o][0], None)
+        if isinstance(value, (bytes, bytearray)):
+            value = value.hex()
+        elif isinstance(value, (list, tuple)):
+            value = list(value)
+        result.append({
+            "name": n,
+            "aliases": by_off[o][1:],
+            "off": st.__file_offset__ + o,
+            "size": size,
+            "value": value,
+        })
+    return result
+
+
+def fieldmap(path: str) -> dict[str, Any]:
+    """Byte-exact header field tables powering the ImHex-style overlay.
+
+    Every header struct is described with absolute file offsets so the page
+    can paint each field onto the raw bytes and jump to the hex view.
+    """
+    pe = _load(path)
+    data_len = len(pe.__data__)
+    e_lfanew = pe.DOS_HEADER.e_lfanew
+    regions: list[dict[str, Any]] = []
+
+    regions.append({"title": "IMAGE_DOS_HEADER", "kind": "dos",
+                    "base_offset": pe.DOS_HEADER.__file_offset__,
+                    "length": pe.DOS_HEADER.__format_length__,
+                    "fields": _struct_fields(pe.DOS_HEADER)})
+    sig_off = e_lfanew
+    regions.append({"title": "PE Signature", "kind": "sig",
+                    "base_offset": sig_off, "length": 4,
+                    "fields": [{"name": "Signature", "aliases": [], "off": sig_off,
+                                "size": 4,
+                                "value": pe.__data__[sig_off: sig_off + 4].hex()
+                                if data_len >= sig_off + 4 else None}]})
+    fh = pe.FILE_HEADER
+    regions.append({"title": "IMAGE_FILE_HEADER", "kind": "file",
+                    "base_offset": fh.__file_offset__,
+                    "length": fh.__format_length__,
+                    "fields": _struct_fields(fh)})
+    oh = pe.OPTIONAL_HEADER
+    regions.append({"title": "IMAGE_OPTIONAL_HEADER", "kind": "optional",
+                    "base_offset": oh.__file_offset__,
+                    "length": oh.__format_length__,
+                    "fields": _struct_fields(oh)})
+    dd = oh.DATA_DIRECTORY
+    if dd:
+        regions.append({"title": "IMAGE_DATA_DIRECTORY", "kind": "dirs",
+                        "base_offset": dd[0].__file_offset__,
+                        "length": len(dd) * 8,
+                        "fields": [{"name": f"[{i}] {n}", "aliases": [],
+                                    "off": d.__file_offset__ + f_off, "size": f_size,
+                                    "value": getattr(d, n)}
+                                   for i, d in enumerate(dd[:16])
+                                   for n, f_off, f_size in
+                                   (("VirtualAddress", 0, 4), ("Size", 4, 4))]})
+    for s in pe.sections:
+        regions.append({"title": s.Name.rstrip(b"\x00").decode("utf-8", "replace") or "(unnamed)",
+                        "kind": "section",
+                        "base_offset": s.__file_offset__,
+                        "length": s.__format_length__,
+                        "fields": _struct_fields(s, exclude={"Misc_PhysicalAddress"})})
+    hdr_len = max(0, min(oh.SizeOfHeaders, 4096, data_len))
+    return {"file_size": data_len, "e_lfanew": e_lfanew,
+            "headers_hex": pe.__data__[:hdr_len].hex(),
+            "headers_len": hdr_len, "regions": regions}
+
+
 # ---------------------------------------------------------------- imports
 
 def imports(path: str, offset: int = 0, limit: int = 200) -> dict[str, Any]:

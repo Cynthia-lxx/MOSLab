@@ -2,6 +2,7 @@
 
 from .parser import (
     exports,
+    fieldmap,
     imports,
     packed_report,
     parse_summary,
@@ -13,6 +14,7 @@ from .resedit import extract, pack_zip, replace_resources
 
 __all__ = [
     "exports",
+    "fieldmap",
     "imports",
     "packed_report",
     "parse_summary",

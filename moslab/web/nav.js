@@ -41,6 +41,7 @@ export const NAV_TREE = [
       { route: "shell", ico: "terminal", labelKey: "nav.b.shell" },
       { route: "win32api", ico: "brand-windows", labelKey: "nav.b.win32" },
       { route: "addressspace", ico: "layout-grid", labelKey: "nav.b.addr" },
+      { route: "peview", ico: "file-code", labelKey: "nav.b.peview" },
     ],
   },
   {

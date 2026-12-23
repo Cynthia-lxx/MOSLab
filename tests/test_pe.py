@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from moslab.core.pe import parser
 from moslab.core.pe.parser import packed_report
 
 SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
@@ -102,3 +103,38 @@ def test_counts_are_consistent() -> None:
     assert len(r["dlls"]) == r["import_modules"] or r["dll_truncated"]
     # delay-import entries are labelled as such
     assert r["delay_modules"] <= r["import_modules"]
+
+
+def test_fieldmap_regions(minimal_pe: str) -> None:
+    fm = parser.fieldmap(minimal_pe)
+    kinds = [r["kind"] for r in fm["regions"]]
+    assert kinds[0] == "dos" and kinds[1] == "sig" and kinds[2] == "file"
+    assert "optional" in kinds and "dirs" in kinds and "section" in kinds
+    dos = fm["regions"][0]
+    magic = next(f for f in dos["fields"] if f["name"] == "e_magic")
+    assert magic["off"] == 0 and magic["size"] == 2 and magic["value"] == 0x5A4D
+    lfanew = next(f for f in dos["fields"] if f["name"] == "e_lfanew")
+    assert lfanew["off"] == 0x3C and lfanew["size"] == 4
+    sec = next(r for r in fm["regions"] if r["kind"] == "section")
+    names = [f["name"] for f in sec["fields"]]
+    assert "Name" in names and "VirtualAddress" in names and "Characteristics" in names
+    # no overlapping field ranges within a struct
+    offs = sorted((f["off"], f["off"] + f["size"]) for f in sec["fields"])
+    for (s0, e0), (s1, _) in zip(offs, offs[1:]):
+        assert e0 <= s1
+    assert fm["headers_len"] >= 0x200 and len(fm["headers_hex"]) == fm["headers_len"] * 2
+
+
+def test_disasm_type_target_model() -> None:
+    from moslab.core.pe import disasm
+    from collections import Counter
+    r = disasm.disasm(str(KERNEL32), 0, 300) if KERNEL32.exists() else None
+    if r is None:
+        pytest.skip("kernel32.dll not found")
+    types = Counter(i["type"] for i in r["items"])
+    assert types["call"] + types["jump"] > 0
+    for i in r["items"]:
+        if i["type"] in ("call", "jump"):
+            assert i["target"] is not None or i["target"] == 0
+        if i["type"] == "data":
+            assert i["mnemonic"] == "db" and i["size"] == 1

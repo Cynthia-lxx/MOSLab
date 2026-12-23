@@ -878,13 +878,18 @@ export async function mount(el) {
     pePanel.innerHTML = `
       <div class="as-pe-head">
         <span class="as-pe-name mono" title="${esc(path || displayName || "")}">${esc(displayName || modBase(path))}</span>
-        ${path ? `<button type="button" class="as-btn handoff-btn" data-send="${esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: modBase(path), path } }))}">${esc(translate("发送到"))}</button>` : ""}
+        ${path ? `<button type="button" class="as-btn handoff-btn" data-send="${esc(JSON.stringify({ type: "module", payload: { pid: targetPid, name: modBase(path), path } }))}">${esc(translate("发送到"))}</button>
+        <button type="button" class="as-btn" data-peview="${esc(path)}">${esc(translate("PE 文件"))}</button>` : ""}
         <button type="button" class="as-pe-close" aria-label="close">×</button>
       </div>
       <div class="as-pe-body"><ui-spinner></ui-spinner></div>`;
     pePanel.style.left = `${Math.max(8, Math.min(x + 10, window.innerWidth - 388))}px`;
     pePanel.style.top = `${Math.max(8, Math.min(y + 8, window.innerHeight - 480))}px`;
     pePanel.querySelector(".as-pe-close").addEventListener("click", closePePanel);
+    pePanel.querySelector("[data-peview]")?.addEventListener("click", (ev) => {
+      location.hash = `#/peview?path=${encodeURIComponent(ev.currentTarget.dataset.peview)}`;
+      closePePanel();
+    });
     if (!path) return;   // placeholder open: the caller resolves the full path next
     try {
       const r = await apiGet("/api/pe/packed", { path });
