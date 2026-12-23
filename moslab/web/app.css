@@ -2750,6 +2750,15 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .as-stale { color: var(--ui-text-muted, #888); animation: ntl-fade-in-up calc(160ms * var(--motion-scale, 1)) ease-out; }
 
 /* disassembly listing (ImHex port): control-flow gutter + columns */
+/* controls: 2 label/control pairs per row, actions sit beside the sample pair */
+.as-da-controls.ipc-controls {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 6px 8px; align-items: center;
+}
+.as-da-controls .as-da-pair { display: contents; }
+.as-da-controls .ipc-strat-label { white-space: nowrap; }
+.as-da-actions { grid-column: 3 / -1; display: flex; gap: 6px; }
+.as-da-actions .as-btn { flex: 1; }
 .as-da-out { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .as-da-meta { padding: 2px 0; flex: 0 0 auto; }
 .as-da-list {

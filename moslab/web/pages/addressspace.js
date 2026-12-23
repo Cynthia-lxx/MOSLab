@@ -96,26 +96,38 @@ export async function mount(el) {
             </div>
           </div>
           <div class="as-pane" data-pane="disasm">
-            <div class="ipc-controls">
-              <span class="ipc-strat-label">${translate("架构")}</span>
-              <select id="as-da-arch" class="ipc-speed"></select>
-              <span class="ipc-strat-label">${translate("模式")}</span>
-              <select id="as-da-mode" class="ipc-speed"></select>
-              <span class="ipc-strat-label" id="as-da-syntax-label">${translate("语法")}</span>
-              <select id="as-da-syntax" class="ipc-speed"></select>
-              <span class="ipc-strat-label">${translate("加载地址")}</span>
-              <input id="as-da-load" class="mono ipc-term" type="text" spellcheck="false"
-                     title="${translate("指令地址换算的起始虚拟地址，留空跟随采样地址")}">
-              <span class="ipc-strat-label">${translate("采样")}</span>
-              <select id="as-da-size" class="ipc-speed">
-                <option value="4096">4 KiB</option>
-                <option value="16384">16 KiB</option>
-                <option value="65536" selected>64 KiB</option>
-              </select>
-              <button id="as-da-go" type="button" class="as-btn"
-                      data-tip="${translate("反汇编选中区域，直接跳转与调用画出流向边")}">${translate("反汇编")}</button>
-              <button id="as-da-export" type="button" class="as-btn"
-                      data-tip="${translate("下载当前指令列表为 asm 文本")}">${translate("导出")}</button>
+            <div class="ipc-controls as-da-controls">
+              <span class="as-da-pair">
+                <span class="ipc-strat-label">${translate("架构")}</span>
+                <select id="as-da-arch" class="ipc-speed"></select>
+              </span>
+              <span class="as-da-pair">
+                <span class="ipc-strat-label">${translate("模式")}</span>
+                <select id="as-da-mode" class="ipc-speed"></select>
+              </span>
+              <span class="as-da-pair">
+                <span class="ipc-strat-label" id="as-da-syntax-label">${translate("语法")}</span>
+                <select id="as-da-syntax" class="ipc-speed"></select>
+              </span>
+              <span class="as-da-pair">
+                <span class="ipc-strat-label">${translate("加载地址")}</span>
+                <input id="as-da-load" class="mono ipc-term" type="text" spellcheck="false"
+                       title="${translate("指令地址换算的起始虚拟地址，留空跟随采样地址")}">
+              </span>
+              <span class="as-da-pair">
+                <span class="ipc-strat-label">${translate("采样")}</span>
+                <select id="as-da-size" class="ipc-speed">
+                  <option value="4096">4 KiB</option>
+                  <option value="16384">16 KiB</option>
+                  <option value="65536" selected>64 KiB</option>
+                </select>
+              </span>
+              <div class="as-da-actions">
+                <button id="as-da-go" type="button" class="as-btn"
+                        data-tip="${translate("反汇编选中区域，直接跳转与调用画出流向边")}">${translate("反汇编")}</button>
+                <button id="as-da-export" type="button" class="as-btn"
+                        data-tip="${translate("下载当前指令列表为 asm 文本")}">${translate("导出")}</button>
+              </div>
             </div>
             <div id="as-da-out" class="as-da-out"><p class="table-meta">${translate("先选中一个区域")}</p></div>
           </div>
