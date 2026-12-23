@@ -6,6 +6,8 @@ from fastapi.responses import FileResponse
 from moslab.core.addrspace import (hex_preview, list_processes, locate,
                                    module_info, region_analysis, regions,
                                    strings_scan, summary)
+from moslab.core.disasm import MAX_DISASM, arches as disasm_arches
+from moslab.core.disasm import disasm_preview
 from moslab.core.errors import MoslabError
 
 router = APIRouter()
@@ -61,6 +63,21 @@ def get_module_file(pid: int = Query(...), base: str = Query(...)):
 def get_analyze(pid: int = Query(...), addr: str = Query(...), max_bytes: int = 1024 * 1024):
     # bounded sample + explicit trigger (frontend button); heavy read loops live here
     return region_analysis(pid, _parse_hex(addr, "address"), max_bytes)
+
+
+@router.get("/disasm/arches")
+def get_disasm_arches():
+    return disasm_arches()
+
+
+@router.get("/disasm")
+def get_disasm(pid: int = Query(...), addr: str = Query(...),
+               max_bytes: int = 64 * 1024, load: str | None = None,
+               arch: str = "x86", mode: str = "64", syntax: str = ""):
+    # bounded read + explicit trigger (frontend button); heavy decoding lives here
+    load_addr = _parse_hex(load, "load address") if load else None
+    return disasm_preview(pid, _parse_hex(addr, "address"), min(int(max_bytes), MAX_DISASM),
+                          load_addr, arch, mode, syntax)
 
 
 @router.get("/strings")

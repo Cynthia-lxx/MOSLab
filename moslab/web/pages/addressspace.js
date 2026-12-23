@@ -5,7 +5,8 @@
  * - Summary: system macro stats laid out separately (process-independent); process data in small tables (state/type aggregation)
  * - Region table: lazy-loads the next page automatically when scrolled to the bottom (IntersectionObserver sentinel),
  *   DOM row count capped, oldest pages dropped promptly to prevent accumulation when pulling from start to end
- * - Right column: hex preview (click a readable region row)
+ * - Right column tabs: hex preview (click a readable region row) / disassembly (ImHex-style
+ *   listing with a control-flow gutter, explicit trigger, results capped) / strings / bookmarks
  * - Read-only philosophy: all capability is built on the VirtualQueryEx/ReadProcessMemory read-only primitives
  *
  * Deep link: #/addressspace?pid=1234
@@ -73,6 +74,7 @@ export async function mount(el) {
       <aside class="as-right">
         <div class="as-tabs" role="tablist">
           <button type="button" class="as-tab on" data-tab="hex">${translate("内容预览")}</button>
+          <button type="button" class="as-tab" data-tab="disasm">${translate("反汇编")}</button>
           <button type="button" class="as-tab" data-tab="strings">${translate("字符串")}</button>
           <button type="button" class="as-tab" data-tab="marks">${translate("书签")}</button>
         </div>
@@ -92,6 +94,30 @@ export async function mount(el) {
               </div>
               <div id="as-an-out" class="as-an-out"></div>
             </div>
+          </div>
+          <div class="as-pane" data-pane="disasm">
+            <div class="ipc-controls">
+              <span class="ipc-strat-label">${translate("架构")}</span>
+              <select id="as-da-arch" class="ipc-speed"></select>
+              <span class="ipc-strat-label">${translate("模式")}</span>
+              <select id="as-da-mode" class="ipc-speed"></select>
+              <span class="ipc-strat-label" id="as-da-syntax-label">${translate("语法")}</span>
+              <select id="as-da-syntax" class="ipc-speed"></select>
+              <span class="ipc-strat-label">${translate("加载地址")}</span>
+              <input id="as-da-load" class="mono ipc-term" type="text" spellcheck="false"
+                     title="${translate("指令地址换算的起始虚拟地址，留空跟随采样地址")}">
+              <span class="ipc-strat-label">${translate("采样")}</span>
+              <select id="as-da-size" class="ipc-speed">
+                <option value="4096">4 KiB</option>
+                <option value="16384">16 KiB</option>
+                <option value="65536" selected>64 KiB</option>
+              </select>
+              <button id="as-da-go" type="button" class="as-btn"
+                      data-tip="${translate("反汇编选中区域，直接跳转与调用画出流向边")}">${translate("反汇编")}</button>
+              <button id="as-da-export" type="button" class="as-btn"
+                      data-tip="${translate("下载当前指令列表为 asm 文本")}">${translate("导出")}</button>
+            </div>
+            <div id="as-da-out" class="as-da-out"><p class="table-meta">${translate("先选中一个区域")}</p></div>
           </div>
           <div class="as-pane" data-pane="strings">
             <div class="ipc-controls">
@@ -617,6 +643,172 @@ export async function mount(el) {
     switchTab("hex");
   });
 
+  /* ---- disassembly panel (ImHex-style listing + control-flow gutter) ---- */
+  // Lane/slot math comes from the backend; the frontend only draws the lines.
+  const DA_MAX_ROWS = 2048;  // DOM row cap; instructions beyond it stay in the export
+  const DA_ROW_H = 20;       // px, must match the .as-da-row height
+  let daArch = null;         // arch registry (loaded on first tab activation)
+  let daArchesLoaded = false;
+  let daResult = null;       // last response, drives export + selection sync
+  let daIndex = new Map();   // rendered instruction address -> row index
+
+  el.querySelector('.as-tab[data-tab="disasm"]').addEventListener("click", () => {
+    if (daArchesLoaded) return;
+    daArchesLoaded = true;
+    apiGet("/api/addrspace/disasm/arches").then((r) => {
+      daArch = r;
+      el.querySelector("#as-da-arch").innerHTML =
+        r.arches.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+      fillDaModes();
+    }).catch(() => { daArchesLoaded = false; });
+  });
+
+  function fillDaModes() {
+    if (!daArch) return;
+    const a = daArch.arches.find((x) => x.id === el.querySelector("#as-da-arch").value) || daArch.arches[0];
+    const modeSel = el.querySelector("#as-da-mode");
+    modeSel.innerHTML = a.modes.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+    modeSel.value = a.default_mode;
+    const synLabel = el.querySelector("#as-da-syntax-label");
+    const synSel = el.querySelector("#as-da-syntax");
+    synLabel.style.display = a.syntax.length ? "" : "none";
+    synSel.style.display = a.syntax.length ? "" : "none";
+    synSel.innerHTML = a.syntax.map((s) => `<option value="${s}">${esc(s)}</option>`).join("");
+    if (a.default_syntax) synSel.value = a.default_syntax;
+  }
+  el.querySelector("#as-da-arch").addEventListener("change", fillDaModes);
+
+  const daEndpointOffset = (slot, count) => {
+    if (count <= 1) return 0;
+    const spacing = Math.min(3, DA_ROW_H * 0.65 / (count - 1));
+    return (slot - (count - 1) / 2) * spacing;
+  };
+
+  function renderDisasm(r) {
+    daResult = r;
+    const rows = r.instructions.slice(0, DA_MAX_ROWS);
+    const trimmed = r.instructions.length - rows.length;
+    daIndex = new Map();
+    rows.forEach((ins, i) => { if (!daIndex.has(ins.address)) daIndex.set(ins.address, i); });
+    const gutterW = 44;
+    const laneCount = r.edges.length ? Math.min(8, Math.max(...r.edges.map((e) => e.lane)) + 1) : 0;
+    const edgesHtml = r.edges.filter((e) => e.source < rows.length && e.target < rows.length).map((e) => {
+      const y1 = e.source * DA_ROW_H + DA_ROW_H / 2 + daEndpointOffset(e.source_slot, e.source_slot_count);
+      const y2 = e.target * DA_ROW_H + DA_ROW_H / 2 + daEndpointOffset(e.target_slot, e.target_slot_count);
+      const laneX = Math.max(4, gutterW - 6 - e.lane * 9);
+      const color = `hsl(${Math.floor(((e.target * 0.6180339887) % 1) * 360)} 62% 62%)`;
+      const head = `M ${gutterW - 6} ${y2 - 3.5} L ${gutterW - 1} ${y2} L ${gutterW - 6} ${y2 + 3.5} Z`;
+      return `<path class="as-da-edge" d="M ${gutterW} ${y1} L ${laneX} ${y1} L ${laneX} ${y2} L ${gutterW - 6} ${y2}" style="stroke: ${color}"></path>` +
+        `<path class="as-da-head" d="${head}" style="fill: ${color}"></path>`;
+    }).join("");
+    const rowsHtml = rows.map((ins, i) => {
+      const addr = `0x${ins.address.toString(16).toUpperCase().padStart(12, "0")}`;
+      const bytesShort = ins.bytes.length > 14 ? `${ins.bytes.slice(0, 11)} ...` : ins.bytes;
+      const icon = ins.type === "call" && ins.target != null && daIndex.has(ins.target)
+        ? `<button type="button" class="as-da-call" data-da-jump="${daIndex.get(ins.target)}" title="0x${ins.target.toString(16).toUpperCase()}">→</button>`
+        : ins.type === "int" ? `<span class="as-da-int">!</span>` : "";
+      const cls = `as-da-row row-in mono${ins.type === "ret" ? " ret" : ""}${ins.type === "data" ? " data" : ""}`;
+      return `<div class="${cls}" style="animation-delay: ${Math.min(i, 16) * 20}ms" data-da-i="${i}" role="button" tabindex="0">` +
+        `<span class="off" data-inspect="a:${addr.toLowerCase()}">${addr}</span>` +
+        `<span class="hx" title="${esc(ins.bytes)}">${esc(bytesShort)}</span>` +
+        `<span class="ty">${icon}</span>` +
+        `<span class="mn">${esc(ins.mnemonic)}</span>` +
+        `<span class="ops">${esc(ins.operators)}</span></div>`;
+    }).join("");
+    el.querySelector("#as-da-out").innerHTML =
+      `<div class="as-da-meta mono table-meta">${translate("指令 {n} · 流向边 {m}", { n: r.instructions.length, m: r.edge_count })}${trimmed ? " · " + translate("已丢弃 {n} 行", { n: trimmed }) : ""}</div>` +
+      `<div class="as-da-list" style="--da-gutter: ${gutterW}px">` +
+      `<svg class="as-da-gutter" width="${gutterW}" height="${rows.length * DA_ROW_H}" aria-hidden="true">${edgesHtml}</svg>` +
+      `<div class="as-da-rows">${rowsHtml}</div></div>`;
+  }
+
+  function selectDaRow(row) {
+    el.querySelectorAll(".as-da-row.sel").forEach((r) => r.classList.remove("sel"));
+    row.classList.add("sel");
+  }
+
+  function flashDaRow(row) {
+    row.classList.remove("flash");
+    void row.offsetWidth;
+    row.classList.add("flash");
+  }
+
+  // reverse sync (ImHex: hex selection highlights the covering instruction)
+  function syncDaSelection(addr) {
+    if (!daResult || !daResult.instructions.length) return;
+    const display = addr - parseInt(daResult.addr, 16) + parseInt(daResult.load, 16);
+    const ins = daResult.instructions;
+    let lo = 0, hi = ins.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (display < ins[mid].address) hi = mid - 1;
+      else { found = mid; lo = mid + 1; }
+    }
+    if (found < 0 || display >= ins[found].address + ins[found].size) return;
+    const row = el.querySelector(`.as-da-row[data-da-i="${found}"]`);
+    if (row) { selectDaRow(row); row.scrollIntoView({ block: "nearest" }); }
+  }
+
+  el.querySelector("#as-da-out").addEventListener("click", (e) => {
+    const jump = e.target.closest("[data-da-jump]");
+    if (jump) {
+      e.stopPropagation();
+      const row = el.querySelector(`.as-da-row[data-da-i="${jump.dataset.daJump}"]`);
+      if (row) { selectDaRow(row); flashDaRow(row); row.scrollIntoView({ block: "nearest" }); }
+      return;
+    }
+    const row = e.target.closest(".as-da-row[data-da-i]");
+    if (!row) return;
+    const ins = daResult?.instructions[Number(row.dataset.daI)];
+    if (ins) {
+      selectDaRow(row);
+      loadHex(ins.address.toString(16), 0);
+    }
+  });
+
+  el.querySelector("#as-da-go").addEventListener("click", async () => {
+    if (!hexBase) {
+      el.querySelector("#as-da-out").innerHTML = `<p class="table-meta">${translate("先选中一个区域")}</p>`;
+      return;
+    }
+    const out = el.querySelector("#as-da-out");
+    const btn = el.querySelector("#as-da-go");
+    btn.disabled = true;
+    out.innerHTML = `<ui-spinner></ui-spinner>`;
+    const q = new URLSearchParams({
+      pid: targetPid,
+      addr: hexBase.toString(16),
+      max_bytes: el.querySelector("#as-da-size").value,
+      arch: el.querySelector("#as-da-arch").value,
+      mode: el.querySelector("#as-da-mode").value,
+    });
+    if (daArch) {
+      const a = daArch.arches.find((x) => x.id === q.get("arch"));
+      if (a?.syntax.length) q.set("syntax", el.querySelector("#as-da-syntax").value);
+    }
+    const loadRaw = el.querySelector("#as-da-load").value.trim();
+    if (loadRaw) q.set("load", loadRaw.replace(/^0x/i, ""));
+    try {
+      const r = await apiGet(`/api/addrspace/disasm?${q}`);
+      renderDisasm(r);
+    } catch (err) {
+      out.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  el.querySelector("#as-da-export").addEventListener("click", () => {
+    if (!daResult) return;
+    const text = daResult.instructions.map((i) => `${i.mnemonic} ${i.operators}`.trimEnd()).join("\n") + "\n";
+    const blob = new Blob([text], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `disasm_${daResult.load.slice(2).toLowerCase()}.asm`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
   /* ---- Module PE detail: right-click a mapped module cell for the
          import-table / packed report (modeled on PhIsExecutablePacked:
          count import modules/functions, flag the suspiciously few) ---- */
@@ -750,6 +942,7 @@ export async function mount(el) {
     hexBase = nb;
     hexSize = size || 0;
     hexEl.innerHTML = `<ui-spinner></ui-spinner>`;
+    syncDaSelection(hexBase);
     apiGet(`/api/addrspace/hex?pid=${targetPid}&addr=${addr}&length=${HEX_LEN}`).then(renderHex).catch((err) => {
       hexEl.innerHTML = `<div class="error-box"><span class="code">${esc(err.code ?? "error")}</span> — ${esc(err.message ?? err)}</div>`;
     });

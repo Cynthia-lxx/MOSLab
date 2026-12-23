@@ -1365,6 +1365,17 @@ const DICTS = {
     "{n} 条": "{n} items",
     "没有匹配的字符串": "No matching strings",
     "区域已切换，结果为上一次采样": "Region changed, results are from the previous sample",
+    /* addressspace disassembly tab (ImHex-style listing + control-flow gutter) */
+    "反汇编": "Disassembly",
+    "架构": "Architecture",
+    "模式": "Mode",
+    "语法": "Syntax",
+    "加载地址": "Load address",
+    "导出": "Export",
+    "指令地址换算的起始虚拟地址，留空跟随采样地址": "Start virtual address for instruction addresses, empty follows the sampled address",
+    "反汇编选中区域，直接跳转与调用画出流向边": "Disassembles the selected region, direct jumps and calls draw flow edges",
+    "下载当前指令列表为 asm 文本": "Downloads the current instruction listing as asm text",
+    "指令 {n} · 流向边 {m}": "{n} instructions · {m} flow edges",
     /* R5: inspector hex-run type interpretations (ImHex data inspector) */
     "类型解读": "Type readings",
     "u24 / i24（小端）": "u24 / i24 (LE)",

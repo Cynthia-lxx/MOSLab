@@ -448,6 +448,30 @@ def hex_preview(pid: int, addr: int, length: int = 128) -> dict:
         _close(h)
 
 
+def read_bytes(pid: int, addr: int, length: int) -> bytes:
+    """Bounded read-only read for consumers that need raw bytes (disassembly etc.).
+
+    Same region gate as hex_preview: addr must fall within a "committed and
+    readable" region; the cap keeps any single call from reading unbounded."""
+    length = max(1, min(int(length), ANALYZE_MAX_BYTES))
+    h = _open(pid, PROCESS_VM_READ)
+    if not h:
+        raise MoslabError("as_open_failed", f"Process {pid} cannot be opened for read")
+    try:
+        ok_region = False
+        for mbi in _walk_regions(h, 0x7FFFFFFEFFFF):
+            base = mbi.BaseAddress or 0
+            if base <= addr < base + mbi.RegionSize:
+                ok_region = _is_readable(mbi.Protect, mbi.State)
+                break
+        if not ok_region:
+            raise MoslabError("as_not_readable", "The target address is not in a readable region")
+        data, got = _read_sample(h, addr, length, 0x100000)
+        return data[:got]
+    finally:
+        _close(h)
+
+
 def _human(n: int) -> str:
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":
