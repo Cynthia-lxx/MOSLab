@@ -62,7 +62,7 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="barber">
         <span class="sync-chevron"></span>
         <h2>${translate("睡眠理发师")}</h2>
-        <span class="sync-sec-hint">${translate("座位有限，排队、服务与满员离开")}</span>
+        <span class="sync-sec-hint">${translate("座位有限，排队&服务&满员离开")}</span>
         <span class="sync-scan-meta mono" id="ipc-barber-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">

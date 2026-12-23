@@ -68,7 +68,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("输入与显示")}<span class="page-hint" title="${esc(translate("事件流由系统原始输入驱动，开始监视后记录不随页面切换中断；HID 与监视器数据来自系统枚举，均为只读。"))}">?</span></h1>
-      <p>${translate("原始输入事件流、HID 设备、监视器拓扑与远程会话的实况。")}</p>
+      <p>${translate("原始输入事件流&HID 设备&监视器拓扑&远程会话的实况。")}</p>
     </div>
     <div class="id-wrap">
       <div id="id-cards"></div>
@@ -481,7 +481,7 @@ export async function mount(el) {
       <div class="sync-sec-head" data-sec="mon">
         <span class="sync-chevron"></span>
         <h2>${translate("监视器")}</h2>
-        <span class="sync-sec-hint">${translate("拓扑、模式与 EDID")}</span>
+        <span class="sync-sec-hint">${translate("拓扑&模式&EDID")}</span>
         <span class="sync-scan-meta mono" id="idm-meta"></span>
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner">

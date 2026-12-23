@@ -181,7 +181,7 @@ export async function mount(el) {
     head.innerHTML = `
       <button type="button" class="as-btn ar-play" data-tip="${esc(translate("推进或暂停模拟"))}">${translate("开始")}</button>
       <button type="button" class="as-btn ar-step" data-tip="${esc(translate("推进一步（暂停时可用）"))}">${translate("单步")}</button>
-      <button type="button" class="as-btn ar-reset" data-tip="${esc(translate("回到初始状态；模式、柱面数、队列长度、方向、起始柱面与注入在复位时应用"))}">${translate("复位")}</button>
+      <button type="button" class="as-btn ar-reset" data-tip="${esc(translate("回到初始状态；模式&柱面数&队列长度&方向&起始柱面&注入在复位时应用"))}">${translate("复位")}</button>
       <select class="ipc-speed" title="${translate("每步间隔")}">
         <option value="slow">${translate("慢")}</option>
         <option value="normal" selected>${translate("中")}</option>

@@ -59,7 +59,7 @@ export async function mount(el) {
   /* ---- Page skeleton ---- */
   el.innerHTML = `
     <div class="page-head">
-      <h1>${translate("文件分配结构实验室")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("文件实现消费同一操作流并排运行，块位图与指针结构逐帧可见；LFS 区带清理器、写放大与崩溃恢复；i-node 区按 V7 布局走表。"))}">?</span></h1>
+      <h1>${translate("文件分配结构实验室")}<span class="ipc-sim-tag" title="${esc(translate("本页为行为模拟，不访问操作系统；其余版块的实验台为真实调用"))}">${translate("模拟")}</span><span class="page-hint" title="${esc(translate("文件实现消费同一操作流并排运行，块位图&指针结构逐帧可见；LFS 区带清理器&写放大&崩溃恢复；i-node 区按 V7 布局走表。"))}">?</span></h1>
     </div>
     <div class="wlb-wrap" style="display:none">
 

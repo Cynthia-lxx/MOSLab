@@ -219,7 +219,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("目录与路径")}<span class="page-hint" title="${esc(translate("全部为本机真实调用；改动目录的操作需二次确认；目录列表按需单层加载。"))}">?</span></h1>
-      <p>${translate("目录树、路径解析、目录操作与共享文件。")}</p>
+      <p>${translate("目录树&路径解析&目录操作&共享文件。")}</p>
     </div>
     <div class="fa-wrap">
       <div class="fa-row">
@@ -232,7 +232,7 @@ export async function mount(el) {
       </div>
       <div id="dt-empty" class="panel placeholder-panel">
         <span class="ph-ico">${icon("route")}</span>
-        <span>${translate("打开一个目录后，这里显示目录树、路径解析、目录操作与共享文件实验。")}</span>
+        <span>${translate("打开一个目录后，这里显示目录树&路径解析&目录操作&共享文件实验。")}</span>
       </div>
       <div id="dt-cards" style="display:none">
         <section class="sync-sec open" id="dt-sec-tree">
@@ -278,7 +278,7 @@ export async function mount(el) {
           <div class="sync-sec-head" data-sec="ops">
             <span class="sync-chevron"></span>
             <h2>${translate("目录操作")}</h2>
-            <span class="sync-sec-hint">${translate("新建、删除与重命名")}</span>
+            <span class="sync-sec-hint">${translate("新建&删除&重命名")}</span>
             <span class="sync-scan-meta mono" id="dt-ops-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -326,7 +326,7 @@ export async function mount(el) {
           <div class="sync-sec-head" data-sec="share">
             <span class="sync-chevron"></span>
             <h2>${translate("共享文件")}</h2>
-            <span class="sync-sec-hint">${translate("硬链接、符号链接与联接")}</span>
+            <span class="sync-sec-hint">${translate("硬链接&符号链接&联接")}</span>
             <span class="sync-scan-meta mono" id="dt-share-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -340,7 +340,7 @@ export async function mount(el) {
               <span class="ipc-strat-label">${translate("名称前缀")}</span>
               <input id="dt-sh-prefix" class="mono ipc-term" type="text" spellcheck="false" value="shared_"
                      title="${translate("链接名 = 前缀 + 原文件名")}">
-              <button id="dt-sh-create" type="button" class="as-btn risk-mid" data-tip="${translate("为同一目标创建硬链接、符号链接与联接各一个，二次确认后执行")}">${translate("创建链接")}</button>
+              <button id="dt-sh-create" type="button" class="as-btn risk-mid" data-tip="${translate("为同一目标创建硬链接&符号链接&联接各一个，二次确认后执行")}">${translate("创建链接")}</button>
               <button id="dt-sh-clean" type="button" class="as-btn risk-high" data-tip="${translate("删除上一次创建的链接，二次确认后执行")}">${translate("清理链接")}</button>
             </div>
             <div id="dt-share-table"></div>

@@ -76,7 +76,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("死锁实验台")}<span class="page-hint" title="${esc(translate("场景运行在独立子进程内, 结束场景是唯一的干净恢复路径。"))}">?</span></h1>
-      <p>${translate("死锁形成、观测、检测与恢复的实况。")}</p>
+      <p>${translate("死锁形成&观测&检测&恢复的实况。")}</p>
     </div>
     <div class="pw-wrap">
       <div id="dl-cards"></div>

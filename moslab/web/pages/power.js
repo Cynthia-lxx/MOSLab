@@ -80,7 +80,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("电源管理")}<span class="page-hint" title="${esc(translate("数据来自系统电源接口与电源方案读取，均为只读。"))}">?</span></h1>
-      <p>${translate("电源状态、睡眠能力、睡眠与显示超时、电源方案的实况。")}</p>
+      <p>${translate("电源状态&睡眠能力&睡眠&显示超时&电源方案的实况。")}</p>
     </div>
     <div class="pw-wrap">
       <div id="pw-cards"></div>

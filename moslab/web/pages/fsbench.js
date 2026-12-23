@@ -89,7 +89,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("卷与性能")}<span class="page-hint" title="${esc(translate("引导扇区与碎片查看在管理员权限下可用，受限时显示一行中性提示。"))}">?</span></h1>
-      <p>${translate("卷几何、I/O 开销与簇浪费的观察。")}</p>
+      <p>${translate("卷几何&I/O 开销&簇浪费的观察。")}</p>
     </div>
     <div class="fb-wrap">
       <div class="fa-row">

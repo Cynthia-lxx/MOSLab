@@ -61,7 +61,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("进程")}</h1>
-      <p>${translate("进程、线程与作业的枚举与状态。")}</p>
+      <p>${translate("进程&线程&作业的枚举&状态。")}</p>
     </div>
     <div class="proc-toolbar">
       <input id="proc-search" class="dbg-input" spellcheck="false"

@@ -42,7 +42,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("同步对象")}</h1>
-      <p>${translate("信号量、互斥体与事件的实操。")}</p>
+      <p>${translate("信号量&互斥体&事件的实操。")}</p>
     </div>
     <section class="sync-sec open" id="sync-sec-lab">
       <div class="sync-sec-head" data-sec="lab">

@@ -458,7 +458,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("安全状态与银行家算法")}<span class="page-hint" title="${esc(translate("页内模拟"))}">?</span></h1>
-      <p>${translate("资源轨迹、安全序列搜索与多资源银行家")}</p>
+      <p>${translate("资源轨迹&安全序列搜索&多资源银行家")}</p>
     </div>
     <div class="pw-wrap">
       <div id="bk-cards"></div>

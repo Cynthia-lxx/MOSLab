@@ -102,7 +102,7 @@ export async function mount(el) {
           <div class="sync-sec-head" data-sec="stream">
             <span class="sync-chevron"></span>
             <h2>${translate("目录事件流")}</h2>
-            <span class="sync-sec-hint">${translate("建、删、改与重命名逐条滚动")}</span>
+            <span class="sync-sec-hint">${translate("建&删&改&重命名逐条滚动")}</span>
             <span class="sync-scan-meta mono" id="fw-stream-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">

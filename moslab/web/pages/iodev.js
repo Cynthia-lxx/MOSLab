@@ -52,7 +52,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("设备与驱动")}<span class="page-hint" title="${esc(translate("设备树逐层按需加载；资源与模块枚举有会话缓存，刷新按钮重新采集。"))}">?</span></h1>
-      <p>${translate("PnP 设备树、资源分配与内核驱动模块的实况。")}</p>
+      <p>${translate("PnP 设备树&资源分配&内核驱动模块的实况。")}</p>
     </div>
     <div class="iv-wrap">
       <div id="iv-cards">
@@ -78,7 +78,7 @@ export async function mount(el) {
           <div class="sync-sec-head" data-sec="res">
             <span class="sync-chevron"></span>
             <h2>${translate("资源分配")}</h2>
-            <span class="sync-sec-hint">${translate("IRQ、端口与内存映射的实际分配")}</span>
+            <span class="sync-sec-hint">${translate("IRQ&端口&内存映射的实际分配")}</span>
             <span class="sync-scan-meta mono" id="iv-res-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">

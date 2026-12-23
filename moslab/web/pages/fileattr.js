@@ -102,7 +102,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("文件档案")}<span class="page-hint" title="${esc(translate("全部为本机真实调用；改动文件的实验需二次确认；管理员权限相关功能受限时只给一行中性提示。"))}">?</span></h1>
-      <p>${translate("一个检视文件元数据、流、链接与磁盘结构的界面。")}</p>
+      <p>${translate("一个检视文件元数据&流&链接&磁盘结构的界面。")}</p>
     </div>
     <div class="fa-wrap">
       <div class="fa-row">
@@ -117,14 +117,14 @@ export async function mount(el) {
       </div>
       <div id="fa-empty" class="panel placeholder-panel">
         <span class="ph-ico">${icon("file-info")}</span>
-        <span>${translate("查一个路径后，这里显示档案卡、MFT 剖析与实验区。")}</span>
+        <span>${translate("查一个路径后，这里显示档案卡&MFT 剖析&实验区。")}</span>
       </div>
       <div id="fa-cards" style="display:none">
         <section class="sync-sec open" id="fa-sec-ov">
           <div class="sync-sec-head" data-sec="ov">
             <span class="sync-chevron"></span>
             <h2>${translate("概览")}</h2>
-            <span class="sync-sec-hint">${translate("属性、时间、索引与链接")}</span>
+            <span class="sync-sec-hint">${translate("属性&时间&索引&链接")}</span>
             <span class="sync-scan-meta mono" id="fa-ov-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -138,7 +138,7 @@ export async function mount(el) {
           <div class="sync-sec-head" data-sec="mft">
             <span class="sync-chevron"></span>
             <h2>${translate("MFT 记录剖析")}</h2>
-            <span class="sync-sec-hint">${translate("FILE 头、修复数组与属性链")}</span>
+            <span class="sync-sec-hint">${translate("FILE 头&修复数组&属性链")}</span>
             <span class="sync-scan-meta mono" id="fa-mft-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">
@@ -149,7 +149,7 @@ export async function mount(el) {
           <div class="sync-sec-head" data-sec="exp">
             <span class="sync-chevron"></span>
             <h2>${translate("实验区")}</h2>
-            <span class="sync-sec-hint">${translate("共享冲突、区域锁与字节写入")}</span>
+            <span class="sync-sec-hint">${translate("共享冲突&区域锁&字节写入")}</span>
             <span class="sync-scan-meta mono" id="fa-exp-meta"></span>
           </div>
           <div class="sync-sec-body"><div class="sync-sec-inner">

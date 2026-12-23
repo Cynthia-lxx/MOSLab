@@ -57,14 +57,14 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("时钟与定时")}<span class="page-hint" title="${esc(translate("Sleep 与定时器实验由显式触发，分辨率实验会临时调高系统定时器分辨率并在结束后还原。"))}">?</span></h1>
-      <p>${translate("时钟源、定时器分辨率与软定时器抖动的实况实验。")}</p>
+      <p>${translate("时钟源&定时器分辨率&软定时器抖动的实况实验。")}</p>
     </div>
     <div class="cl-wrap" id="cl-cards">
       <section class="sync-sec open" id="cl-sec-sources">
         <div class="sync-sec-head" data-sec="sources">
           <span class="sync-chevron"></span>
           <h2>${translate("时钟源")}</h2>
-          <span class="sync-sec-hint">${translate("QPC、毫秒 tick 与 UTC 系统时间并列读数")}</span>
+          <span class="sync-sec-hint">${translate("QPC&毫秒 tick&UTC 系统时间并列读数")}</span>
           <span class="sync-scan-meta mono" id="cl-sources-meta"></span>
         </div>
         <div class="sync-sec-body"><div class="sync-sec-inner">

@@ -98,7 +98,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div class="page-head">
       <h1>${translate("盘与健康")}<span class="page-hint" title="${esc(translate("本页为物理盘层数据；逻辑卷几何与吞吐计时见 fsbench，低层格式化由出厂完成，操作系统只做分区与高级格式化。"))}">?</span></h1>
-      <p>${translate("物理盘几何、存储健康与写入语义的实况。")}</p>
+      <p>${translate("物理盘几何&存储健康&写入语义的实况。")}</p>
     </div>
     <div class="dk-wrap">
       <div id="dk-cards">
