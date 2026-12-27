@@ -16,6 +16,7 @@ import { boot } from "./boot.js";
 import { register, render, start } from "./router.js";
 import { applyDom, getLang, setLang } from "./i18n.js";
 import { buildNav, THEMES } from "./nav.js";
+import { installSearch } from "./search.js";
 import { installInspector } from "./inspector.js";
 import { installTooltip } from "./tooltip.js";
 import { installHandoff } from "./handoff.js";
@@ -115,6 +116,7 @@ function initSidebarControls() {
 // Must be built before applyDom(), otherwise the nav's empty [data-i18n-key] spans
 // never get filled (missing-text bug).
 buildNav(document.getElementById("nav"));
+installSearch();
 
 applyDom();
 initSidebarControls();

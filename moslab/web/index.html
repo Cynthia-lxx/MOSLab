@@ -46,6 +46,15 @@
         <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-8 4l8 4l8 -4l-8 -4"/><path d="M4 12l8 4l8 -4"/><path d="M4 16l8 4l8 -4"/></g></svg></span>
         <span class="brand-name">MOSLab</span>
       </div>
+      <!-- Global search (mainstay): floating results panel is built by search.js -->
+      <div class="nav-search" id="nav-search">
+        <div class="ns-box">
+          <span class="ns-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></g></svg></span>
+          <input id="search-input" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="srch.ph" data-i18n-tip="srch.tip">
+          <button id="search-mode" class="ns-mode" type="button" aria-pressed="false" data-tip="明文匹配">.*</button>
+          <span class="ns-kbd" aria-hidden="true">Ctrl K</span>
+        </div>
+      </div>
       <!-- Navigation is built data-driven by nav.js (two-level structure); entrance indices are inlined at build time -->
       <nav id="nav"></nav>
       <div class="sidebar-foot">

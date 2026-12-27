@@ -173,6 +173,23 @@ const DICTS = {
 
 
     "未知错误": "未知错误",
+
+    /* sidebar search */
+    "srch.ph": "搜索功能、组件与文案…",
+    "srch.tip": "全局搜索，支持正则，Ctrl K 聚焦",
+    "srch.mode.plain.tip": "明文匹配，/模式/ 亦可临时正则",
+    "srch.mode.regex.tip": "正则匹配（不区分大小写）",
+    "srch.building": "正在构建索引…",
+    "srch.invalid": "正则无效，{m}",
+    "srch.results": "{n} 条结果",
+    "srch.none": "无匹配结果",
+    "srch.more": "还有 {n} 条未显示",
+    "srch.hints": "↑↓ 选择 · Enter 跳转 · Esc 关闭",
+    "srch.kind.nav": "导航",
+    "srch.kind.title": "标题",
+    "srch.kind.desc": "描述",
+    "srch.kind.label": "组件",
+    "srch.kind.code": "源码",
   },
 
   en: {
@@ -2726,8 +2743,27 @@ const DICTS = {
 
     /* armsched — algorithm names shown verbatim in both languages */
     "FCFS": "FCFS", "SSTF": "SSTF", "SCAN": "SCAN", "C-SCAN": "C-SCAN", "LOOK": "LOOK",
+
+    /* sidebar search */
+    "srch.ph": "Search features, components and text…",
+    "srch.tip": "Global search, regex supported, Ctrl K to focus",
+    "srch.mode.plain.tip": "Plain text matching, /pattern/ for one-off regex",
+    "srch.mode.regex.tip": "Regular expression matching (case-insensitive)",
+    "srch.building": "Building the index…",
+    "srch.invalid": "Invalid regex, {m}",
+    "srch.results": "{n} results",
+    "srch.none": "No matches",
+    "srch.more": "{n} more not shown",
+    "srch.hints": "↑↓ select · Enter jump · Esc close",
+    "srch.kind.nav": "Nav",
+    "srch.kind.title": "Title",
+    "srch.kind.desc": "Description",
+    "srch.kind.label": "Component",
+    "srch.kind.code": "Source",
   },
 };
+
+export { DICTS };
 
 let lang = localStorage.getItem("moslab-lang") === "zh" ? "zh" : "en";
 
