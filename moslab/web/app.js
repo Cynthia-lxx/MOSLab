@@ -46,7 +46,6 @@ register("peview", () => import("./pages/peview.js"));
 register("processes", () => import("./pages/processes.js"));
 register("syncobjects", () => import("./pages/syncobjects.js"));
 register("scheduling", () => import("./pages/scheduling.js"));
-register("classicipc", () => import("./pages/classicipc.js"));
 register("pagereplace", () => import("./pages/pagereplace.js"));
 register("memalloc", () => import("./pages/memalloc.js"));
 register("wsview", () => import("./pages/wsview.js"));

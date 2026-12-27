@@ -110,7 +110,6 @@ export const NAV_TREE = [
     ico: "flask-2",
     labelKey: "nav.sim",
     children: [
-      { route: "classicipc", ico: "message-2", labelKey: "nav.pt.classic", sim: true },
       { route: "pagereplace", ico: "replace", labelKey: "nav.mm.pagereplace", sim: true },
       { route: "memalloc", ico: "blocks", labelKey: "nav.mm.memalloc", sim: true },
       { route: "fslayout", ico: "database", labelKey: "nav.fs.fslayout", sim: true },

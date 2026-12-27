@@ -11,7 +11,7 @@
  *   settings=settings, syscalls=api, shell=terminal, win32api=brand-windows,
  *   addressspace=layout-grid, processes=list-details, syncobjects=arrows-exchange,
  *   scheduling=clock, wsview=zoom-scan, wslab=adjustments-horizontal,
- *   sharedmem=copy, vmpaging=route, fileattr=file-info, classicipc=message-2,
+ *   sharedmem=copy, vmpaging=route, fileattr=file-info,
  *   pagereplace=replace, memalloc=blocks, server=server-2, appearance=palette,
  *   fswatch=history, fslayout=database, fsbench=gauge,
  *   io=plug, clock=clock, iodev=devices, diskio=device-floppy,

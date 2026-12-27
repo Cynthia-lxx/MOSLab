@@ -230,7 +230,6 @@ These five pieces serve every page, so they are described once here.
 
 | Page | What it simulates |
 |---|---|
-| Classic IPC Problems | dining philosophers, readers and writers, the sleeping barber |
 | Page Replacement | several replacement algorithms racing on one reference string |
 | Allocator Lab | first fit, best fit, worst fit and buddy system sharing one request stream |
 | File Allocation | contiguous, linked, indexed, i-node and log-structured implementations on one op stream, LFS segments and checkpoints in depth |

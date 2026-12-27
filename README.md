@@ -134,8 +134,6 @@ that touch no operating-system APIs.
 <details>
 <summary><strong>Simulations</strong></summary>
 
-  - The classic IPC puzzles (dining philosophers, readers and writers, the sleeping
-    barber)
   - Page replacement algorithms racing on one reference string
   - Allocation strategies (first fit, best fit, worst fit and buddy) sharing one request
     stream
