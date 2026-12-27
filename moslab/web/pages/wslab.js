@@ -21,14 +21,11 @@ import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { esc } from "../kit.js";
+import { esc, fmtMiB } from "../kit.js";
 
 const POLL_MS = 1000;
 const SPARK_N = 90;
 
-function mb(bytes) {
-  return (bytes / 1048576).toFixed(1);
-}
 
 export async function mount(el) {
   const handed = claim("wslab");
@@ -576,7 +573,7 @@ export async function mount(el) {
     trimBtn.disabled = true;
     try {
       const r = await apiPost(`/api/mm/wslab/trim?pid=${targetPid}`);
-      const before = mb(r.before.ws_bytes), after = mb(r.after.ws_bytes);
+      const before = fmtMiB(r.before.ws_bytes), after = fmtMiB(r.after.ws_bytes);
       addLog(translate("修剪 {a} MB → {b} MB", { a: before, b: after }));
       loadSnapshot();
     } catch (err) {

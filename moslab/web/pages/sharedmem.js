@@ -20,14 +20,11 @@ import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
-import { esc, modBase } from "../kit.js";
+import { esc, fmtMiB, modBase } from "../kit.js";
 
 const POLL_MS = 1000;
 const SEC_KEY = "smm-section";
 
-function mb(bytes) {
-  return (bytes / 1048576).toFixed(1);
-}
 
 function hhmmss(ts) {
   const d = new Date(ts * 1000);
@@ -210,7 +207,7 @@ export async function mount(el) {
   function renderSecInfo(info) {
     setRows(secChips, [
       ["视图基址", "base", info.base, "a"],
-      ["容量", "size", `${mb(info.size)} MB`, "s", info.size],
+      ["容量", "size", `${fmtMiB(info.size)} MB`, "s", info.size],
       ["页数", "pages", info.size_pages, "n"],
       ["属主进程", "pid", info.pid, "n"],
     ]);
@@ -330,7 +327,7 @@ export async function mount(el) {
   function renderFile(info) {
     setRows(fileChips, [
       ["路径", "path", info.path, "p"],
-      ["大小", "size", mb(info.size) + " MB", "s", info.size],
+      ["大小", "size", fmtMiB(info.size) + " MB", "s", info.size],
       ["视图基址", "base", info.base, "a"],
       ["映射名", "mname", info.mapped_name || translate("无"), info.mapped_name ? "b" : ""],
     ]);

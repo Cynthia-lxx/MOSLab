@@ -17,7 +17,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
-import { armConfirm, errText, esc, fmtBytes, hexAddr } from "../kit.js";
+import { armConfirm, errText, esc, fmtBytes, hexAddr, shortTime, tInspect } from "../kit.js";
 
 function kvTable(rows) {
   /* Multi-field data renders as a key-value table, never as loose inline
@@ -28,14 +28,8 @@ function kvTable(rows) {
   ).join("") + `</div>`;
 }
 
-function shortTime(iso) {
-  return iso ? iso.replace("T", " ").replace(/\.\d+$/, "") : "—";
-}
 
 /* Quick-inspector payload for a server ISO timestamp ("" when absent) */
-function tInspect(iso) {
-  return iso ? `t:${iso}` : "";
-}
 
 /* Two-step armed confirm for mutating ops: first click arms (amber), the
  * second click within the window executes; the arm decays by itself. */

@@ -39,6 +39,21 @@ export function fmtInt(n) {
   return Number(n).toLocaleString("en-US");
 }
 
+/** Bytes -> MiB with one decimal (raw number, no unit; pages add their own). */
+export function fmtMiB(bytes) {
+  return (bytes / 1048576).toFixed(1);
+}
+
+/** ISO timestamp -> short local form, seconds precision, dash when absent. */
+export function shortTime(iso) {
+  return iso ? iso.replace("T", " ").replace(/\.\d+$/, "") : "—";
+}
+
+/** ISO timestamp -> inspect payload prefix (t:...), empty when absent. */
+export function tInspect(iso) {
+  return iso ? `t:${iso}` : "";
+}
+
 /* ---- numbers ---- */
 
 const BYTE_LADDERS = {

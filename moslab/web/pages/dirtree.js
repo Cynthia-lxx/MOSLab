@@ -27,7 +27,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { makeMatcher } from "../textfilter.js";
-import { armConfirm, errText, esc, fmtBytes, hexAddr } from "../kit.js";
+import { armConfirm, errText, esc, fmtBytes, hexAddr, shortTime, tInspect } from "../kit.js";
 
 /* Natural order, ported from files-community NaturalStringComparer.cs:
  * split on the last dot (extension compared after the name), digit runs
@@ -113,13 +113,7 @@ function kvTable(rows) {
   ).join("") + `</div>`;
 }
 
-function shortTime(iso) {
-  return iso ? iso.replace("T", " ").replace(/\.\d+$/, "") : "—";
-}
 
-function tInspect(iso) {
-  return iso ? `t:${iso}` : "";
-}
 
 /* parent directory of a path, drive roots keep their trailing slash */
 function parentOf(p) {
