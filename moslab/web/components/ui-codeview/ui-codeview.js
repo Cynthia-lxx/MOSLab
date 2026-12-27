@@ -192,7 +192,7 @@ export class UiCodeViewElement extends HTMLElement {
   _renderWindow() {
     if (!this._rows.length) {
       this._spacer.style.height = "0px";
-      this._rowsEl.innerHTML = `<div class="empty">（空）</div>`;
+      this._rowsEl.innerHTML = `<div class="empty">${globalThis.UIReference?.i18n?.["（空）"] ?? "（空）"}</div>`;
       return;
     }
     this._spacer.style.height = this._rows.length * LINE_H + "px";

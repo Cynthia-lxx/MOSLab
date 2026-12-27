@@ -112,7 +112,7 @@ function kvPanel(title, rows) {
   for (const [k, v, inspect = "", tip = ""] of rows) {
     const row = document.createElement("div");
     row.className = "pv-kv-row";
-    if (tip) row.title = tip;
+    if (tip) row.setAttribute("data-tip", tip);
     row.innerHTML = `<span class="k">${esc(k)}</span>` +
       `<span class="v mono"${inspect ? ` data-inspect="${esc(inspect)}"` : ""}>${esc(v ?? "—")}</span>`;
     dl.appendChild(row);
@@ -197,7 +197,7 @@ export async function mount(el) {
   el.innerHTML = `
     <div id="pv-top">
       <div class="page-head"><h1><span data-i18n-key="PE 文件">PE 文件</span>
-        <span class="page-hint" data-i18n-title="${esc(translate("输入本地路径，或把 EXE/DLL/SYS 拖进来（64 MB 上限）"))}">?</span></h1></div>
+        <span class="page-hint" data-i18n-tip="输入本地路径，或把 EXE/DLL/SYS 拖进来（64 MB 上限）">?</span></h1></div>
       <div class="panel pv-pathbar">
         <input id="pv-path" class="filter-input mono" type="text" spellcheck="false"
                placeholder="C:\\Windows\\System32\\kernel32.dll" value="${esc(prePath)}">
@@ -223,7 +223,7 @@ export async function mount(el) {
     chip.type = "button";
     chip.className = "chip";
     chip.textContent = path.split("\\").pop();
-    chip.title = path;
+    chip.setAttribute("data-tip", path);
     chip.addEventListener("click", () => { pathBox.value = path; parse(path); });
     if (removable) {
       chip.addEventListener("contextmenu", (e) => {
@@ -362,7 +362,7 @@ export async function mount(el) {
     b.type = "button";
     b.className = "ntl-action-btn pv-nav-btn";
     b.dataset.dir = dir < 0 ? "back" : "forward";
-    b.title = translate(dir < 0 ? "返回历史" : "前进历史");
+    b.setAttribute("data-tip", translate(dir < 0 ? "返回历史" : "前进历史"));
     const chevron = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${dir < 0 ? "M10 3L5 8l5 5" : "M6 3l5 5-5 5"}"/></svg>`;
     const text = `<span data-i18n-key="${label}">${esc(translate(label))}</span>`;
     b.innerHTML = dir < 0 ? `${chevron}${text}` : `${text}${chevron}`;
@@ -593,7 +593,7 @@ function summaryView(s, path) {
      </div>` +
     s.sections.map((sec, i) => `
       <div class="pv-sec-tr row-in" style="animation-delay: ${Math.min(i, 16) * 20}ms">
-        <span class="n mono" title="${esc(sec.name)}">${esc(sec.name)}</span>
+        <span class="n mono" data-tip="${esc(sec.name)}">${esc(sec.name)}</span>
         <span class="mono" data-inspect="n:${sec.virtual_address}">${hx(sec.virtual_address, 6)}</span>
         <span class="mono" data-inspect="n:${sec.raw_ptr}">${hx(sec.raw_ptr, 6)}</span>
         <span class="mono" data-inspect="n:${sec.virtual_size}">${fmtSize(sec.virtual_size)}</span>
@@ -680,7 +680,7 @@ async function fieldMapView(path) {
       const hue = hueOf.get(`${ri}:${c.fi}`);
       html += `<span class="pv-fm-b pv-fm-f" data-f="${esc(c.f.name)}" data-region="${ri}" data-field="${c.fi}"
                  data-off="${off}" style="--fh:${hue}"
-                 title="${esc(c.f.name)} · ${hx(c.f.off)} · ${c.f.size} B">${esc(b)}</span>`;
+                 data-tip="${esc(c.f.name)} · ${hx(c.f.off)} · ${c.f.size} B">${esc(b)}</span>`;
     }
     grid.innerHTML = html;
     return [title, grid];
@@ -714,7 +714,7 @@ async function fieldMapView(path) {
           <span class="k" style="--fh:${hue}">${esc(f.name)}${tip}</span>
           <span class="mono">${hx(f.off, 5)}</span>
           <span class="mono">${f.size} B</span>
-          <span class="mono v" data-inspect="n:${f.off}" title="${esc(String(val).slice(0, 64))}">${esc(String(val).slice(0, 32))}</span>
+          <span class="mono v" data-inspect="n:${f.off}" data-tip="${esc(String(val).slice(0, 64))}">${esc(String(val).slice(0, 32))}</span>
         </div>`;
       }).join("");
     panel.append(h, table);
@@ -862,10 +862,10 @@ function delArmConfirm(btn, fn) {
     return;
   }
   btn.classList.add("armed");
-  btn.title = translate("再点一次确认删除");
+  btn.setAttribute("data-tip", translate("再点一次确认删除"));
   setTimeout(() => {
     btn.classList.remove("armed");
-    btn.title = "";
+    btn.removeAttribute("data-tip");
   }, 3000);
 }
 
@@ -1050,7 +1050,7 @@ function hexView(path, startRva = 0, navigate = null) {
   const cs = caseToggle();
   const meta = document.createElement("p");
   meta.className = "table-meta";
-  meta.title = translate("滚动到底自动续载，点击行首地址跳转");
+  meta.setAttribute("data-tip", translate("滚动到底自动续载，点击行首地址跳转"));
 
   const view = document.createElement("ui-codeview");
   view.style.cssText = "flex:1;min-height:0";
@@ -1168,7 +1168,7 @@ async function disasmView(path, startRva = 0, { onOpenDll = null, navigate = nul
 
   const meta = document.createElement("p");
   meta.className = "table-meta";
-  meta.title = translate("滚动到底自动续载，点击行内地址或数字跳转，Alt+← 返回");
+  meta.setAttribute("data-tip", translate("滚动到底自动续载，点击行内地址或数字跳转，Alt+← 返回"));
 
   const view = document.createElement("ui-codeview");
   view.style.cssText = "flex:1;min-height:0";

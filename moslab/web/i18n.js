@@ -1369,6 +1369,8 @@ const DICTS = {
     "区域已切换，结果为上一次采样": "Region changed, results are from the previous sample",
 
     /* ---- peview (PE file dissection) ---- */
+    "（无数据）": "(no data)",
+    "（空）": "(empty)",
     "PE 文件": "PE files",
     "输入本地路径，或把 EXE/DLL/SYS 拖进来（64 MB 上限）": "Enter a local path, or drop an EXE/DLL/SYS here (64 MB limit)",
     "解析": "Parse",

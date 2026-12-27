@@ -5234,3 +5234,5 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .pv-xrefs .table-meta { margin: 0; }
 .pv-xref { color: var(--ui-accent); text-decoration: none; font-size: 12px; }
 .pv-xref:hover { text-decoration: underline; }
+
+.page--peview { overflow-y: auto; }   /* the long field-map listing scrolls the page */
