@@ -16,12 +16,7 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { spinnerHTML } from "../spinner.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { errText, esc } from "../kit.js";
 
 function fmtBytes(n) {
   if (!n) return "0 B";
@@ -40,10 +35,6 @@ const errKindText = {
   not_found: "设备节点不存在",
   bad_param: "参数无效",
 };
-
-function errText(e) {
-  return translate(errKindText[e?.code] || e?.message || String(e));
-}
 
 const KIND_LABELS = { irq: "中断", port: "端口", mem: "内存" };
 const TREE_LIMIT = 200;
@@ -232,7 +223,7 @@ export async function mount(el) {
       renderTreeLevel(treeEl, r, 0);
       treeMeta.textContent = translate("共 {n} 项", { n: r.count }) + (r.capped ? ` · ${translate("已截断")}` : "");
     } catch (e) {
-      treeEl.innerHTML = `<div class="iv-loading mono">${esc(errText(e))}</div>`;
+      treeEl.innerHTML = `<div class="iv-loading mono">${esc(errText(e, errKindText))}</div>`;
     }
   }
 
@@ -254,7 +245,7 @@ export async function mount(el) {
       if (!kids.hidden) renderTreeLevel(kids, r, Number(wrap.style.getPropertyValue("--d")) + 1);
     } catch (e) {
       kids.dataset.loaded = "0";
-      kids.innerHTML = `<div class="iv-loading mono">${esc(errText(e))}</div>`;
+      kids.innerHTML = `<div class="iv-loading mono">${esc(errText(e, errKindText))}</div>`;
     }
   }
 
@@ -363,7 +354,7 @@ export async function mount(el) {
       resMeta.textContent = `${translate("共 {n} 条", { n: r.count })} · ${r.ts}`;
       renderRes();
     } catch (e) {
-      resTable.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+      resTable.innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`;
     }
   }
 
@@ -413,7 +404,7 @@ export async function mount(el) {
       modTs = r.ts;
       renderMods();
     } catch (e) {
-      modTable.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+      modTable.innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`;
     }
   }
 

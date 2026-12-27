@@ -10,12 +10,7 @@
  */
 import { CalcEngine } from "../calceng.js";
 import { t as translate } from "../i18n.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { esc } from "../kit.js";
 
 const MEM_KEY = "moslab-calc-mem";
 const HIST_KEY = "moslab-calc-history";

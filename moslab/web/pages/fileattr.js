@@ -17,12 +17,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { armConfirm, errText, esc } from "../kit.js";
 
 function hex(n, w = 8) {
   return "0x" + BigInt(n).toString(16).toUpperCase().padStart(w, "0");
@@ -55,24 +50,6 @@ function tInspect(iso) {
 
 /* Two-step armed confirm for mutating ops: first click arms (amber), the
  * second click within the window executes; the arm decays by itself. */
-function armConfirm(btn, fn) {
-  if (btn.classList.contains("armed")) {
-    btn.classList.remove("armed");
-    btn.textContent = btn.dataset.label;
-    fn();
-    return;
-  }
-  btn.dataset.label = btn.textContent;
-  btn.classList.add("armed");
-  btn.textContent = translate("确认执行");
-  setTimeout(() => {
-    if (btn.classList.contains("armed")) {
-      btn.classList.remove("armed");
-      btn.textContent = btn.dataset.label;
-    }
-  }, 2500);
-}
-
 const SHARE_OPTS = [
   ["none", "无共享"], ["r", "共享读"], ["rw", "共享读写"], ["rwd", "共享读写删除"],
 ];
@@ -89,10 +66,6 @@ const errKindText = {
 
 function kindText(kind) {
   return translate(errKindText[kind] || kind);
-}
-
-function errText(e) {
-  return e?.code ? translate(errKindText[e.code] || e.message) : String(e?.message || e);
 }
 
 export async function mount(el) {
@@ -239,7 +212,7 @@ export async function mount(el) {
     try {
       meta = await apiGet("/api/fs/meta", { path });
     } catch (e) {
-      errEl.textContent = errText(e);
+      errEl.textContent = errText(e, errKindText);
       return;
     }
     curPath = meta.path;
@@ -290,12 +263,12 @@ export async function mount(el) {
       $("fa-streams").innerHTML = r.streams.length
         ? r.streams.map((s) => `<div class="fa-row-line mono"><b>${esc(s.name)}</b><span data-inspect="s:${s.size}">${fmtBytes(s.size)}</span></div>`).join("")
         : `<span class="fa-dim">${translate("无命名流")}</span>`;
-    }).catch((e) => { $("fa-streams").innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`; });
+    }).catch((e) => { $("fa-streams").innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`; });
     apiGet("/api/fs/links", { path: curPath }).then((r) => {
       $("fa-links").innerHTML = r.paths.length
         ? r.paths.map((p) => `<div class="fa-row-line mono"><span data-inspect="p:${esc(p)}">${esc(p)}</span></div>`).join("")
         : `<span class="fa-dim">${translate("无")}</span>`;
-    }).catch((e) => { $("fa-links").innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`; });
+    }).catch((e) => { $("fa-links").innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`; });
     apiGet("/api/fs/reparse", { path: curPath }).then((r) => {
       if (r && r.is_reparse === false) {
         $("fa-reparse").innerHTML = `<span class="fa-dim">${translate("非 reparse 点")}</span>`;
@@ -384,7 +357,7 @@ export async function mount(el) {
       }
       renderMft(r);
     } catch (e) {
-      $("fa-mft").innerHTML = `<div class="fa-note">${esc(errText(e))}</div>`;
+      $("fa-mft").innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}</div>`;
     }
   }
 
@@ -401,14 +374,14 @@ export async function mount(el) {
       const r = await apiPost("/api/fs/experiment/hold", { path: curPath, share: $("fa-share").value });
       heldState(true, `(${r.share})`);
       log(`${translate("占用成功")} ${r.share}`);
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   });
   $("fa-release").addEventListener("click", async () => {
     try {
       await apiPost("/api/fs/experiment/release", {});
       heldState(false);
       log(translate("已释放"));
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   });
   $("fa-probe").addEventListener("click", async () => {
     if (!curPath) return;
@@ -418,7 +391,7 @@ export async function mount(el) {
         ? `${translate("打开成功")}（${r.share}）`
         : `${translate("打开失败")} win32 ${r.win32}（${kindText(r.kind)}）`,
         r.opened ? "" : "bad");
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   });
 
   $("fa-lock").addEventListener("click", async () => {
@@ -428,7 +401,7 @@ export async function mount(el) {
         offset: Number($("fa-lk-off").value) || 0, length: Number($("fa-lk-len").value) || 1,
       });
       log(`${translate("已加锁")} [${r.locked.offset}, +${r.locked.length}]`);
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   });
   $("fa-unlock").addEventListener("click", async () => {
     try {
@@ -436,7 +409,7 @@ export async function mount(el) {
         offset: Number($("fa-lk-off").value) || 0, length: Number($("fa-lk-len").value) || 1,
       });
       log(`${translate("已解锁")} [${r.unlocked.offset}, +${r.unlocked.length}]`);
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   });
   $("fa-tryread").addEventListener("click", async () => {
     if (!curPath) return;
@@ -448,7 +421,7 @@ export async function mount(el) {
         ? `${translate("读取成功")} ${r.length} B`
         : `${translate("读取失败")} win32 ${r.win32}（${kindText(r.kind)}）`,
         r.read ? "" : "bad");
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   });
 
   /* ---- byte view ---- */
@@ -473,7 +446,7 @@ export async function mount(el) {
       hx.innerHTML = r.read ? hexdump(r.hex, offset)
         : `${translate("读取失败")} win32 ${r.win32}`;
       $("fa-exp-meta").textContent = `${translate("窗口")} [${offset}, +${r.length}]`;
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   }
   $("fa-readwin").addEventListener("click", () => readWindow(Number($("fa-w-off").value) || 0));
 
@@ -491,7 +464,7 @@ export async function mount(el) {
           ? `${translate("写入成功")} ${r.bytes} B（${translate("大小")} ${fmtBytes(r.size)}${r.created ? `, ${translate("新建")}` : ""}）`
           : `${translate("写入失败")} win32 ${r.win32}`, r.written ? "" : "bad");
         if (r.written) readWindow(Number($("fa-w-off").value) || 0);
-      } catch (e) { log(errText(e), "bad"); }
+      } catch (e) { log(errText(e, errKindText), "bad"); }
     });
   });
 
@@ -507,7 +480,7 @@ export async function mount(el) {
         query(path);
       }
     } catch (e) {
-      errEl.textContent = errText(e);
+      errEl.textContent = errText(e, errKindText);
     } finally {
       btn.disabled = false;
     }

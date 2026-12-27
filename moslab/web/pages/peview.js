@@ -26,6 +26,7 @@ import "../vendor/components/ui-tabs/ui-tabs.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 import "../components/ui-table/ui-table.js";
 import "../components/ui-codeview/ui-codeview.js";
+import { esc } from "../kit.js";
 
 const QUICK_FILES = [
   "C:\\Windows\\System32\\ntdll.dll",
@@ -48,12 +49,6 @@ const PE_REASON_TEXT = {
 /* Golden-ratio hue sweep for the header field overlay */
 function fieldHue(i) {
   return Math.round((i * 0.618033988749895 % 1) * 360);
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
 }
 
 function hx(v, w = 8) {

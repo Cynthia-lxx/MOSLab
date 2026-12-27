@@ -18,16 +18,7 @@
  */
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
-function errText(e) {
-  return translate(e?.message || String(e));
-}
+import { errText, esc } from "../kit.js";
 
 /* GUID prefixes of settings whose value index is a second count (the sleep /
  * display timeout family). Non-timeout settings are 0/1 flags or percents. */

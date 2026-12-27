@@ -17,22 +17,13 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { errText, esc } from "../kit.js";
 
 const errKindText = {
   raw_window_failed: "原始输入窗口线程启动失败",
   hid_enum_failed: "输入设备枚举失败",
   monitor_enum_failed: "监视器枚举失败",
 };
-
-function errText(e) {
-  return translate(errKindText[e?.code] || e?.message || String(e));
-}
 
 const RAW_KIND_LABELS = {
   mouse_move: "移动", mouse_button: "按钮", wheel: "滚轮", key: "按键",
@@ -338,7 +329,7 @@ export async function mount(el) {
           renderEvents();
         }
       } catch (e) {
-        errEl.textContent = errText(e);
+        errEl.textContent = errText(e, errKindText);
       } finally {
         toggleBtn.disabled = false;
       }
@@ -378,7 +369,7 @@ export async function mount(el) {
         injMsg.textContent = translate("已注入 {n} 条", { n: r.injected }) +
           (running ? "" : ` · ${translate("开启监视后可对照事件流")}`);
       } catch (e) {
-        injMsg.textContent = errText(e);
+        injMsg.textContent = errText(e, errKindText);
         injMsg.classList.add("vmp-err");
       } finally {
         btn.disabled = false;
@@ -465,7 +456,7 @@ export async function mount(el) {
       try {
         render(await apiGet("/api/inputdisp/hid"));
       } catch (e) {
-        table.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+        table.innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`;
       }
     })();
   }
@@ -526,7 +517,7 @@ export async function mount(el) {
       try {
         render(await apiGet("/api/inputdisp/monitors"));
       } catch (e) {
-        out.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+        out.innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`;
       }
     })();
   }
@@ -581,7 +572,7 @@ export async function mount(el) {
       try {
         render(await apiGet("/api/inputdisp/rdp"));
       } catch (e) {
-        out.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+        out.innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`;
       }
     })();
   }

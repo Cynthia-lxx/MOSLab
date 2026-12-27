@@ -19,6 +19,7 @@ import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
+import { esc, modBase } from "../kit.js";
 
 const HEX_LEN = 128;
 const PAGE = 400;          // region rows per page
@@ -26,16 +27,6 @@ const MAX_DOM_ROWS = 800;  // region table DOM row cap (oldest page dropped beyo
 // Tests can lower the cap to trigger the drop path: window.__asMaxRows
 function maxRows() {
   return window.__asMaxRows ?? MAX_DOM_ROWS;
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
-function modBase(path) {
-  return String(path || "").split(/[\\/]/).pop();
 }
 
 export async function mount(el) {

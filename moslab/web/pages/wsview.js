@@ -19,21 +19,12 @@ import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
+import { esc, modBase } from "../kit.js";
 
 const REGION_PAGE = 150;   // region rows appended per sentinel pass (client-side slicing)
 
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
 function pct(part, whole) {
   return whole ? Math.round((part / whole) * 100) : 0;
-}
-
-function modBase(path) {
-  return String(path || "").split(/[\\/]/).pop();
 }
 
 export async function mount(el) {

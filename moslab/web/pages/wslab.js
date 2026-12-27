@@ -21,15 +21,10 @@ import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 import "../vendor/components/ui-slider/ui-slider.js";
+import { esc } from "../kit.js";
 
 const POLL_MS = 1000;
 const SPARK_N = 90;
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
 
 function mb(bytes) {
   return (bytes / 1048576).toFixed(1);

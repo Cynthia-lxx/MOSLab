@@ -17,17 +17,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-function appear(el) {
-  el.classList.remove("sc-appear");
-  void el.offsetWidth;
-  el.classList.add("sc-appear");
-}
+import { appear, esc } from "../kit.js";
 
 const CLASS_LABEL = { idle: "Idle", below_normal: "Below normal", normal: "Normal",
                       above_normal: "Above normal", high: "High", realtime: "Realtime" };

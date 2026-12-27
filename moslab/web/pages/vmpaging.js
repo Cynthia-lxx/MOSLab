@@ -20,25 +20,11 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-slider/ui-slider.js";
+import { esc, mulberry32 } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
 /* deterministic table content for the walk demo (same VA, same walk) */
-function mulberry32(seed) {
-  return function () {
-    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function hex(n, w) {
   return "0x" + n.toString(16).toUpperCase().padStart(w, "0");
 }

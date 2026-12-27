@@ -20,30 +20,11 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 /* osu! RoundedSliderBar port (self-drawn shadow DOM): the feel of the parameter sliders */
 import "../vendor/components/ui-slider/ui-slider.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-function appear(el) {
-  el.classList.remove("sc-appear");
-  void el.offsetWidth;
-  el.classList.add("sc-appear");
-}
+import { appear, esc, mulberry32 } from "../kit.js";
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 
 /* deterministic PRNG — fixed seed per request pattern keeps runs comparable */
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 const MODE_SEEDS = { seq: 0x11d2, rand: 0x2e4c, hot: 0x3a7f, ends: 0x4c19 };
 const INJECT_SEED = 0x5e3a;
 

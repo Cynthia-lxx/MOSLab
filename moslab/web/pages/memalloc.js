@@ -13,6 +13,7 @@
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-slider/ui-slider.js";
+import { esc } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 const MAX_OPS = 100000;
@@ -27,12 +28,6 @@ const STRATS = [
   { key: "buddy", cls: "c3", label: "伙伴系统",
     tip: "按 2 的幂分裂与合并；请求向上对齐，会产生内部碎片" },
 ];
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
 
 export async function mount(el) {
   /* ---- Page skeleton ---- */

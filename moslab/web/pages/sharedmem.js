@@ -20,15 +20,10 @@ import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
+import { esc, modBase } from "../kit.js";
 
 const POLL_MS = 1000;
 const SEC_KEY = "smm-section";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
 
 function mb(bytes) {
   return (bytes / 1048576).toFixed(1);
@@ -38,10 +33,6 @@ function hhmmss(ts) {
   const d = new Date(ts * 1000);
   const p = (n) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
-function modBase(path) {
-  return String(path || "").split(/[\\/]/).pop();
 }
 
 export async function mount(el) {

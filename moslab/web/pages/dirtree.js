@@ -27,12 +27,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { makeMatcher } from "../textfilter.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { armConfirm, errText, esc } from "../kit.js";
 
 function hex(n, w = 14) {
   return "0x" + BigInt(n).toString(16).toUpperCase().padStart(w, "0");
@@ -149,24 +144,6 @@ function joinPath(dir, name) {
 }
 
 /* Two-step armed confirm for mutating ops (first click arms, second executes). */
-function armConfirm(btn, fn) {
-  if (btn.classList.contains("armed")) {
-    btn.classList.remove("armed");
-    btn.textContent = btn.dataset.label;
-    fn();
-    return;
-  }
-  btn.dataset.label = btn.textContent;
-  btn.classList.add("armed");
-  btn.textContent = translate("确认执行");
-  setTimeout(() => {
-    if (btn.classList.contains("armed")) {
-      btn.classList.remove("armed");
-      btn.textContent = btn.dataset.label;
-    }
-  }, 2500);
-}
-
 const errKindText = {
   not_found: "路径不存在", access_denied: "拒绝访问", invalid_path: "路径无效",
   already_exists: "已存在", dir_not_empty: "目录非空",
@@ -175,10 +152,6 @@ const errKindText = {
   query_failed: "查询失败", open_failed: "打开失败",
   dialog_busy: "已有对话框在打开", dialog_unavailable: "对话框不可用",
 };
-
-function errText(e) {
-  return e?.code ? translate(errKindText[e.code] || e.message) : String(e?.message || e);
-}
 
 const STEP_TEXT = {
   start: "起点",
@@ -419,7 +392,7 @@ export async function mount(el) {
         renderLevel(kids, r, Number(kids.dataset.depth));
       } catch (err) {
         kids.dataset.loaded = "0";
-        kids.innerHTML = `<div class="dt-loading mono">${esc(errText(err))}</div>`;
+        kids.innerHTML = `<div class="dt-loading mono">${esc(errText(err, errKindText))}</div>`;
       }
     });
   }
@@ -475,7 +448,7 @@ export async function mount(el) {
     try {
       r = await apiGet("/api/fs/dir", { path });
     } catch (e) {
-      errEl.textContent = errText(e);
+      errEl.textContent = errText(e, errKindText);
       return;
     }
     curRoot = r.path;
@@ -612,7 +585,7 @@ export async function mount(el) {
       $("dt-res-contrast").innerHTML = kvTable(contrastRows);
       $("dt-res-meta").textContent = `${r.steps.length} ${translate("步")}`;
     } catch (e) {
-      stepsEl.innerHTML = `<div class="fa-note">${esc(errText(e))}</div>`;
+      stepsEl.innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}</div>`;
       $("dt-res-meta").textContent = "";
     }
   });
@@ -627,7 +600,7 @@ export async function mount(el) {
       log(`${translate("已新建")} ${r.created}`);
       $("dt-ops-meta").textContent = translate("已新建");
       refreshByParent(parent);
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   }));
 
   $("dt-op-rename").addEventListener("click", () => armConfirm($("dt-op-rename"), async () => {
@@ -640,7 +613,7 @@ export async function mount(el) {
       $("dt-ops-meta").textContent = translate("已重命名");
       refreshByParent(parentOf(r.from));
       refreshByParent(parentOf(r.to));
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   }));
 
   $("dt-op-rmdir").addEventListener("click", () => armConfirm($("dt-op-rmdir"), async () => {
@@ -652,7 +625,7 @@ export async function mount(el) {
       log(mode === "recycle" ? `${translate("已移入回收站")} ${r.removed}` : `${translate("已删除")} ${r.removed}`);
       $("dt-ops-meta").textContent = mode === "recycle" ? translate("已移入回收站") : translate("已删除");
       refreshByParent(parentOf(r.removed));
-    } catch (e) { log(errText(e), "bad"); }
+    } catch (e) { log(errText(e, errKindText), "bad"); }
   }));
 
   /* ---- shared file: three forms ---- */
@@ -685,7 +658,7 @@ export async function mount(el) {
   async function fillShareTable(target) {
     const paths = [target, ...createdLinks];
     const metas = await Promise.all(paths.map((p) =>
-      apiGet("/api/fs/meta", { path: p }).then((m) => m).catch((e) => ({ _err: errText(e) }))));
+      apiGet("/api/fs/meta", { path: p }).then((m) => m).catch((e) => ({ _err: errText(e, errKindText) }))));
     const labels = [translate("目标文件"), translate("硬链接"), translate("符号链接"), translate("联接")];
     const head = `<div class="fa-thead mono cols6"><span>${translate("路径")}</span><span>FileIndex</span><span>${translate("链接数")}</span><span>${translate("大小")}</span><span>${translate("形态")}</span><span>${translate("规范路径")}</span></div>`;
     const rows = metas.map((m, i) => shareRow(labels[i] ?? "", paths[i], m._err ? null : m, m._err)).join("");
@@ -713,7 +686,7 @@ export async function mount(el) {
       if (op === "junction" && selfLoop) {
         return Promise.resolve({ ok: false, err: translate("联接指向自身所在目录，已跳过") });
       }
-      return apiPost(`/api/fs/links/${op}`, body).then((r) => ({ ok: true, r })).catch((e) => ({ ok: false, err: errText(e) }));
+      return apiPost(`/api/fs/links/${op}`, body).then((r) => ({ ok: true, r })).catch((e) => ({ ok: false, err: errText(e, errKindText) }));
     }));
     createdLinks = results.filter((x) => x.ok).map((x) => x.r.link);
     results.forEach((x, i) => {
@@ -727,7 +700,7 @@ export async function mount(el) {
     const links = [...createdLinks];
     createdLinks = [];
     const results = await Promise.all(links.map((p) =>
-      apiPost("/api/fs/dirops/delete", { path: p }).then(() => ({ ok: true, p })).catch((e) => ({ ok: false, p, err: errText(e) }))));
+      apiPost("/api/fs/dirops/delete", { path: p }).then(() => ({ ok: true, p })).catch((e) => ({ ok: false, p, err: errText(e, errKindText) }))));
     results.forEach((x) => log(x.ok ? `${translate("已删除")} ${x.p}` : `${translate("删除失败")} ${x.p}（${x.err}）`, x.ok ? "" : "bad"));
     $("dt-share-table").innerHTML = "";
     $("dt-share-meta").textContent = "";
@@ -747,7 +720,7 @@ export async function mount(el) {
         openRoot(path);
       }
     } catch (e) {
-      errEl.textContent = errText(e);
+      errEl.textContent = errText(e, errKindText);
     } finally {
       btn.disabled = false;
     }

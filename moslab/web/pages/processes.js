@@ -16,17 +16,7 @@ import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { makeMatcher } from "../textfilter.js";
-
-function appear(el) {
-  el.classList.remove("sc-appear");
-  void el.offsetWidth;   // reset the animation
-  el.classList.add("sc-appear");
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
+import { appear, esc } from "../kit.js";
 
 function fmtBytes(n) {
   if (!n) return "—";

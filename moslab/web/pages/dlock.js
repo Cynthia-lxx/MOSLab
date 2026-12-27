@@ -19,16 +19,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { createProcPicker } from "../procPicker.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
-function errText(e) {
-  return translate(e?.message || String(e));
-}
+import { errText, esc } from "../kit.js";
 
 const SCENES = [
   { key: "mutex", label: "互斥体", desc: "两线程两把命名互斥体" },

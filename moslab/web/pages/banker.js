@@ -14,12 +14,7 @@
  *   deadlocked set afterwards.
  */
 import { t as translate } from "../i18n.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { esc } from "../kit.js";
 
 const CELL = 26;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -20,12 +20,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { errText, esc } from "../kit.js";
 
 function fmtBytes(n) {
   if (!n) return "—";
@@ -45,10 +40,6 @@ const errKindText = {
   write_failed: "写入失败",
   alloc_failed: "分配失败",
 };
-
-function errText(e) {
-  return translate(errKindText[e?.code] || e?.message || String(e));
-}
 
 const MODE_LABELS = { buffered: "普通缓冲写", write_through: "直写", no_buffering: "绕缓存写", atomic: "原子替换" };
 const MODE_SEMANTICS = {
@@ -254,7 +245,7 @@ export async function mount(el) {
       sel.innerHTML = driveItems.map((d) =>
         `<option value="${d.index}">${translate("盘")} ${d.index}${d.model ? ` · ${esc(d.model.slice(0, 28))}` : ""}</option>`).join("");
     } catch (e) {
-      drivesTable.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`;
+      drivesTable.innerHTML = `<span class="fa-dim">${esc(errText(e, errKindText))}</span>`;
       // keep the health picker honest when enumeration failed: a disabled
       // placeholder instead of a silent empty dropdown
       const sel = $("dk-health-drive");
@@ -388,7 +379,7 @@ export async function mount(el) {
       renderHealth(await apiGet("/api/diskio/health", { index: idx }));
     } catch (e) {
       healthKv.innerHTML = "";
-      healthNote.innerHTML = `<div class="fa-note">${esc(errText(e))}</div>`;
+      healthNote.innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}</div>`;
     }
   });
 
@@ -419,7 +410,7 @@ export async function mount(el) {
       renderWrite(await apiPost("/api/diskio/write", { chunks, chunk_kb: 64 }));
     } catch (e) {
       writeTable.innerHTML = "";
-      writeErr.textContent = errText(e);
+      writeErr.textContent = errText(e, errKindText);
     } finally {
       btn.disabled = false;
     }
@@ -510,7 +501,7 @@ export async function mount(el) {
     } catch (e) {
       wbRows = [];
       renderWb();
-      wbErr.textContent = errText(e);
+      wbErr.textContent = errText(e, errKindText);
     } finally {
       wbCur = null;
       if (wbTimer) { clearInterval(wbTimer); wbTimer = null; }

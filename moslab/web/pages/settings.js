@@ -13,12 +13,7 @@
 
 import { apiGet, apiSend } from "../api.js";
 import { t } from "../i18n.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
-  }[c]));
-}
+import { esc } from "../kit.js";
 
 const HINT =
   "服务器端口、程序终端开关、服务器模式下自动打开浏览器、终端输出实时镜像。" +

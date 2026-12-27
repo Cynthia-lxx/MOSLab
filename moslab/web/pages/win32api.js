@@ -8,6 +8,7 @@ import { makeMatcher } from "../textfilter.js";
 import "../vendor/components/ui-tabs/ui-tabs.js";
 import "../vendor/components/ui-button/ui-button.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
+import { esc } from "../kit.js";
 
 /** Assembly syntax highlighting: tokenizes line by line into HTML (comments/labels/directives/mnemonics/registers/immediates/references). */
 function highlightAsm(src) {
@@ -38,12 +39,6 @@ function highlightAsm(src) {
     if (cmt) html += `<span class="a-cmt">${esc(cmt)}</span>`;
     return html;
   }).join("\n");
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
 }
 
 /** Parameter kinds that need no user input (out params / auto length / always-NULL pointers). */

@@ -9,18 +9,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t } from "../i18n.js";
 import { createTabSwitcher, assembleIn } from "../motion.js";
-
-function appear(el) {
-  el.classList.remove("sc-appear");
-  void el.offsetWidth;   // reset the animation
-  el.classList.add("sc-appear");
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
-  }[c]));
-}
+import { appear, esc } from "../kit.js";
 
 const CATEGORY_LABELS = () => ({
   process: t("进程"), memory: t("内存"), file: t("文件"),

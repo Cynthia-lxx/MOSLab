@@ -14,16 +14,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
-function errText(e) {
-  return e?.message || String(e);
-}
+import { errText, esc, fmtInt } from "../kit.js";
 
 function kvRow(label, value, opts = {}) {
   const inspect = opts.inspect ? ` data-inspect="${esc(opts.inspect)}"` : "";
@@ -253,6 +244,3 @@ export async function mount(el) {
   renderResolution();
 }
 
-function fmtInt(n) {
-  return Number(n).toLocaleString("en-US");
-}

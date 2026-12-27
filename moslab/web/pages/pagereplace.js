@@ -15,17 +15,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 /* osu! RoundedSliderBar port (self-drawn shadow DOM): the feel of the parameter sliders */
 import "../vendor/components/ui-slider/ui-slider.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-function appear(el) {
-  el.classList.remove("sc-appear");
-  void el.offsetWidth;
-  el.classList.add("sc-appear");
-}
+import { appear, esc } from "../kit.js";
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 const MANUAL_MAX = 200;

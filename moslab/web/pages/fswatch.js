@@ -18,12 +18,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
+import { errText, esc } from "../kit.js";
 
 function hex64(n) {
   return "0x" + BigInt(n).toString(16).toUpperCase().padStart(16, "0");
@@ -59,10 +54,6 @@ const errKindText = {
   invalid_path: "路径无效",
   open_failed: "打开失败",
 };
-
-function errText(e) {
-  return translate(errKindText[e?.code] || e?.message || String(e));
-}
 
 function win32Note(e) {
   return e?.detail?.win32 !== undefined
@@ -466,7 +457,7 @@ export async function mount(el) {
         ? esc(translate("管理员可用 fsutil usn createjournal 在该卷启用后查询"))
         : "";
       $("fw-usn-table").innerHTML =
-        `<div class="fa-note"${tip ? ` title="${tip}"` : ""}>${esc(errText(e))}${win32Note(e)}</div>`;
+        `<div class="fa-note"${tip ? ` title="${tip}"` : ""}>${esc(errText(e, errKindText))}${win32Note(e)}</div>`;
     }
   });
 

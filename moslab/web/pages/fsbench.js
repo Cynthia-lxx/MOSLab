@@ -21,16 +21,7 @@ import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 import { assembleOnce } from "../motion.js";
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
-function fmtInt(n) {
-  return Number(n).toLocaleString("en-US");
-}
+import { errText, esc, fmtInt } from "../kit.js";
 
 function fmtBytes(n) {
   if (n === null || n === undefined) return "—";
@@ -50,10 +41,6 @@ const errKindText = {
   invalid_path: "路径无效",
   open_failed: "打开失败",
 };
-
-function errText(e) {
-  return translate(errKindText[e?.code] || e?.message || String(e));
-}
 
 function win32Note(e) {
   return e?.detail?.win32 !== undefined
@@ -322,7 +309,7 @@ export async function mount(el) {
       $("fb-vols-meta").textContent = translate("共 {n} 个", { n: vols.length });
       bootVolSel(vols);
     } catch (e) {
-      $("fb-vols").innerHTML = `<div class="fa-note">${esc(errText(e))}</div>`;
+      $("fb-vols").innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}</div>`;
     }
   }
 
@@ -413,7 +400,7 @@ export async function mount(el) {
       bindFieldHighlight();
     } catch (e) {
       $("fb-boot-out").innerHTML =
-        `<div class="fa-note">${esc(errText(e))}${win32Note(e)}</div>`;
+        `<div class="fa-note">${esc(errText(e, errKindText))}${win32Note(e)}</div>`;
     }
   });
 
@@ -538,7 +525,7 @@ export async function mount(el) {
               + (last.avg_us != null ? ` · ${Math.round(last.avg_us)} µs` : ""));
           } catch (e) {
             finishRow(row, ioAbort ? "‖" : "✕",
-              ioAbort ? `${meta.label} ${dWord} · ${translate("已中止")}` : `${meta.label} ${dWord} · ${errText(e)}`);
+              ioAbort ? `${meta.label} ${dWord} · ${translate("已中止")}` : `${meta.label} ${dWord} · ${errText(e, errKindText)}`);
             if (ioAbort) throw e;
           }
         }
@@ -548,7 +535,7 @@ export async function mount(el) {
         `${sizeMb} MiB · ${rounds} ${translate("轮")}${unbuf ? " · " + translate("无缓冲") : ""}`;
     } catch (e) {
       if (!ioAbort) {
-        $("fb-io-out").innerHTML = `<div class="fa-note">${esc(errText(e))}${win32Note(e)}</div>`;
+        $("fb-io-out").innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}${win32Note(e)}</div>`;
       }
     } finally {
       const crow = mkRow("cleanup", translate("删除临时文件"));
@@ -556,7 +543,7 @@ export async function mount(el) {
         if (session) await apiPost("/api/fs/bench/io/cleanup", { session });
         finishRow(crow, "✓", translate("删除临时文件"));
       } catch (e) {
-        finishRow(crow, "✕", `${translate("删除临时文件")} · ${errText(e)}`);
+        finishRow(crow, "✕", `${translate("删除临时文件")} · ${errText(e, errKindText)}`);
       }
       ioGoBtn.disabled = false;
       ioStopBtn.hidden = true;
@@ -606,7 +593,7 @@ export async function mount(el) {
       $("fb-slack-out").innerHTML = slackResult(r);
       $("fb-slack-meta").textContent = `${translate("文件数")} ${fmtInt(r.files)}${r.truncated ? " · " + translate("已达上限") : ""}`;
     } catch (e) {
-      $("fb-slack-out").innerHTML = `<div class="fa-note">${esc(errText(e))}${win32Note(e)}</div>`;
+      $("fb-slack-out").innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}${win32Note(e)}</div>`;
     }
   }
   $("fb-slack-go").addEventListener("click", () => runSlack(false));
@@ -648,7 +635,7 @@ export async function mount(el) {
       $("fb-ext-meta").textContent =
         `${translate("碎片数")} ${r.fragments} · ${r.fragmented ? translate("有碎片") : translate("连续")}`;
     } catch (e) {
-      $("fb-ext-out").innerHTML = `<div class="fa-note">${esc(errText(e))}${win32Note(e)}</div>`;
+      $("fb-ext-out").innerHTML = `<div class="fa-note">${esc(errText(e, errKindText))}${win32Note(e)}</div>`;
     }
   });
 
