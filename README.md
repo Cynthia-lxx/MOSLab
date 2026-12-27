@@ -7,16 +7,13 @@
 <p align="center">
   A local lab for watching Windows work.<br>
   Every page talks to the real operating system through documented Win32 and NT APIs,
-  so what you see is what your machine is actually doing.<br>
-  Pure simulations live in their own amber group, set apart from the real-probing pages.
+  so what you see is what your machine is actually doing.
 </p>
 
 <p align="center">
   <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6?style=for-the-badge">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge">
-  <img alt="Probing pages" src="https://img.shields.io/badge/Probing%20pages-22-teal?style=for-the-badge">
-  <img alt="Simulations" src="https://img.shields.io/badge/Pure%20simulations-8-F9A825?style=for-the-badge">
 </p>
 
 ## Screenshots
@@ -165,17 +162,18 @@ that touch no operating-system APIs.
 
 ## Requirements
 
-- **OS**: Windows 10 or 11 (x64)
-- **Python**: 3.12 or newer (developed and tested on 3.12)
-- **git**: to clone the repository
-- **WebView2 runtime**: for the embedded desktop client, preinstalled on Windows 11
-- Most pages run with normal user rights; a few ask more, see [Permissions](#permissions)
+- Windows 10 or 11 (x64)
+- Python 3.12 or newer (developed and tested on 3.12)
+- git, to clone the repository
+- WebView2 runtime for the embedded desktop client, preinstalled on Windows 11
+- Most pages run with normal user rights, the elevated views are listed under
+  [Permissions](#permissions)
 
 ## Getting started
 
 ### Step 1, get the code and set up the environment
 
-Clone the repository and create the virtual environment:
+Clone the repository and create the virtual environment
 
 ```bash
 git clone https://github.com/Cynthia-lxx/MOSLab.git
@@ -186,7 +184,7 @@ py -3.12 -m venv .venv
 > If `py` is not recognized, install Python 3.12+ from python.org and enable
 > **Add python.exe to PATH** during setup, then reopen the terminal.
 
-Install the dependencies:
+Install the dependencies
 
 ```bash
 .venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -197,13 +195,13 @@ Install the dependencies:
 
 ### Step 2, launch
 
-Browser mode, starts the backend and opens a browser tab:
+Browser mode starts the backend and opens a browser tab.
 
 ```bash
 .venv\Scripts\python.exe main.py
 ```
 
-Embedded desktop client, a pywebview window over the same backend:
+Embedded desktop client, a pywebview window over the same backend.
 
 ```bash
 .venv\Scripts\MOSLab.exe main.py --gui
@@ -217,7 +215,7 @@ Embedded desktop client, a pywebview window over the same backend:
 > `.venv\Scripts\python.exe main.py --gui` works too, but the taskbar
 > button then shows the Python logo.
 
-Useful flags:
+Useful flags
 
 ```bash
 .venv\Scripts\python.exe main.py --port 8766 --no-browser
@@ -228,7 +226,7 @@ Useful flags:
 
 ## Permissions
 
-Most pages run with normal user rights. A handful ask more: MFT record dissection wants an
+Most pages run with normal user rights. Some features ask more. MFT record dissection wants an
 elevated process, symlink creation wants developer mode or the same elevation, and the
 boot-sector, USN journal and storage-health views open volume or drive devices that
 Windows only grants to elevated processes. When the right is missing, the page says so in
@@ -256,11 +254,11 @@ machine is what the project is about.
 
 ### Interface design
 
-- [osu!lazer](https://github.com/ppy/osu) (MIT) — the design language behind the interface.
+- [osu!lazer](https://github.com/ppy/osu) (MIT), the design language behind the interface.
   The theme tokens, motion system and the `ui-*` custom-element kit vendored under
   `moslab/web/vendor/` are derived from an MIT-licensed source snapshot of the game client
   (see `moslab/web/vendor/manifest.json`); the osu!/ppy brands are not used
-- [ImHex](https://github.com/WerWolv/ImHex) (GPL-2.0) — reference for the interface layout,
+- [ImHex](https://github.com/WerWolv/ImHex) (GPL-2.0), reference for the interface layout,
   the disassembly views and the screenshot style, studied read-only
 
 ### Reference projects
@@ -268,25 +266,25 @@ machine is what the project is about.
 Studied read-only during development and kept in a local `Refs/` folder, not
 redistributed.
 
-- [Files](https://github.com/files-community/Files) (MIT / MPL-2.0) — natural-order
+- [Files](https://github.com/files-community/Files) (MIT / MPL-2.0), natural-order
   sorting, recycle-bin deletion, desktop.ini localized folder names, reparse-point
   classification and instant filtering for the file-system pages
-- [Task Explorer](https://github.com/GameTechWorks/TaskExplorer) (GPL-3.0) — reference
+- [Task Explorer](https://github.com/GameTechWorks/TaskExplorer) (GPL-3.0), reference
   for process, handle and memory inspection
-- [Windows Calculator](https://github.com/microsoft/calculator) (MIT) — UI reference and
+- [Windows Calculator](https://github.com/microsoft/calculator) (MIT), UI reference and
   the calculator semantics ported for the programmer mode
-- [CrystalDiskInfo](https://github.com/hiyohiyo/CrystalDiskInfo) (MIT) — storage-health
+- [CrystalDiskInfo](https://github.com/hiyohiyo/CrystalDiskInfo) (MIT), storage-health
   judgment rules for the physical drives page
-- [CrystalDiskMark](https://github.com/hiyohiyo/CrystalDiskMark) (MIT) — I/O benchmark
+- [CrystalDiskMark](https://github.com/hiyohiyo/CrystalDiskMark) (MIT), I/O benchmark
   profiles for the volume and bench page
-- [gravedigger](https://github.com/Makeph/gravedigger) (MIT) — reference for x86-64
+- [gravedigger](https://github.com/Makeph/gravedigger) (MIT), reference for x86-64
   instruction decoding
-- [Windows Terminal](https://github.com/microsoft/terminal) (MIT) — ConPTY session
+- [Windows Terminal](https://github.com/microsoft/terminal) (MIT), ConPTY session
   conventions, including the MiniTerm sample the Shell page grew out of
 
 ### Libraries
 
-- Backend: [FastAPI](https://github.com/fastapi/fastapi),
+- Backend libraries, [FastAPI](https://github.com/fastapi/fastapi),
   [uvicorn](https://github.com/encode/uvicorn),
   [pywebview](https://github.com/r0x0r/pywebview),
   [pywinpty](https://github.com/spyoungtech/pywinpty),
@@ -294,12 +292,12 @@ redistributed.
   [Capstone](https://github.com/capstone-engine/capstone),
   [Keystone](https://github.com/keystone-engine/keystone),
   [pywin32](https://github.com/mhammond/pywin32)
-- Frontend: [xterm.js](https://github.com/xtermjs/xterm.js) (MIT) — vendored under
+- Frontend library, [xterm.js](https://github.com/xtermjs/xterm.js) (MIT), vendored under
   `moslab/web/vendor/xterm/` with its license file preserved
 
 ### Icons
 
-- [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT) — every icon in the
+- [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT), every icon in the
   interface and the brand mark, discovered through [Yesicon](https://yesicon.app)
 
 > MIT-licensed components are compatible with GPL-3.0, and their copyright and license

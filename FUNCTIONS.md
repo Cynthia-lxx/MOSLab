@@ -64,7 +64,7 @@ These five pieces serve every page, so they are described once here.
 - **Address Space** opens targets with `PROCESS_QUERY_LIMITED_INFORMATION | VM_READ` only.
   Protected system processes that cannot open this way are skipped individually. The hex
   preview caps at 256 bytes and must land inside committed, readable regions. The
-  disassembly tab decodes the same gated memory through capstone: region-relative offsets
+  disassembly tab decodes the same gated memory through capstone. Region-relative offsets
   stay separate from virtual addresses, invalid bytes become `.byte` data entries, and
   direct jump/call targets inside the listing are wired into flow edges (lane geometry is
   computed in the core so the frontend only draws lines).
@@ -140,19 +140,19 @@ These five pieces serve every page, so they are described once here.
   expand (the reparse tag comes straight from the find data, and each listed entry costs one
   attribute-only handle for its link count). Mutating operations confirm twice in the UI and
   re-diff the affected tree level in place.
-- **File Watch** runs one global watcher session: a daemon thread does blocking
+- **File Watch** runs one global watcher session. A daemon thread does blocking
   `ReadDirectoryChangesW` reads and `CancelIoEx` breaks the loop at shutdown, so network or
   removable paths can never hang the stop. Events land in a bounded ring buffer with
   monotonic sequence numbers; the page polls with `?since=` and rename pairs are merged
   server-side. Paths on non-fixed drives or non-NTFS/ReFS volumes are flagged
   timeout-protected before watching starts. The volume-level USN journal needs
-  `GENERIC_READ` on `\\.\X:`, which Windows only grants to elevated processes — non-admin
+  `GENERIC_READ` on `\\.\X:`, which Windows only grants to elevated processes, so non-admin
   callers get a restricted marker and stay on directory-level events.
 - **Volume & Bench** loads the volume overview on mount (millisecond scale, cached with a
   force flag). The boot-sector view reads `\\.\X:` sector 0 (admin-gated) and dissects the
   BPB per NTFS / FAT12/16/32 / exFAT layout; a field row click highlights its bytes in the
   hex view. The I/O benchmark runs CrystalDiskMark-style profiles on a scratch session file
-  that is deleted afterwards — prepare, run and cleanup phases are driven one by one from
+  that is deleted afterwards, with prepare, run and cleanup phases driven one by one from
   the frontend, warmup passes unscored. Slack sampling reports logical size vs
   cluster-rounded on-disk usage per directory (session-cached); extents decode
   `FSCTL_GET_RETRIEVAL_POINTERS` run lists, and a denied FSCTL maps to the restricted marker.
@@ -186,7 +186,7 @@ These five pieces serve every page, so they are described once here.
   zero-access handle (`dwDesiredAccess = 0`), so no elevation is needed for the overview;
   drive letters map onto disks via `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`. The health view
   opens the drive with `GENERIC_READ` (admin-gated by nature; access denied maps to a
-  neutral restricted reply): NVMe drives read the 512-byte health log page through
+  neutral restricted reply). NVMe drives read the 512-byte health log page through
   `StorageDeviceProtocolSpecificProperty`, ATA/SATA drives read SMART attributes with the
   USB SAT pass-through as fallback, both ending in a CrystalDiskInfo-style status judgment
   (good / caution / bad / unknown) with structured reasons. Exotic bridges that support
@@ -215,9 +215,9 @@ These five pieces serve every page, so they are described once here.
 |---|---|---|
 | Deadlock Lab | live deadlock scenes, wait-chain traversal, detection, recovery | `moslab.core.dlock_child` subprocess, WCT (`GetThreadWaitChain`), child hold/wait bookkeeping |
 
-- **Deadlock Lab** runs each scene in an independent subprocess (`dlock_child`): a
+- **Deadlock Lab** runs each scene in an independent subprocess (`dlock_child`), because a
   deadlocked thread cannot be terminated in place, so a killable child is the only clean
-  recovery path, and the main process never blocks on it. Detection runs on two tracks —
+  recovery path, and the main process never blocks on it. Detection runs on two tracks,
   the official wait chain traversal (primary; covers mutex, critical-section and semaphore
   chains) plus the child's own hold/wait bookkeeping (the side channel that also covers
   communication and SRW scenes where the wait chain is blind). The textbook detection
@@ -241,7 +241,7 @@ These five pieces serve every page, so they are described once here.
 
 These pages touch no operating-system APIs; the amber group header and the amber icon in the
 sidebar state that at a glance (hovering the entry says so in words as well). Two borders
-are softer: the FAT lab adds a read-only ISO9660 dissection of a picked local `.iso` file
+are softer. The FAT lab adds a read-only ISO9660 dissection of a picked local `.iso` file
 (cap 2 GB, `/api/fs/iso/*`), and the calculator is a faithful port of a real calculator
 engine's command semantics, both still read-only where they leave the page.
 
