@@ -18,7 +18,7 @@
  */
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
-import { errText, esc } from "../kit.js";
+import { errText, esc, wireToggle } from "../kit.js";
 
 /* GUID prefixes of settings whose value index is a second count (the sleep /
  * display timeout family). Non-timeout settings are 0/1 flags or percents. */
@@ -80,9 +80,7 @@ export async function mount(el) {
   const cards = el.querySelector("#pw-cards");
 
   function registerSection(sec) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      sec.classList.toggle("open");
-    });
+    wireToggle(sec);
   }
 
   function makeSection(id, name, title, meta, open) {

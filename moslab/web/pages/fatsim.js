@@ -24,7 +24,7 @@ import { assembleOnce } from "../motion.js";
 import { icon } from "../icons.js";
 import { apiPost, pickPath } from "../api.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { esc, hexPad, mulberry32 } from "../kit.js";
+import { accordion, esc, hexPad, mulberry32 } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 const MAX_OPS = 100000;
@@ -1005,42 +1005,9 @@ export async function mount(el) {
    * body needs. Opening a small section only collapses the lg ones — small
    * closed sections keep their own bars, nothing merges. */
   const sections = { volume: $("#ft-sec-volume"), dirent: $("#ft-sec-dirent"), vs: $("#ft-sec-vs"), iso: $("#ft-sec-iso") };
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open.replace("ft-sec-", "")].classList.add("open");
-      applyAccordion();
-    });
-    el.querySelector(".wlb-wrap").appendChild(bar);
-  }
-  el.querySelectorAll(".sync-sec-head[data-sec]").forEach((head) => {
-    head.addEventListener("click", () => {
-      const sec = head.closest(".sync-sec");
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) {
-          if (s === sec) continue;
-          /* opening an lg section closes everything; a small one only
-             collapses the lg sections, other small ones stay as they are */
-          if (sec.dataset.size === "lg" || s.dataset.size === "lg") s.classList.remove("open");
-        }
-      }
-      sec.classList.toggle("open", !wasOpen);
-      applyAccordion();
-    });
-  });
+  const acc = accordion(el, sections, { prefix: "ft-sec-", mount: ".wlb-wrap" });
+  const applyAccordion = acc.apply;
+  acc.wireAll();
 
   /* ---- mount ---- */
   wrapEl.style.display = "";

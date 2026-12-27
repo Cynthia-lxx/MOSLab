@@ -14,7 +14,7 @@
  *   deadlocked set afterwards.
  */
 import { t as translate } from "../i18n.js";
-import { esc } from "../kit.js";
+import { esc, wireToggle } from "../kit.js";
 
 const CELL = 26;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -461,9 +461,7 @@ export async function mount(el) {
   const cards = el.querySelector("#bk-cards");
 
   function registerSection(sec) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      sec.classList.toggle("open");
-    });
+    wireToggle(sec);
   }
   function makeSection(id, name, title, open) {
     const sec = document.createElement("section");

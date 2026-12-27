@@ -21,7 +21,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { icon } from "../icons.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { esc, mulberry32 } from "../kit.js";
+import { esc, mulberry32, wireExclusive } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 const MAX_OPS = 100000;
@@ -1319,14 +1319,7 @@ export async function mount(el) {
 
   /* ---- exclusive accordion ---- */
   const sections = { five: $("#fl-sec-five"), lfs: $("#fl-sec-lfs"), inode: $("#fl-sec-inode") };
-  el.querySelectorAll(".sync-sec-head[data-sec]").forEach((head) => {
-    head.addEventListener("click", () => {
-      const key = head.dataset.sec;
-      const open = !sections[key].classList.contains("open");
-      for (const [, sec] of Object.entries(sections)) sec.classList.toggle("open", false);
-      sections[key].classList.toggle("open", open);
-    });
-  });
+  wireExclusive(el, sections);
 
   /* ---- mount ---- */
   wrapEl.style.display = "";

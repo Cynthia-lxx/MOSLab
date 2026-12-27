@@ -19,7 +19,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { createProcPicker } from "../procPicker.js";
-import { errText, esc } from "../kit.js";
+import { errText, esc, wireToggle } from "../kit.js";
 
 const SCENES = [
   { key: "mutex", label: "互斥体", desc: "两线程两把命名互斥体" },
@@ -77,9 +77,7 @@ export async function mount(el) {
   const sel = { scene: "mutex", order: "reverse", delay: 300 };
 
   function registerSection(sec) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      sec.classList.toggle("open");
-    });
+    wireToggle(sec);
   }
 
   function makeSection(id, name, title, meta, open) {

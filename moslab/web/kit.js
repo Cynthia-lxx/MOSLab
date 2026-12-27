@@ -90,6 +90,105 @@ export function mulberry32(a) {
   };
 }
 
+/* ---- smart accordion ---- */
+
+/** Smart accordion for the sync-sec section layout (the fatsim reference
+ *  semantics): opening an lg section collapses everything else, opening a
+ *  small one only collapses the lg sections; any open lg set merges all
+ *  closed sections into one collapsible bar row.
+ *
+ *  sections: { key: element }. Options:
+ *  openAttr    section field carried by the bar buttons, "id" (default) or
+ *              "dataSec"; the bar maps it back through `prefix` to a key
+ *  prefix      stripped from data-open to get the map key ("" keeps it raw)
+ *  mount       selector for the bar mount point ("" places it after .page-head)
+ *  mountMode   "append" into the mount (default) or "after" it
+ *  onBarOpen   (sec) => void, run after a bar button opens a section
+ *  afterToggle (sec) => void, run after a head click toggles its section
+ *
+ *  Returns { apply, wire, wireAll }: pages keep an `applyAccordion` alias of
+ *  apply so existing call sites stay untouched; wireAll binds every static
+ *  .sync-sec-head, wire binds one section (dynamic registration). */
+export function accordion(root, sections, {
+  openAttr = "id",
+  prefix = "",
+  mount = null,
+  mountMode = "append",
+  onBarOpen = null,
+  afterToggle = null,
+} = {}) {
+  const openKey = (sec) => (openAttr === "dataSec" ? sec.dataset.sec : sec.id);
+  const keyOf = (open) => (prefix ? open.slice(prefix.length) : open);
+
+  const apply = () => {
+    root.querySelector(".ft-collapse-bar")?.remove();
+    for (const s of Object.values(sections)) s.style.display = "";
+    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
+    if (!anyLgOpen) return;
+    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
+    for (const s of closed) s.style.display = "none";
+    const bar = document.createElement("div");
+    bar.className = "ft-collapse-bar";
+    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
+      closed.map((s) => `<button type="button" data-open="${openKey(s)}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
+    bar.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-open]");
+      if (!b) return;
+      for (const s of Object.values(sections)) s.classList.remove("open");
+      const sec = sections[keyOf(b.dataset.open)];
+      if (!sec) return;
+      sec.classList.add("open");
+      apply();
+      onBarOpen?.(sec);
+    });
+    if (mount) {
+      const host = root.querySelector(mount);
+      if (mountMode === "after") host?.after(bar); else host?.appendChild(bar);
+    }
+  };
+
+  const wire = (sec) => {
+    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
+      const wasOpen = sec.classList.contains("open");
+      if (!wasOpen) {
+        for (const s of Object.values(sections)) {
+          if (s === sec) continue;
+          /* opening an lg section closes everything; a small one only
+             collapses the lg sections, other small ones stay as they are */
+          if (sec.dataset.size === "lg" || s.dataset.size === "lg") s.classList.remove("open");
+        }
+      }
+      sec.classList.toggle("open", !wasOpen);
+      apply();
+      afterToggle?.(sec);
+    });
+  };
+
+  const wireAll = () => {
+    root.querySelectorAll(".sync-sec-head[data-sec]").forEach((head) => wire(head.closest(".sync-sec")));
+  };
+
+  return { apply, wire, wireAll };
+}
+
+/** Independent section toggle for all-sm layouts: no mutex, no merge bar. */
+export function wireToggle(sec) {
+  sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => sec.classList.toggle("open"));
+}
+
+/** Exclusive accordion (mutex, no bar) for pages whose tall sections fill
+ *  the viewport: opening one section closes the others. */
+export function wireExclusive(root, sections) {
+  root.querySelectorAll(".sync-sec-head[data-sec]").forEach((head) => {
+    head.addEventListener("click", () => {
+      const key = head.dataset.sec;
+      const open = !sections[key].classList.contains("open");
+      for (const [, sec] of Object.entries(sections)) sec.classList.toggle("open", false);
+      sections[key].classList.toggle("open", open);
+    });
+  });
+}
+
 /* ---- misc ---- */
 
 /** File name from a path with either separator. */

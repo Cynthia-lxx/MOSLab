@@ -20,7 +20,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 /* osu! RoundedSliderBar port (self-drawn shadow DOM): the feel of the parameter sliders */
 import "../vendor/components/ui-slider/ui-slider.js";
-import { appear, esc, mulberry32 } from "../kit.js";
+import { accordion, appear, esc, mulberry32 } from "../kit.js";
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 
@@ -77,44 +77,20 @@ export async function mount(el) {
   const sections = {};
   el.querySelectorAll(".sync-sec[data-sec]").forEach((sec) => { sections[sec.dataset.sec] = sec; });
   const armSec = sections.arm;
-
-  function registerSection(sec) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) {
-          if (s === sec) continue;
-          if (sec.dataset.size === "lg" || s.dataset.size === "lg") s.classList.remove("open");
-        }
-      }
-      sec.classList.toggle("open", !wasOpen);
-      applyAccordion();
+  const acc = accordion(el, sections, {
+    openAttr: "dataSec", mount: ".page-head", mountMode: "after",
+    onBarOpen: (sec) => appear(sec.querySelector(".sync-sec-inner")),
+    afterToggle: (sec) => {
       if (sec === armSec && !sec.classList.contains("open")) armCtl?.stop();
       appear(sec.querySelector(".sync-sec-inner"));
-    });
+    },
+  });
+  const applyAccordion = acc.apply;
+
+  function registerSection(sec) {
+    acc.wire(sec);
   }
 
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.dataset.sec}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open].classList.add("open");
-      applyAccordion();
-      appear(sections[b.dataset.open].querySelector(".sync-sec-inner"));
-    });
-    el.querySelector(".page-head").after(bar);
-  }
 
   /* ================================================================ zone 1 */
   let armCtl = null;

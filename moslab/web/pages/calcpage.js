@@ -10,7 +10,7 @@
  */
 import { CalcEngine } from "../calceng.js";
 import { t as translate } from "../i18n.js";
-import { esc } from "../kit.js";
+import { esc, wireToggle } from "../kit.js";
 
 const MEM_KEY = "moslab-calc-mem";
 const HIST_KEY = "moslab-calc-history";
@@ -132,7 +132,7 @@ export async function mount(el) {
       </section>
     </div>`;
 
-  sectionToggle(el.querySelector(".sync-sec"));
+  wireToggle(el.querySelector(".sync-sec"));
   const keypadEl = el.querySelector(".cp-keypad");
   const exprEl = el.querySelector(".cp-expr");
   const dispEl = el.querySelector(".cp-display");
@@ -159,12 +159,6 @@ export async function mount(el) {
   }
   function saveHist() {
     localStorage.setItem(HIST_KEY, JSON.stringify(hist));
-  }
-
-  function sectionToggle(sec) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      sec.classList.toggle("open");
-    });
   }
 
   /* ------------------------------------------------------------ keypad */

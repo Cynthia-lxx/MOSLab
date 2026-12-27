@@ -18,7 +18,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-import { errText, esc } from "../kit.js";
+import { accordion, errText, esc } from "../kit.js";
 
 function shortTs(iso) {
   return iso ? iso.replace("T", " ").replace(/(\.\d{3})\d*(\+|-)\d\d(:\d\d)$/, "$1$2$3") : "—";
@@ -162,37 +162,9 @@ export async function mount(el) {
   /* ---- smart accordion (same behavior as fatsim: lg open merges the
      closed sections into one bar, no sm sections here) ---- */
   const sections = { stream: $("fw-sec-stream"), usn: $("fw-sec-usn") };
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open.replace("fw-sec-", "")].classList.add("open");
-      applyAccordion();
-    });
-    el.querySelector(".fw-wrap").appendChild(bar);
-  }
-  for (const sec of Object.values(sections)) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) s.classList.remove("open");
-      }
-      sec.classList.toggle("open", !wasOpen);
-      applyAccordion();
-    });
-  }
-
+  const acc = accordion(el, sections, { prefix: "fw-sec-", mount: ".fw-wrap" });
+  const applyAccordion = acc.apply;
+  acc.wireAll();
   /* ---- event rows: the `rows` array is the single source of truth, the
      DOM is a projection (latest first, capped); only genuinely new rows
      get the entry animation, retained rows keep their DOM state ---- */

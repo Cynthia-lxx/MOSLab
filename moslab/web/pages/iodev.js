@@ -16,7 +16,7 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { spinnerHTML } from "../spinner.js";
-import { errText, esc, fmtBytes, hexAddr } from "../kit.js";
+import { accordion, errText, esc, fmtBytes, hexAddr } from "../kit.js";
 
 const errKindText = {
   cm_enum_failed: "设备枚举失败",
@@ -113,43 +113,12 @@ export async function mount(el) {
 
   /* ---- smart accordion (fswatch/fatsim behavior) ---- */
   const sections = { tree: $("iv-sec-tree"), res: $("iv-sec-res"), mod: $("iv-sec-mod") };
-
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      const sec = sections[b.dataset.open.replace("iv-sec-", "")];
-      sec.classList.add("open");
-      ensureLoaded(sec);
-      applyAccordion();
-    });
-    el.querySelector(".iv-wrap").appendChild(bar);
-  }
-
-  for (const sec of Object.values(sections)) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) s.classList.remove("open");
-        sec.classList.add("open");
-        ensureLoaded(sec);
-      } else {
-        sec.classList.remove("open");
-      }
-      applyAccordion();
-    });
-  }
+  const acc = accordion(el, sections, { prefix: "iv-sec-", mount: ".iv-wrap",
+    onBarOpen: (sec) => ensureLoaded(sec),
+    afterToggle: (sec) => { if (sec.classList.contains("open")) ensureLoaded(sec); },
+  });
+  const applyAccordion = acc.apply;
+  acc.wireAll();
 
   /* both open paths (head click and the collapse bar) must trigger the first
      load of the costly sections — the bar path once skipped it */

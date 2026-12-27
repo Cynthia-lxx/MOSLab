@@ -20,7 +20,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-import { errText, esc, fmtBytesNA } from "../kit.js";
+import { accordion, errText, esc, fmtBytesNA } from "../kit.js";
 
 const errKindText = {
   access_denied: "管理员权限不可用，功能受限",
@@ -170,40 +170,9 @@ export async function mount(el) {
 
   /* ---- smart accordion (iodev behavior) ---- */
   const sections = { drives: $("dk-sec-drives"), health: $("dk-sec-health"), write: $("dk-sec-write") };
-
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open.replace("dk-sec-", "")].classList.add("open");
-      applyAccordion();
-    });
-    el.querySelector(".dk-wrap").appendChild(bar);
-  }
-
-  for (const sec of Object.values(sections)) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) s.classList.remove("open");
-        sec.classList.add("open");
-      } else {
-        sec.classList.remove("open");
-      }
-      applyAccordion();
-    });
-  }
+  const acc = accordion(el, sections, { prefix: "dk-sec-", mount: ".dk-wrap" });
+  const applyAccordion = acc.apply;
+  acc.wireAll();
 
   /* ---- physical drives ---- */
   function renderDrives() {

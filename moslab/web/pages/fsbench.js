@@ -21,7 +21,7 @@ import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 import { assembleOnce } from "../motion.js";
-import { errText, esc, fmtBytesNA, fmtInt } from "../kit.js";
+import { accordion, errText, esc, fmtBytesNA, fmtInt } from "../kit.js";
 
 const errKindText = {
   unsupported_fs: "此文件系统没有可剖析的 BPB 布局",
@@ -216,40 +216,9 @@ export async function mount(el) {
     volumes: $("fb-sec-volumes"), boot: $("fb-sec-boot"), io: $("fb-sec-io"),
     slack: $("fb-sec-slack"), extents: $("fb-sec-extents"),
   };
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open.replace("fb-sec-", "")].classList.add("open");
-      applyAccordion();
-    });
-    el.querySelector(".fb-wrap").appendChild(bar);
-  }
-  for (const sec of Object.values(sections)) {
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) {
-          if (s === sec) continue;
-          if (sec.dataset.size === "lg" || s.dataset.size === "lg") s.classList.remove("open");
-        }
-      }
-      sec.classList.toggle("open", !wasOpen);
-      applyAccordion();
-    });
-  }
-
+  const acc = accordion(el, sections, { prefix: "fb-sec-", mount: ".fb-wrap" });
+  const applyAccordion = acc.apply;
+  acc.wireAll();
   /* ---- path row: handoff payload follows the live input ---- */
   function syncSend() {
     $("fb-send").dataset.send = JSON.stringify({ type: "path", payload: { path: pathInput.value.trim() } });

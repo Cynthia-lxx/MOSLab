@@ -17,7 +17,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
-import { errText, esc } from "../kit.js";
+import { accordion, errText, esc } from "../kit.js";
 
 const errKindText = {
   raw_window_failed: "原始输入窗口线程启动失败",
@@ -69,42 +69,14 @@ export async function mount(el) {
 
   /* ---- shared smart accordion (fatsim sm/lg rules) ---- */
   const sections = {};
+  const acc = accordion(el, sections, { mount: ".id-wrap" });
+  const applyAccordion = acc.apply;
 
   function registerSection(sec) {
     sections[sec.id] = sec;
-    sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => {
-      const wasOpen = sec.classList.contains("open");
-      if (!wasOpen) {
-        for (const s of Object.values(sections)) {
-          if (s === sec) continue;
-          if (sec.dataset.size === "lg" || s.dataset.size === "lg") s.classList.remove("open");
-        }
-      }
-      sec.classList.toggle("open", !wasOpen);
-      applyAccordion();
-    });
+    acc.wire(sec);
   }
 
-  function applyAccordion() {
-    el.querySelector(".ft-collapse-bar")?.remove();
-    for (const s of Object.values(sections)) s.style.display = "";
-    const anyLgOpen = Object.values(sections).some((s) => s.dataset.size === "lg" && s.classList.contains("open"));
-    if (!anyLgOpen) return;
-    const closed = Object.values(sections).filter((s) => !s.classList.contains("open"));
-    for (const s of closed) s.style.display = "none";
-    const bar = document.createElement("div");
-    bar.className = "ft-collapse-bar";
-    bar.innerHTML = `<span class="ft-cb-label">${esc(translate("收起分区"))}</span>` +
-      closed.map((s) => `<button type="button" data-open="${s.id}">${esc(s.querySelector("h2").textContent)}</button>`).join("");
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-open]");
-      if (!b) return;
-      for (const s of Object.values(sections)) s.classList.remove("open");
-      sections[b.dataset.open].classList.add("open");
-      applyAccordion();
-    });
-    el.querySelector(".id-wrap").appendChild(bar);
-  }
 
   /* ================================================================= raw input zone */
   function renderRaw() {
