@@ -1,157 +1,248 @@
-![Banner](/assets/banner.png)
----
-# PLAY with your Windows
-**Whether you're someone interested in Windows, an OS researcher, or just a computer enthusiast, here you'll find most of the tools you need to work on Windows.**
+<p align="center">
+  <img src="/assets/banner.png" alt="MOSLab" height="160px">
+</p>
+
+<h1 align="center">MOSLab</h1>
+
+<p align="center">
+  A local lab for watching Windows work.<br>
+  Every page talks to the real operating system through documented Win32 and NT APIs,
+  so what you see is what your machine is actually doing.<br>
+  Pure simulations live in their own amber group, set apart from the real-probing pages.
+</p>
+
+<p align="center">
+  <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge">
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6?style=for-the-badge">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge">
+  <img alt="Probing pages" src="https://img.shields.io/badge/Probing%20pages-22-teal?style=for-the-badge">
+  <img alt="Simulations" src="https://img.shields.io/badge/Pure%20simulations-8-F9A825?style=for-the-badge">
+</p>
+
+## Screenshots
+
+![Address space page, region table and a hex dump with the inspector card open](/assets/addressspace.png)
+![Win32 API page, export list and a composed call sequence](/assets/win32api.png)
+
+<details>
+<summary><strong>More Screenshots</strong></summary>
+
+![Inspector card over a displayed number, radix, bytes and bit patterns](/assets/inspector.png)
+![Priority lab, priority class, processor affinity and per-thread priorities](/assets/scheduling.png)
+![Working-set lab, fault rate before and after a trim](/assets/wslab.png)
+![TLB speedup comparison, effective access time with and without TLB](/assets/vmpaging.png)
+![Free-memory allocator lab, four allocation policies and their fragmentation over time](/assets/memalloc.png)
+
+</details>
 
 ## Features
 
-MOSLab is a local lab for watching Windows work. Every page talks to the real operating
-system through documented Win32 and NT APIs, so what you see is what your machine is
-actually doing. Simulations live in their own group, set apart from the real-probing
-pages.
+Each navigation group gets one panel below; the amber group holds the pure simulations
+that touch no operating-system APIs.
 
-The basics apply to every page.
+<details>
+<summary><strong>Across every page</strong></summary>
 
-- Click any displayed number, path or timestamp for a breakdown card, from radix and
-  byte size to IEEE-754 bit patterns and file paths
-- Right-click a process row, a file path or an address and send it to another page
-- Boot progress with per-phase timings
+  - Click any displayed number, path or timestamp for a breakdown card, from radix and
+    byte size to IEEE-754 bit patterns and file paths
+  - Right-click a process row, a file path or an address and send it to another page
+  - Chinese and English interfaces, switchable live
+  - All state changes animate through short transitions, scaled to zero by the
+    reduce-motion setting
 
-![Inspector card over a displayed number, radix, bytes and bit patterns](/assets/inspector.png)
+</details>
 
-### Basics
+<details>
+<summary><strong>Basics</strong></summary>
 
-- The syscalls page enumerates the `ntdll` export table and offers a read-only bench
-  for selected `Nt` calls
-- The Win32 API page is a call bench backed by an auto-discovered export library, with
-  hazard grading on every call and a worker process between the lab and a crashing call
-- The address space page draws virtual-memory region and module maps per process
-- The Shell page is a real terminal driven by ConPTY
+  - The syscalls page enumerates the `ntdll` export table and offers a read-only bench
+    for selected `Nt` calls
+  - The Win32 API page is a call bench backed by an auto-discovered export library, with
+    hazard grading on every call and a worker process between the lab and a crashing call
+  - The address space page draws virtual-memory region and module maps per process, with
+    a hex preview and a capstone static disassembly wired with jump/call flow edges
+  - The PE page paints every header field byte-exact onto the raw bytes, then adds
+    sections, imports, exports, resources, strings, the signature, x86-64 disassembly
+    with cross references, MSVC demangling and resource replacement
+  - The Shell page is a real terminal driven by ConPTY
 
-![Win32 API page, export list and a composed call sequence](/assets/win32api.png)
-![Address space page, region table and a hex dump with the inspector card open](/assets/addressspace.png)
+</details>
 
-### Processes and threads
+<details>
+<summary><strong>Processes and threads</strong></summary>
 
-- Enumerate processes, threads and jobs from NT system snapshots
-- Create and drive real semaphore, mutex and event objects in a workbench
-- Watch Windows priority levels and scheduling behavior live
+  - Enumerate processes, threads and jobs from NT system snapshots
+  - Create and drive real semaphore, mutex and event objects in a workbench
+  - A system-wide handle scan with object types resolved dynamically per boot
+  - Watch Windows priority levels, affinity and scheduling behavior live on a picked target
 
-![Priority lab, priority class, processor affinity and per-thread priorities](/assets/scheduling.png)
+</details>
 
-### Memory management
+<details>
+<summary><strong>Memory management</strong></summary>
 
-- Page-level working-set inspection with shared-page attribution
-- A working-set lab for trimming, minimum and maximum limits, fault rates and locked
-  pages
-- Named shared segments and mapped files, with a resident peer process for
-  cross-process experiments
-- A four-level page-table walk with a TLB speed-up comparison and real page sizes
+  - Page-level working-set inspection with shared-page attribution
+  - A working-set lab for trimming, minimum and maximum limits, fault rates and locked
+    pages
+  - Named shared segments and mapped files, with a resident peer process for
+    cross-process experiments
+  - A four-level page-table walk with a TLB speed-up comparison and real page sizes
 
-![Working-set lab, fault rate before and after a trim](/assets/wslab.png)
-![TLB speedup comparison, effective access time with and without TLB](/assets/vmpaging.png)
+</details>
 
-### File system
+<details>
+<summary><strong>File system</strong></summary>
 
-- A file dossier per path, with metadata, NTFS named streams, hard-link paths and
-  reparse points
-- MFT record dissection down to the attribute chain and cluster runs, when the process
-  runs elevated
-- A lazily expanded directory tree with link and reparse badges
-- A path-resolution walk through every path component, checked against live
-  `GetFullPathNameW` and `GetFinalPathNameByHandle` results
-- Directory operations behind a confirmation step
-- Hard links, symlinks and junctions created side by side for one target
+  - A file dossier per path, with metadata, NTFS named streams, hard-link paths and
+    reparse points
+  - MFT record dissection down to the attribute chain and cluster runs, when the process
+    runs elevated
+  - A lazily expanded directory tree, a path-resolution walk through every component and
+    directory operations behind a confirmation step
+  - Hard links, symlinks and junctions created side by side for one target
+  - A directory event stream over `ReadDirectoryChangesW` and the volume-level USN change
+    journal
+  - Volume overview, boot-sector dissection per NTFS / FAT / exFAT layout, a
+    CrystalDiskMark-style I/O benchmark, cluster-slack sampling and file extent run lists
 
-### Simulations
+</details>
 
-- The classic IPC puzzles (dining philosophers, readers and writers, the sleeping
-  barber)
-- Page replacement algorithms racing on one reference string
-- Allocation strategies (first fit, best fit, worst fit and buddy) sharing one request
-  stream
+<details>
+<summary><strong>Input and output</strong></summary>
 
-![Free-memory allocator lab, four allocation policies and their fragmentation over time](/assets/memalloc.png)
+  - Three clock sources read side by side, timer resolution control, and Sleep(1) and
+    waitable-timer jitter experiments
+  - The live PnP device tree, allocated hardware resources and the loaded kernel module
+    list
+  - Physical drive geometry and SMART / NVMe storage health with a good / caution / bad
+    judgment, plus buffered and unbuffered write benchmarks
+  - A raw mouse and keyboard input stream, HID device details, monitor modes with DPI and
+    EDID identity, thin-client detection and SendInput injection
+  - Power status, firmware-offered sleep states, scheme timeouts and the registered
+    scheme list
 
-### Technical details
+</details>
 
-Per-page data sources, APIs, permission gates and known limits live in
-[`FUNCTIONS.md`](FUNCTIONS.md).
+<details>
+<summary><strong>Deadlock</strong></summary>
 
-## Download & Use
+  - Live deadlock scenes in a killable child process
+  - Official wait-chain traversal plus the child's own hold/wait bookkeeping, so chains
+    the wait chain cannot see are covered too
+  - The textbook detection algorithm running on the real allocation/request matrix, and
+    recovery by terminating and restarting the child
 
-### Way 1: From GitHub
+</details>
 
-### Requirements
+<details>
+<summary><strong>Simulations</strong></summary>
 
-- Windows 10 or 11 (x64)
-- Python 3.12 or newer
-- git
-- WebView2 runtime for the embedded GUI client, preinstalled on Windows 11
+  - The classic IPC puzzles (dining philosophers, readers and writers, the sleeping
+    barber)
+  - Page replacement algorithms racing on one reference string
+  - Allocation strategies (first fit, best fit, worst fit and buddy) sharing one request
+    stream
+  - Five file implementations (contiguous, linked, indexed, i-node, log-structured) on
+    one operation stream, with LFS segments and checkpoints in depth
+  - A FAT12/16/32 volume lab with on-disk dirent/LFN dissection and a read-only ISO9660
+    dissection of a picked .iso file
+  - Disk-arm scheduling (FCFS, SSTF, SCAN, C-SCAN, LOOK) walking one request queue in
+    parallel lanes
+  - Resource trajectories and the banker's algorithm with a stepped safety search
+  - A standard and programmer calculator (radix, width, bitwise operations, memory,
+    history)
+
+</details>
+
+<details>
+<summary><strong>Settings</strong></summary>
+
+  - Port and embedded-client behavior with hot-apply in the desktop client, plus a live
+    terminal mirror
+  - Theme hue and language switching with instant apply
+
+</details>
+
+## Requirements
+
+- **OS**: Windows 10 or 11 (x64)
+- **Python**: 3.12 or newer (developed and tested on 3.12)
+- **git**: to clone the repository
+- **WebView2 runtime**: for the embedded desktop client, preinstalled on Windows 11
+- Most pages run with normal user rights; a few ask more, see [Permissions](#permissions)
+
+## Getting started
 
 ### Step 1, get the code and set up the environment
 
-- Clone the repository and create the virtual environment
+Clone the repository and create the virtual environment:
 
-  ```bash
-  git clone https://github.com/Cynthia-lxx/MOSLab.git
-  cd MOSLab
-  py -3.12 -m venv .venv
-  ```
+```bash
+git clone https://github.com/Cynthia-lxx/MOSLab.git
+cd MOSLab
+py -3.12 -m venv .venv
+```
 
-  > If `py` is not recognized, install Python 3.12+ from python.org and enable
-  > **Add python.exe to PATH** during setup, then reopen the terminal.
+> If `py` is not recognized, install Python 3.12+ from python.org and enable
+> **Add python.exe to PATH** during setup, then reopen the terminal.
 
-- Install the dependencies
+Install the dependencies:
 
-  ```bash
-  .venv\Scripts\python.exe -m pip install -r requirements.txt
-  ```
+```bash
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-  > The project is developed and tested on Python 3.12. Keep the venv on 3.12
-  > for a smooth install of every wheel, including `keystone-engine`.
+> The project is developed and tested on Python 3.12. Keep the venv on 3.12
+> for a smooth install of every wheel, including `keystone-engine`.
 
 ### Step 2, launch
 
-- Browser mode, starts the backend and opens a browser tab
+Browser mode, starts the backend and opens a browser tab:
 
-  ```bash
-  .venv\Scripts\python.exe main.py
-  ```
+```bash
+.venv\Scripts\python.exe main.py
+```
 
-- Embedded desktop client, a pywebview window over the same backend
+Embedded desktop client, a pywebview window over the same backend:
 
-  ```bash
-  .venv\Scripts\MOSLab.exe main.py --gui
-  ```
+```bash
+.venv\Scripts\MOSLab.exe main.py --gui
+```
 
-  > MOSLab.exe is a copy of the base pythonw.exe with the brand icon baked
-  > into its PE resources, so the Windows taskbar button shows the MOSLab
-  > artwork. It reads the venv's pyvenv.cfg like any full interpreter, and
-  > is regenerated by `scripts\make_dev_launcher.py` (re-run it after
-  > rebuilding the venv or upgrading Python). Plain
-  > `.venv\Scripts\python.exe main.py --gui` works too, but the taskbar
-  > button then shows the Python logo.
+> MOSLab.exe is a copy of the base pythonw.exe with the brand icon baked
+> into its PE resources, so the Windows taskbar button shows the MOSLab
+> artwork. It reads the venv's pyvenv.cfg like any full interpreter, and
+> is regenerated by `scripts\make_dev_launcher.py` (re-run it after
+> rebuilding the venv or upgrading Python). Plain
+> `.venv\Scripts\python.exe main.py --gui` works too, but the taskbar
+> button then shows the Python logo.
 
-- Useful flags
+Useful flags:
 
-  ```bash
-  .venv\Scripts\python.exe main.py --port 8766 --no-browser
-  ```
+```bash
+.venv\Scripts\python.exe main.py --port 8766 --no-browser
+```
 
-  > The port persists in the settings page, so a plain `main.py` reuses the last port.
-  > If the port is taken, change it there or pass `--port`.
+> The port persists in the settings page, so a plain `main.py` reuses the last port.
+> If the port is taken, change it there or pass `--port`.
 
-### A note on permissions
+## Permissions
 
-Most pages run with normal user rights. Two features ask more. MFT record dissection
-wants an elevated process, symlink creation wants developer mode or the same elevation.
-When the right is missing, the page says so in a note and still shows the available
-data. Start the terminal as administrator before launching MOSLab to enable them.
+Most pages run with normal user rights. A handful ask more: MFT record dissection wants an
+elevated process, symlink creation wants developer mode or the same elevation, and the
+boot-sector, USN journal and storage-health views open volume or drive devices that
+Windows only grants to elevated processes. When the right is missing, the page says so in
+a note and still shows the available data. Start the terminal as administrator before
+launching MOSLab to enable them.
 
 The server binds `127.0.0.1` only and is meant for a single local user, so keep it off
 the network. Every experiment that touches files runs on the path you pick, behind a
 confirmation step.
+
+## Documentation
+
+Per-page data sources, APIs, permission gates and known limits live in
+[`FUNCTIONS.md`](FUNCTIONS.md).
 
 ## Credits & Special Thanks
 
@@ -169,8 +260,8 @@ machine is what the project is about.
   The theme tokens, motion system and the `ui-*` custom-element kit vendored under
   `moslab/web/vendor/` are derived from an MIT-licensed source snapshot of the game client
   (see `moslab/web/vendor/manifest.json`); the osu!/ppy brands are not used
-- [ImHex](https://github.com/WerWolv/ImHex) (GPL-2.0) — reference for the interface layout
-  and the screenshot style, studied read-only
+- [ImHex](https://github.com/WerWolv/ImHex) (GPL-2.0) — reference for the interface layout,
+  the disassembly views and the screenshot style, studied read-only
 
 ### Reference projects
 
@@ -182,7 +273,12 @@ redistributed.
   classification and instant filtering for the file-system pages
 - [Task Explorer](https://github.com/GameTechWorks/TaskExplorer) (GPL-3.0) — reference
   for process, handle and memory inspection
-- [Windows Calculator](https://github.com/microsoft/calculator) (MIT) — UI reference
+- [Windows Calculator](https://github.com/microsoft/calculator) (MIT) — UI reference and
+  the calculator semantics ported for the programmer mode
+- [CrystalDiskInfo](https://github.com/hiyohiyo/CrystalDiskInfo) (MIT) — storage-health
+  judgment rules for the physical drives page
+- [CrystalDiskMark](https://github.com/hiyohiyo/CrystalDiskMark) (MIT) — I/O benchmark
+  profiles for the volume and bench page
 - [gravedigger](https://github.com/Makeph/gravedigger) (MIT) — reference for x86-64
   instruction decoding
 - [Windows Terminal](https://github.com/microsoft/terminal) (MIT) — ConPTY session
