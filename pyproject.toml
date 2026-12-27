@@ -1,7 +1,8 @@
 [project]
 name = "moslab"
 version = "0.1.0"
-description = "Local lab toolkit served over loopback — browser and/or embedded GUI client (pywebview/WebView2)"
+description = "MOSLab — local lab toolkit served over loopback (browser and/or embedded GUI client)"
+authors = [{ name = "Cynthia-lxx" }]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.110",
@@ -22,4 +23,5 @@ moslab = "main:main"
 [tool.fspack]
 icon = "moslab/resources/app.ico"
 # 排除目录的配置键名是 exclude（不是 exclude-dirs；写错会静默无效）
-exclude = ["legacy", "scripts", "tests", "data", ".venv", "dist", "build", "Refs"]
+# assets 是 README 截图，非运行时资源；data 为运行时自建的用户数据
+exclude = ["legacy", "scripts", "tests", "data", ".venv", "dist", "build", "Refs", "assets", "__pycache__", ".codebuddy", ".git"]
