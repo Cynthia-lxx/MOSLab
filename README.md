@@ -161,15 +161,30 @@ that touch no operating-system APIs.
 ## Requirements
 
 - Windows 10 or 11 (x64)
-- Python 3.12 or newer (developed and tested on 3.12)
-- git, to clone the repository
 - WebView2 runtime for the embedded desktop client, preinstalled on Windows 11
 - Most pages run with normal user rights, the elevated views are listed under
   [Permissions](#permissions)
 
 ## Getting started
 
-### Step 1, get the code and set up the environment
+### Way 1, the release package
+
+Download `moslab-0.1.0-py3.12.10-windows-x86_64-slim.zip` from the
+[Releases](https://github.com/Cynthia-lxx/MOSLab/releases) page, extract it
+anywhere and run `moslab.exe`. Nothing is installed and no registry entry is
+written, user data lives in a `data` folder next to the executable. The server
+binds `127.0.0.1` and opens a browser tab on launch.
+
+```bash
+moslab.exe               # browser mode, the default
+moslab.exe --gui         # embedded desktop client (pywebview window)
+moslab.exe --port 8766   # custom port
+```
+
+> The port persists in the settings page, so a plain `moslab.exe` reuses the
+> last port. If the port is taken, change it there or pass `--port`.
+
+### Way 2, from source
 
 Clone the repository and create the virtual environment
 
@@ -191,15 +206,13 @@ Install the dependencies
 > The project is developed and tested on Python 3.12. Keep the venv on 3.12
 > for a smooth install of every wheel, including `keystone-engine`.
 
-### Step 2, launch
-
-Browser mode starts the backend and opens a browser tab.
+Launch the backend and open a browser tab
 
 ```bash
 .venv\Scripts\python.exe main.py
 ```
 
-Embedded desktop client, a pywebview window over the same backend.
+Embedded desktop client, a pywebview window over the same backend
 
 ```bash
 .venv\Scripts\MOSLab.exe main.py --gui
