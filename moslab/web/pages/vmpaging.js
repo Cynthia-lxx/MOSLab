@@ -20,15 +20,11 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { esc, mulberry32 } from "../kit.js";
+import { esc, hexAddr, mulberry32 } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 
 /* deterministic table content for the walk demo (same VA, same walk) */
-function hex(n, w) {
-  return "0x" + n.toString(16).toUpperCase().padStart(w, "0");
-}
-
 function kvRow(label, val, tip = "", mono = false, inspect = "") {
   /* Standing user rule: multi-field data renders as a key-value table,
      never as loose inline chips. */
@@ -203,23 +199,23 @@ export async function mount(el) {
       const idx = Number((va >> BigInt(l.lo)) & 0x1FFn);
       const tableBase = i === 0 ? pml4Base : frames[i - 1];
       return { ...l, idx, i,
-        tableBase: hex(Number(tableBase) * 4096, 12),
-        entry: hex(Number(frames[i]), 6),
-        nextBase: hex(Number(frames[i]) * 4096, 12) };
+        tableBase: hexAddr(Number(tableBase) * 4096, 12),
+        entry: hexAddr(Number(frames[i]), 6),
+        nextBase: hexAddr(Number(frames[i]) * 4096, 12) };
     });
     const attrs = { rw: Math.floor(rng() * 2), nx: Math.floor(rng() * 2) };
 
     walkEl.innerHTML = rows.map((r) => `
       <div class="vmp-walk-row">
         <span class="vmp-lvl">${esc(r.label)}[${r.range ?? r.hi + ":" + r.lo}]</span>
-        <span class="mono vmp-idx" data-inspect="n:${r.idx}">${translate("索引")} ${r.idx} (${hex(r.idx, 3)})</span>
+        <span class="mono vmp-idx" data-inspect="n:${r.idx}">${translate("索引")} ${r.idx} (${hexAddr(r.idx, 3)})</span>
         <span class="mono vmp-tb" data-inspect="a:${r.tableBase}">${translate("表基址")} ${r.tableBase}</span>
         <span class="mono vmp-ent">${r.i < 3 ? translate("表项指向") + ` <span data-inspect="a:${r.nextBase}">${r.nextBase}</span>` : `${translate("页表项")} <span data-inspect="a:${r.entry}">${r.entry}</span>`}</span>
       </div>`).join("") + `
       <div class="vmp-walk-row vmp-final">
         <span class="vmp-lvl">${translate("物理地址")}</span>
-        <span class="mono vmp-phys" data-inspect="a:${hex(Number(phys), 12)}">${hex(Number(phys), 12)}</span>
-        <span class="mono vmp-attr">${translate("页帧")} <span data-inspect="a:${hex(Number(finalFrame), 6)}">${hex(Number(finalFrame), 6)}</span> · 4KB · ${attrs.rw ? "RW" : "RO"} · ${attrs.nx ? "NX" : "X"}</span>
+        <span class="mono vmp-phys" data-inspect="a:${hexAddr(Number(phys), 12)}">${hexAddr(Number(phys), 12)}</span>
+        <span class="mono vmp-attr">${translate("页帧")} <span data-inspect="a:${hexAddr(Number(finalFrame), 6)}">${hexAddr(Number(finalFrame), 6)}</span> · 4KB · ${attrs.rw ? "RW" : "RO"} · ${attrs.nx ? "NX" : "X"}</span>
       </div>`;
 
     // step-by-step reveal (Animate Everything, motion-scale aware)

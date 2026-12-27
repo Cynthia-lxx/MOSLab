@@ -16,18 +16,7 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { spinnerHTML } from "../spinner.js";
-import { errText, esc } from "../kit.js";
-
-function fmtBytes(n) {
-  if (!n) return "0 B";
-  if (n < 1024) return `${n} B`;
-  if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / 1048576).toFixed(1)} MiB`;
-}
-
-function hex(n, w = 4) {
-  return "0x" + Number(n).toString(16).toUpperCase().padStart(w, "0");
-}
+import { errText, esc, fmtBytes, hexAddr } from "../kit.js";
 
 const errKindText = {
   cm_enum_failed: "设备枚举失败",
@@ -324,7 +313,7 @@ export async function mount(el) {
   /* ---- resource allocation (WMI, seconds: first open + refresh button) ---- */
   function resValue(r) {
     if (r.kind === "irq") return String(r.value);
-    return hex(r.value, r.kind === "port" ? 4 : 8);
+    return hexAddr(r.value, r.kind === "port" ? 4 : 8);
   }
 
   function renderRes() {
@@ -339,7 +328,7 @@ export async function mount(el) {
         <div class="fa-tr cols4 iv-res-cols mono">
           <span class="iv-kbadge iv-k-${r.kind}">${translate(KIND_LABELS[r.kind])}</span>
           <span data-inspect="n:${r.value}">${resValue(r)}</span>
-          <span>${r.end === null || r.end === undefined ? "—" : `<span data-inspect="n:${r.end}">${hex(r.end, r.kind === "port" ? 4 : 8)}</span>`}</span>
+          <span>${r.end === null || r.end === undefined ? "—" : `<span data-inspect="n:${r.end}">${hexAddr(r.end, r.kind === "port" ? 4 : 8)}</span>`}</span>
           <span class="iv-dev">${esc(r.device || "—")}</span>
         </div>`).join("");
   }
@@ -384,13 +373,13 @@ export async function mount(el) {
       + rows.map((m) => `
         <div class="fa-tr cols3 iv-mod-cols mono" data-mod="${esc(m.name)}">
           <span class="iv-mod-name">${esc(m.name)}</span>
-          <span class="iv-mod-size">${fmtBytes(m.size)}</span>
+          <span class="iv-mod-size">${fmtBytes(m.size, { max: 2 })}</span>
           <span class="iv-mod-path">${esc(m.path)}</span>
         </div>`).join("");
     const total = modItems.reduce((s, m) => s + (m.size || 0), 0);
     modMeta.textContent = q
       ? translate("共 {n} 条", { n: rows.length })
-      : `${translate("共 {n} 条", { n: modItems.length })} · ${translate("合计 {m}", { m: fmtBytes(total) })} · ${modTs}`;
+      : `${translate("共 {n} 条", { n: modItems.length })} · ${translate("合计 {m}", { m: fmtBytes(total, { max: 2 }) })} · ${modTs}`;
     applyModHit();
   }
 

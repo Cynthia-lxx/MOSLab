@@ -16,15 +16,7 @@ import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { makeMatcher } from "../textfilter.js";
-import { appear, esc } from "../kit.js";
-
-function fmtBytes(n) {
-  if (!n) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let v = n, i = 0;
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
-}
+import { appear, esc, fmtBytesNA } from "../kit.js";
 
 const THREAD_STATES = {
   0: "Initialized", 1: "Ready", 2: "Running", 3: "Standby",
@@ -162,7 +154,7 @@ export async function mount(el) {
         <span class="pid mono"><span data-inspect="n:${it.pid}">${it.pid}</span></span>
         <span class="ppid mono">${it.ppid ? `<span data-inspect="n:${it.ppid}">${it.ppid}</span>` : ""}</span>
         <span class="th mono"><span data-inspect="n:${it.threadsCount}">${it.threadsCount}</span></span>
-        <span class="ws mono"><span data-inspect="s:${it.workingSet}">${fmtBytes(it.workingSet)}</span></span>
+        <span class="ws mono"><span data-inspect="s:${it.workingSet}">${fmtBytesNA(it.workingSet, { units: "KB" })}</span></span>
         <span class="cpu mono">${pct === null ? "—" : `<span data-inspect="d:${pct.toFixed(1)}">${pct.toFixed(1)}%</span>`}</span>
         <button type="button" class="handoff-btn" data-send="${sendAttr}"
                 data-tip="${translate("发送到其他功能")}">⇒</button>
@@ -322,7 +314,7 @@ export async function mount(el) {
     overlayEl.querySelector(".proc-ov-meta").innerHTML = `
       ${translate("基本优先级")} <b class="mono"><span data-inspect="n:${d.basePriority}">${d.basePriority}</span></b>
       · ${translate("句柄")} <b class="mono"><span data-inspect="n:${d.handles}">${d.handles.toLocaleString()}</span></b>
-      · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytes(d.workingSet)}</span></b>
+      · ${translate("工作集")} <b class="mono"><span data-inspect="s:${d.workingSet}">${fmtBytesNA(d.workingSet, { units: "KB" })}</span></b>
       · ${translate("线程")} <b class="mono">${d.threads.length}</b>`;
     body.innerHTML = `
       <table class="proc-table mono">
@@ -441,9 +433,9 @@ export async function mount(el) {
     const wsHtml = ws ? `
       <table class="proc-table mono"><tbody>
         <tr><td>${translate("工作集页")}</td><td class="num"><span data-inspect="n:${ws.pages}">${ws.pages.toLocaleString()}</span></td></tr>
-        <tr><td>${translate("私有")}</td><td class="num"><span data-inspect="s:${ws.private}">${fmtBytes(ws.private)}</span></td></tr>
-        <tr><td>${translate("共享")}</td><td class="num"><span data-inspect="s:${ws.shared}">${fmtBytes(ws.shared)}</span></td></tr>
-        <tr><td>${translate("可共享")}</td><td class="num"><span data-inspect="s:${ws.shareable}">${fmtBytes(ws.shareable)}</span></td></tr>
+        <tr><td>${translate("私有")}</td><td class="num"><span data-inspect="s:${ws.private}">${fmtBytesNA(ws.private, { units: "KB" })}</span></td></tr>
+        <tr><td>${translate("共享")}</td><td class="num"><span data-inspect="s:${ws.shared}">${fmtBytesNA(ws.shared, { units: "KB" })}</span></td></tr>
+        <tr><td>${translate("可共享")}</td><td class="num"><span data-inspect="s:${ws.shareable}">${fmtBytesNA(ws.shareable, { units: "KB" })}</span></td></tr>
       </tbody></table>`
       : `<div class="ov-note">${translate("工作集分类不可用")}${d.wsStatus ? ` <span class="mono">${esc(d.wsStatus)}</span>` : ""}</div>`;
     return `
@@ -454,10 +446,10 @@ export async function mount(el) {
             <thead><tr><th></th><th>${translate("字节")}</th><th class="num">${translate("操作数")}</th></tr></thead>
             <tbody>
               <tr><td>${translate("读取")}</td>
-                  <td><span data-inspect="s:${io.readBytes ?? 0}">${fmtBytes(io.readBytes)}</span></td>
+                  <td><span data-inspect="s:${io.readBytes ?? 0}">${fmtBytesNA(io.readBytes, { units: "KB" })}</span></td>
                   <td class="num"><span data-inspect="n:${io.readOps ?? 0}">${(io.readOps ?? 0).toLocaleString()}</span></td></tr>
               <tr><td>${translate("写入")}</td>
-                  <td><span data-inspect="s:${io.writeBytes ?? 0}">${fmtBytes(io.writeBytes)}</span></td>
+                  <td><span data-inspect="s:${io.writeBytes ?? 0}">${fmtBytesNA(io.writeBytes, { units: "KB" })}</span></td>
                   <td class="num"><span data-inspect="n:${io.writeOps ?? 0}">${(io.writeOps ?? 0).toLocaleString()}</span></td></tr>
               <tr><td>${translate("其他")}</td><td>—</td>
                   <td class="num"><span data-inspect="n:${io.otherOps ?? 0}">${(io.otherOps ?? 0).toLocaleString()}</span></td></tr>
@@ -467,9 +459,9 @@ export async function mount(el) {
         <section>
           <h4>${translate("内存池")}</h4>
           <table class="proc-table mono"><tbody>
-            <tr><td>${translate("分页池")}</td><td class="num"><span data-inspect="s:${pools.paged ?? 0}">${fmtBytes(pools.paged)}</span></td></tr>
-            <tr><td>${translate("非分页池")}</td><td class="num"><span data-inspect="s:${pools.nonPaged ?? 0}">${fmtBytes(pools.nonPaged)}</span></td></tr>
-            <tr><td>${translate("私有内存")}</td><td class="num"><span data-inspect="s:${pools.private ?? 0}">${fmtBytes(pools.private)}</span></td></tr>
+            <tr><td>${translate("分页池")}</td><td class="num"><span data-inspect="s:${pools.paged ?? 0}">${fmtBytesNA(pools.paged, { units: "KB" })}</span></td></tr>
+            <tr><td>${translate("非分页池")}</td><td class="num"><span data-inspect="s:${pools.nonPaged ?? 0}">${fmtBytesNA(pools.nonPaged, { units: "KB" })}</span></td></tr>
+            <tr><td>${translate("私有内存")}</td><td class="num"><span data-inspect="s:${pools.private ?? 0}">${fmtBytesNA(pools.private, { units: "KB" })}</span></td></tr>
             <tr><td>${translate("页错误")}</td><td class="num"><span data-inspect="n:${pools.pagefaults ?? 0}">${(pools.pagefaults ?? 0).toLocaleString()}</span></td></tr>
           </tbody></table>
         </section>
@@ -493,14 +485,14 @@ export async function mount(el) {
           ${kvRow(translate("限额"), j.limitFlags?.length ? esc(j.limitFlags.join(", ")) : "—")}
           ${kvRow(translate("关闭时终止"), j.killOnClose ? translate("是") : translate("否"))}
           ${j.activeProcesses != null ? kvRow(translate("活跃进程上限"), `<span data-inspect="n:${j.activeProcesses}">${j.activeProcesses}</span>`) : ""}
-          ${j.minWorkingSet ? kvRow(translate("最小工作集"), `<span data-inspect="s:${j.minWorkingSet}">${fmtBytes(j.minWorkingSet)}</span>`) : ""}
-          ${j.maxWorkingSet ? kvRow(translate("最大工作集"), `<span data-inspect="s:${j.maxWorkingSet}">${fmtBytes(j.maxWorkingSet)}</span>`) : ""}
+          ${j.minWorkingSet ? kvRow(translate("最小工作集"), `<span data-inspect="s:${j.minWorkingSet}">${fmtBytesNA(j.minWorkingSet, { units: "KB" })}</span>`) : ""}
+          ${j.maxWorkingSet ? kvRow(translate("最大工作集"), `<span data-inspect="s:${j.maxWorkingSet}">${fmtBytesNA(j.maxWorkingSet, { units: "KB" })}</span>`) : ""}
           ${j.priorityClass != null ? kvRow(translate("优先级类"), `<span data-inspect="n:${j.priorityClass}">${j.priorityClass}</span>`) : ""}
-          ${j.processMemoryLimit != null ? kvRow(translate("进程内存限额"), `<span data-inspect="s:${j.processMemoryLimit}">${fmtBytes(j.processMemoryLimit)}</span>`) : ""}
-          ${j.jobMemoryLimit != null ? kvRow(translate("作业内存限额"), `<span data-inspect="s:${j.jobMemoryLimit}">${fmtBytes(j.jobMemoryLimit)}</span>`) : ""}
-          ${kvRow(translate("进程内存峰值"), `<span data-inspect="s:${j.peakProcessMemory}">${fmtBytes(j.peakProcessMemory)}</span>`)}
-          ${kvRow(translate("作业内存峰值"), `<span data-inspect="s:${j.peakJobMemory}">${fmtBytes(j.peakJobMemory)}</span>`)}
-          ${kvRow(translate("I/O 字节"), `${fmtBytes(j.io?.readBytes)} / ${fmtBytes(j.io?.writeBytes)}`)}
+          ${j.processMemoryLimit != null ? kvRow(translate("进程内存限额"), `<span data-inspect="s:${j.processMemoryLimit}">${fmtBytesNA(j.processMemoryLimit, { units: "KB" })}</span>`) : ""}
+          ${j.jobMemoryLimit != null ? kvRow(translate("作业内存限额"), `<span data-inspect="s:${j.jobMemoryLimit}">${fmtBytesNA(j.jobMemoryLimit, { units: "KB" })}</span>`) : ""}
+          ${kvRow(translate("进程内存峰值"), `<span data-inspect="s:${j.peakProcessMemory}">${fmtBytesNA(j.peakProcessMemory, { units: "KB" })}</span>`)}
+          ${kvRow(translate("作业内存峰值"), `<span data-inspect="s:${j.peakJobMemory}">${fmtBytesNA(j.peakJobMemory, { units: "KB" })}</span>`)}
+          ${kvRow(translate("I/O 字节"), `${fmtBytesNA(j.io?.readBytes, { units: "KB" })} / ${fmtBytesNA(j.io?.writeBytes, { units: "KB" })}`)}
           ${kvRow(translate("成员"), j.members?.length
             ? j.members.map((m) => `<span class="pid-tag mono"><span data-inspect="n:${m}">${m}</span></span>`).join(" ")
             : "—")}

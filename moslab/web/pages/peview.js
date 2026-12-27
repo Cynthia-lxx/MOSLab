@@ -26,7 +26,7 @@ import "../vendor/components/ui-tabs/ui-tabs.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 import "../components/ui-table/ui-table.js";
 import "../components/ui-codeview/ui-codeview.js";
-import { esc } from "../kit.js";
+import { esc, fmtBytes } from "../kit.js";
 
 const QUICK_FILES = [
   "C:\\Windows\\System32\\ntdll.dll",
@@ -53,13 +53,6 @@ function fieldHue(i) {
 
 function hx(v, w = 8) {
   return "0x" + Number(v).toString(16).toUpperCase().padStart(w, "0");
-}
-
-function fmtSize(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1048576).toFixed(1)} MiB`;
-  return `${(n / 1073741824).toFixed(2)} GiB`;
 }
 
 /* PE TimeDateStamp (unix seconds) → quick-inspector timestamp payload */
@@ -541,7 +534,7 @@ function summaryView(s, path) {
   const wrap = document.createElement("div");
   wrap.appendChild(kvPanel(translate("基本信息"), [
     [translate("文件"), s.file.path],
-    [translate("大小"), fmtSize(s.file.size), `s:${s.file.size}`],
+    [translate("大小"), fmtBytes(s.file.size), `s:${s.file.size}`],
     [translate("架构"), `${s.machine.name} (${hx(s.machine.value, 4)})`],
     [translate("格式"), s.magic.name],
     [translate("类型"), s.is_dll ? "DLL" : "EXE"],
@@ -591,8 +584,8 @@ function summaryView(s, path) {
         <span class="n mono" data-tip="${esc(sec.name)}">${esc(sec.name)}</span>
         <span class="mono" data-inspect="n:${sec.virtual_address}">${hx(sec.virtual_address, 6)}</span>
         <span class="mono" data-inspect="n:${sec.raw_ptr}">${hx(sec.raw_ptr, 6)}</span>
-        <span class="mono" data-inspect="n:${sec.virtual_size}">${fmtSize(sec.virtual_size)}</span>
-        <span class="mono" data-inspect="n:${sec.raw_size}">${fmtSize(sec.raw_size)}</span>
+        <span class="mono" data-inspect="n:${sec.virtual_size}">${fmtBytes(sec.virtual_size)}</span>
+        <span class="mono" data-inspect="n:${sec.raw_size}">${fmtBytes(sec.raw_size)}</span>
         <span class="e"><span class="pv-entropy" data-level="${entropyLevel(sec.entropy)}" data-inspect="n:${sec.entropy}"
               style="width:${Math.min(100, (sec.entropy / 8) * 100).toFixed(0)}%"></span></span>
         <span class="x">${esc(sec.flags.join(" & "))}</span>
@@ -603,7 +596,7 @@ function summaryView(s, path) {
     [translate("{n} 个非空目录", { n: s.data_directories.length }),
       s.data_directories.map((d) => d.name).join(" & ") || "—"],
     ...s.data_directories.slice(0, 8).map((d) => [
-      `[${d.index}] ${d.name}`, `${hx(d.rva)} · ${fmtSize(d.size)}`,
+      `[${d.index}] ${d.name}`, `${hx(d.rva)} · ${fmtBytes(d.size)}`,
       `n:${d.rva}`, "",
     ]),
   ]);
@@ -900,7 +893,7 @@ function replaceResourceFlow(path, row, onDone) {
     input.addEventListener("change", () => {
       file = input.files?.[0] ?? null;
       overlay.querySelector("#pv-rep-fileinfo").textContent =
-        file ? `${file.name} · ${fmtSize(file.size)}` : "";
+        file ? `${file.name} · ${fmtBytes(file.size)}` : "";
     });
     document.body.appendChild(input);
     input.click();

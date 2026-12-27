@@ -21,15 +21,7 @@ import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 import { assembleOnce } from "../motion.js";
-import { errText, esc, fmtInt } from "../kit.js";
-
-function fmtBytes(n) {
-  if (n === null || n === undefined) return "—";
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let v = Number(n), u = 0;
-  while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
-  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
-}
+import { errText, esc, fmtBytesNA, fmtInt } from "../kit.js";
 
 const errKindText = {
   unsupported_fs: "此文件系统没有可剖析的 BPB 布局",
@@ -294,9 +286,9 @@ export async function mount(el) {
         <span>${esc(v.letter)} <b>${esc(v.label || "—")}</b></span>
         <span>${esc(v.fs || "—")}</span>
         <span>${esc(translate({ fixed: "固定磁盘", removable: "可移动", remote: "网络", cdrom: "光驱", ramdisk: "RAM 盘", unknown: "未知" }[v.drive_type] || v.drive_type))}</span>
-        <span>${v.cluster_bytes ? fmtBytes(v.cluster_bytes) : "—"}${v.sector_bytes ? ` <span class="fw-ev-ts">/ ${v.sector_bytes}B</span>` : ""}</span>
-        <span data-inspect="${v.total ? "s:" + v.total : ""}">${fmtBytes(v.total)}</span>
-        <span>${fmtBytes(v.free)}${v.low_space ? ` <span class="fw-usn-tag fw-usn-del">${translate("低空间")}</span>` : ""}</span>
+        <span>${v.cluster_bytes ? fmtBytesNA(v.cluster_bytes) : "—"}${v.sector_bytes ? ` <span class="fw-ev-ts">/ ${v.sector_bytes}B</span>` : ""}</span>
+        <span data-inspect="${v.total ? "s:" + v.total : ""}">${fmtBytesNA(v.total)}</span>
+        <span>${fmtBytesNA(v.free)}${v.low_space ? ` <span class="fw-usn-tag fw-usn-del">${translate("低空间")}</span>` : ""}</span>
       </div>`;
   }
   async function loadVolumes() {
@@ -501,7 +493,7 @@ export async function mount(el) {
         { dir, size_mb: sizeMb, write_mode: wmode, unbuffered: unbuf });
       session = prep.session;
       finishRow(rows.get("prepare"), "✓",
-        `${translate("准备临时文件")} · ${fmtBytes(prep.size_bytes)}`
+        `${translate("准备临时文件")} · ${fmtBytesNA(prep.size_bytes)}`
         + (prep.compressed ? ` · ${translate("压缩卷")}` : ""));
       for (const pid of profiles) {
         const meta = IO_PROFILES.find((p) => p.id === pid);
@@ -561,10 +553,10 @@ export async function mount(el) {
   function slackResult(r) {
     const rows = [
       [translate("文件数"), fmtInt(r.files), "n:" + r.files],
-      [translate("簇大小"), fmtBytes(r.cluster_bytes), "s:" + r.cluster_bytes],
-      [translate("总逻辑大小"), fmtBytes(r.total_logical), "s:" + r.total_logical],
-      [translate("总占用"), fmtBytes(r.total_occupied), "s:" + r.total_occupied],
-      [translate("浪费字节"), fmtBytes(r.total_slack), "s:" + r.total_slack],
+      [translate("簇大小"), fmtBytesNA(r.cluster_bytes), "s:" + r.cluster_bytes],
+      [translate("总逻辑大小"), fmtBytesNA(r.total_logical), "s:" + r.total_logical],
+      [translate("总占用"), fmtBytesNA(r.total_occupied), "s:" + r.total_occupied],
+      [translate("浪费字节"), fmtBytesNA(r.total_slack), "s:" + r.total_slack],
       [translate("浪费率"), `${r.waste_pct}%`, "d:" + r.waste_pct],
     ];
     const max = Math.max(1, ...r.buckets.map((b) => b.count));

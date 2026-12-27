@@ -20,10 +20,6 @@ import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 import { errText, esc } from "../kit.js";
 
-function hex64(n) {
-  return "0x" + BigInt(n).toString(16).toUpperCase().padStart(16, "0");
-}
-
 function shortTs(iso) {
   return iso ? iso.replace("T", " ").replace(/(\.\d{3})\d*(\+|-)\d\d(:\d\d)$/, "$1$2$3") : "—";
 }

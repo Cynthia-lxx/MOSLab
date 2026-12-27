@@ -20,15 +20,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-import { errText, esc } from "../kit.js";
-
-function fmtBytes(n) {
-  if (!n) return "—";
-  if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MiB`;
-  if (n < 1099511627776) return `${(n / 1073741824).toFixed(1)} GiB`;
-  return `${(n / 1099511627776).toFixed(2)} TiB`;
-}
+import { errText, esc, fmtBytesNA } from "../kit.js";
 
 const errKindText = {
   access_denied: "管理员权限不可用，功能受限",
@@ -227,7 +219,7 @@ export async function mount(el) {
           <span class="dk-dim">${esc(d.bus || "—")}</span>
           <span class="dk-dim" title="${esc((d.volumes || []).join(" "))}">${esc((d.volumes || []).join(" ") || "—")}</span>
           <span class="dk-model" title="${esc(d.model || "")}">${esc(d.model || "—")}</span>
-          <span>${fmtBytes(d.size_bytes)}</span>
+          <span>${fmtBytesNA(d.size_bytes)}</span>
           <span class="dk-dim">${d.cylinders} × ${d.tracks_per_cylinder} × ${d.sectors_per_track}</span>
           <span class="dk-dim" title="${esc(d.serial || "")}">${esc(d.serial || "—")}</span>
         </div>`).join("");
@@ -283,7 +275,7 @@ export async function mount(el) {
     if (r.kind === "nvme") {
       healthMeta.textContent = `${r.model || "NVMe"} · ${r.bus || ""}`;
       healthNote.innerHTML = statusNote(r);
-      const gb = (n) => n ? fmtBytes(n) : "—";
+      const gb = (n) => n ? fmtBytesNA(n) : "—";
       // every reading carries a quick-inspect payload (null/absent stays bare)
       const insp = (payload, text) =>
         payload === null || payload === undefined || payload === "" ? text
@@ -314,7 +306,7 @@ export async function mount(el) {
       const isSsd = !!r.is_ssd;
       const amap = {};
       for (const a of r.attrs) amap[a.id] = a;
-      const gb = (n) => n ? fmtBytes(n) : "—";
+      const gb = (n) => n ? fmtBytesNA(n) : "—";
       const FEAT_KEYS = [["smart_enabled", "SMART"], ["write_cache_enabled", "写缓存"],
                          ["read_ahead_enabled", "预读"], ["apm_enabled", "APM"]];
       const feats = r.identify
@@ -395,7 +387,7 @@ export async function mount(el) {
           <span>${m.total_ms} ms</span>
           <span class="dk-dim">${m.mib_s === null ? "—" : `${m.mib_s} MiB/s`}</span>
         </div>`).join("");
-    writeMeta.textContent = `${r.chunks} × ${r.chunk_kb} KiB · ${fmtBytes(r.bytes)} · ${r.ts}`;
+    writeMeta.textContent = `${r.chunks} × ${r.chunk_kb} KiB · ${fmtBytesNA(r.bytes)} · ${r.ts}`;
   }
 
   $("dk-write-go").addEventListener("click", async () => {
@@ -443,7 +435,7 @@ export async function mount(el) {
              <span>${r.key}</span>
              <span class="dk-strong" data-inspect="r:${r.mib_s}">${r.mib_s}</span>
              <span data-inspect="d:${r.lat}">${r.lat} µs</span>
-             <span class="dk-dim" data-inspect="s:${r.bytes}">${fmtBytes(r.bytes)}</span>
+             <span class="dk-dim" data-inspect="s:${r.bytes}">${fmtBytesNA(r.bytes)}</span>
              <span class="dk-dim">Q${r.queue}</span>
              <span class="dk-dim">T${r.threads}</span>
            </div>`

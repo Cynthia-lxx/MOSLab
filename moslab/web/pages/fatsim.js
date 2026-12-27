@@ -24,7 +24,7 @@ import { assembleOnce } from "../motion.js";
 import { icon } from "../icons.js";
 import { apiPost, pickPath } from "../api.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { esc, mulberry32 } from "../kit.js";
+import { esc, hexPad, mulberry32 } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 const MAX_OPS = 100000;
@@ -40,8 +40,6 @@ const FAT_SPEC = {
 };
 
 /* deterministic pseudo-random for op streams (same seed, same stream) */
-function hex(n, w) { return n.toString(16).toUpperCase().padStart(w, "0"); }
-
 export async function mount(el) {
   /* ---- Page skeleton ---- */
   el.innerHTML = `
@@ -668,12 +666,12 @@ export async function mount(el) {
         if (off >= b.length) break;
         const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
         hexCells.push(`<span class="ft-hexb${b[off] === 0 ? " z" : ""} ${fld ? "f-" + fld.cls : ""}" data-inspect="n:${b[off]}"
-          title="${fld ? esc(translate(fld.name) + " · " + fld.tip) : ""}">${hex(b[off], 2)}</span>`);
+          title="${fld ? esc(translate(fld.name) + " · " + fld.tip) : ""}">${hexPad(b[off], 2)}</span>`);
         if (i === 7) hexCells.push(" ");
         const ch = b[off] >= 32 && b[off] < 127 ? String.fromCharCode(b[off]) : ".";
         ascCells.push(`<span data-inspect="c:${b[off]}"${b[off] === 0 ? ' class="z"' : ""}>${esc(ch)}</span>`);
       }
-      const offTxt = `0x${hex(r * 16, 2)}`;
+      const offTxt = `0x${hexPad(r * 16, 2)}`;
       lines.push(`<div class="ft-hexline"><span class="ft-hexoff" data-inspect="n:${offTxt}">${offTxt}</span>  ${hexCells.join(" ")}  <span class="ft-hexasc">${ascCells.join("")}</span></div>`);
     }
     return `<div class="ft-hex">${lines.join("")}</div>`;
@@ -700,7 +698,7 @@ export async function mount(el) {
     { off: 1, len: 10, cls: "name1", name: "LDIR_Name1", tip: translate("名片段 1，5 个 UTF-16 字符") },
     { off: 11, len: 1, cls: "attr", name: "LDIR_Attr", tip: translate("固定 0x0F，标识 LFN 项") },
     { off: 12, len: 1, cls: "type", name: "LDIR_Type", tip: translate("固定 0") },
-    { off: 13, len: 1, cls: "chk", name: "LDIR_Chksum", tip: translate(`短名检验和 0x${hex(chk, 2)}`) },
+    { off: 13, len: 1, cls: "chk", name: "LDIR_Chksum", tip: translate(`短名检验和 0x${hexPad(chk, 2)}`) },
     { off: 14, len: 12, cls: "name2", name: "LDIR_Name2", tip: translate("名片段 2，6 个 UTF-16 字符") },
     { off: 26, len: 2, cls: "rsv", name: "LDIR_FstClusLO", tip: translate("LFN 项固定 0") },
     { off: 28, len: 4, cls: "name3", name: "LDIR_Name3", tip: translate("名片段 3，2 个 UTF-16 字符") },
@@ -749,7 +747,7 @@ export async function mount(el) {
       <div class="kv-table">
         <div class="kv-row"><span>${esc(translate("长文件名"))}</span><span class="mono">${esc(lfn)}</span></div>
         <div class="kv-row"><span>8.3 ${esc(translate("短名"))}</span><span class="mono">${esc(sfn)}</span><span>${esc(translate("主体截 6 字符加序号，扩展名截 3"))}</span></div>
-        <div class="kv-row"><span>${esc(translate("检验和"))}</span><span class="mono">0x${hex(chk, 2)}</span><span>${esc(translate("短名逐字节循环右移累加，LFN 项用它绑定归属"))}</span></div>
+        <div class="kv-row"><span>${esc(translate("检验和"))}</span><span class="mono">0x${hexPad(chk, 2)}</span><span>${esc(translate("短名逐字节循环右移累加，LFN 项用它绑定归属"))}</span></div>
       </div>`;
     const sfnFields = SFN_FIELDS();
     el.querySelector(".ft-dirents").innerHTML =

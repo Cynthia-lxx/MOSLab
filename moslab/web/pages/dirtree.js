@@ -27,18 +27,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { makeMatcher } from "../textfilter.js";
-import { armConfirm, errText, esc } from "../kit.js";
-
-function hex(n, w = 14) {
-  return "0x" + BigInt(n).toString(16).toUpperCase().padStart(w, "0");
-}
-
-function fmtBytes(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1048576).toFixed(1)} MiB`;
-  return `${(n / 1073741824).toFixed(2)} GiB`;
-}
+import { armConfirm, errText, esc, fmtBytes, hexAddr } from "../kit.js";
 
 /* Natural order, ported from files-community NaturalStringComparer.cs:
  * split on the last dot (extension compared after the name), digit runs
@@ -636,7 +625,7 @@ export async function mount(el) {
   function shareRow(label, path, meta, err) {
     const cells = meta && !meta.handle_error
       ? [
-          meta.file_index !== undefined ? hex(meta.file_index) : "—",
+          meta.file_index !== undefined ? hexAddr(meta.file_index) : "—",
           String(meta.link_count ?? "—"),
           meta.size ? fmtBytes(meta.size) : "—",
           meta.reparse

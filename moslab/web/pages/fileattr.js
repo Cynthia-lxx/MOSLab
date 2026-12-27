@@ -17,18 +17,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
-import { armConfirm, errText, esc } from "../kit.js";
-
-function hex(n, w = 8) {
-  return "0x" + BigInt(n).toString(16).toUpperCase().padStart(w, "0");
-}
-
-function fmtBytes(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1048576).toFixed(1)} MiB`;
-  return `${(n / 1073741824).toFixed(2)} GiB`;
-}
+import { armConfirm, errText, esc, fmtBytes, hexAddr } from "../kit.js";
 
 function kvTable(rows) {
   /* Multi-field data renders as a key-value table, never as loose inline
@@ -239,7 +228,7 @@ export async function mount(el) {
       [translate("属性"), `${meta.attributes?.raw}（${flags}）`, "", true, `n:${meta.attributes?.raw}`],
       [translate("卷序列号"), meta.volume_serial || "—", translate("来自 GetFileInformationByHandle"), true,
         meta.volume_serial ? `n:${meta.volume_serial}` : ""],
-      [translate("文件索引"), meta.file_index !== undefined ? hex(meta.file_index, 14) : "—",
+      [translate("文件索引"), meta.file_index !== undefined ? hexAddr(meta.file_index, 14) : "—",
         translate("低 48 位即 MFT 记录号，NTFS 的 i-node 对应物"), true,
         meta.file_index !== undefined ? `n:${meta.file_index}` : ""],
       [translate("链接数"), meta.link_count !== undefined ? String(meta.link_count) : "—",
@@ -347,7 +336,7 @@ export async function mount(el) {
         $("fa-mft").innerHTML = `
           <div class="fa-note">${esc(translate("管理员权限不可用，功能受限"))}</div>`
           + kvTable([
-            [translate("文件索引"), hex(r.file_index, 14),
+            [translate("文件索引"), hexAddr(r.file_index, 14),
               translate("FileIndex 低 48 位即 MFT 记录号；卷设备句柄需要管理员权限才能取出记录本体"), true,
               `n:${r.file_index}`],
             [translate("卷"), r.volume, "", true],
