@@ -28,6 +28,7 @@ bootlog.mark("FastAPI stack imports")
 # with a known total, instead of one lump "API route module imports" mark.
 _ROUTE_MODULES = [
     ("addrspace", "addrspace_api"), ("app", "app_api"), ("clock", "clock_api"),
+    ("crashlab", "crashlab_api"),
     ("diskio", "diskio_api"), ("fs", "fs_api"), ("inputdisp", "inputdisp_api"),
     ("iodev", "iodev_api"),
     ("pe", "pe_api"),
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(inputdisp_api.router, prefix="/api/inputdisp", tags=["inputdisp"])
     app.include_router(power_api.router, prefix="/api/power", tags=["power"])
     app.include_router(dlock_api.router, prefix="/api/dlock", tags=["dlock"])
+    app.include_router(crashlab_api.router, prefix="/api/crashlab", tags=["crashlab"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")

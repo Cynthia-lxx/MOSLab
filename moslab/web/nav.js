@@ -102,6 +102,16 @@ export const NAV_TREE = [
     ],
   },
   {
+    // Crash Lab group: dump configuration, pool tags and NotMyFault-driven
+    // fault injection (the tool itself is user-provided, never bundled)
+    key: "tools",
+    ico: "tool",
+    labelKey: "nav.tools",
+    children: [
+      { route: "crashlab", ico: "alert-triangle", labelKey: "nav.tools.crashlab" },
+    ],
+  },
+  {
     // Dedicated group for pure-simulation entries (no real system interaction):
     // all simulation-nature features live here (amber-styled via app.css
     // [data-group="sim"]); the group stays just above Settings; three-level

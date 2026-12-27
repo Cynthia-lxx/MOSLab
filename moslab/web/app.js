@@ -65,6 +65,7 @@ register("armsched", () => import("./pages/armsched.js"));
 register("fslayout", () => import("./pages/fslayout.js"));
 register("fatsim", () => import("./pages/fatsim.js"));
 register("dlock", () => import("./pages/dlock.js"));
+register("crashlab", () => import("./pages/crashlab.js"));
 register("banker", () => import("./pages/banker.js"));
 register("calc", () => import("./pages/calcpage.js"));
 register("home", () => import("./pages/home.js"));   // start screen, no nav entry
