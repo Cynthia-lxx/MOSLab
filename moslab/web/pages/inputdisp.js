@@ -17,7 +17,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
-import { accordion, errText, esc } from "../kit.js";
+import { accordion, errText, esc, streamRows } from "../kit.js";
 
 const errKindText = {
   raw_window_failed: "原始输入窗口线程启动失败",
@@ -167,10 +167,9 @@ export async function mount(el) {
       return rows.filter((ev) => filter === "all" || ev.kind === filter);
     }
 
-    function eventRow(ev, delayIdx) {
+    function eventRow(ev) {
       const div = document.createElement("div");
-      div.className = "id-raw-ev row-in" + (ev.inj ? " id-inj" : "");
-      div.style.animationDelay = `${Math.min(delayIdx, 16) * 20}ms`;
+      div.className = "id-raw-ev" + (ev.inj ? " id-inj" : "");
       div.dataset.seq = ev.seq;
       div.innerHTML = `<span class="id-raw-ts mono">${esc(ev.ts.length > 8 ? ev.ts.slice(11, 19) : ev.ts)}</span>` + rawRow(ev);
       if (ev.inj) {
@@ -187,10 +186,10 @@ export async function mount(el) {
       metaEl.textContent = parts.join(" · ");
     }
 
-    function renderEvents() {
-      eventsEl.replaceChildren(...visibleRows().slice(-ROWS_MAX).reverse().map((ev, i) => eventRow(ev, i)));
-      statsLine();
-    }
+    /* keyed stream: retained rows keep their DOM node, entrance animations
+       never replay for them (kit.streamRows owns the three entrance paths) */
+    const stream = streamRows(eventsEl, { makeRow: eventRow, cap: ROWS_MAX });
+    const matchFilter = (ev) => filter === "all" || ev.kind === filter;
 
     function drawSpark() {
       const now = Math.floor(Date.now() / 1000);
@@ -232,12 +231,9 @@ export async function mount(el) {
       }
       rows.push(...fresh);
       while (rows.length > ROWS_MAX * 2) rows.shift();
-      const add = fresh.filter((ev) => filter === "all" || ev.kind === filter);
-      const atTop = eventsEl.scrollTop <= 1;
-      const prevH = eventsEl.scrollHeight;
-      for (const node of [...eventsEl.children].slice(ROWS_MAX - add.length)) node.remove();
-      add.slice().reverse().forEach((ev, i) => eventsEl.prepend(eventRow(ev, i)));
-      if (!atTop && add.length) eventsEl.scrollTop += eventsEl.scrollHeight - prevH;
+      // live update: only the new rows animate (row-diff-in), retained rows
+      // are never touched; filtered-out rows stay in the DOM, hidden
+      stream.addBatch(fresh, matchFilter);
       statsLine();
     }
 
@@ -293,12 +289,12 @@ export async function mount(el) {
           setRunning(false);
         } else {
           rows.length = 0;
-          eventsEl.replaceChildren();
+          stream.reset();
           rates.clear();
           await apiPost("/api/inputdisp/rawinput/start", {});
           lastSeq = 0;
           setRunning(true);
-          renderEvents();
+          statsLine();
         }
       } catch (e) {
         errEl.textContent = errText(e, errKindText);
@@ -317,15 +313,19 @@ export async function mount(el) {
 
     $("idr-clear").addEventListener("click", () => {
       rows.length = 0;
-      renderEvents();
+      stream.reset();
+      statsLine();
     });
 
+    /* filter switch toggles visibility over the retained rows; only rows
+       that become visible get the diff entrance, nothing re-animates */
     $("idr-filters").addEventListener("click", (e) => {
       const chip = e.target.closest(".fw-fchip");
       if (!chip) return;
       filter = chip.dataset.f;
       sec.querySelectorAll("#idr-filters .fw-fchip").forEach((c) => c.classList.toggle("on", c === chip));
-      renderEvents();
+      stream.applyFilter(matchFilter);
+      statsLine();
     });
 
     const injMsg = $("idr-inj-msg");
@@ -365,7 +365,8 @@ export async function mount(el) {
           rows.push(...r0.events.slice(-ROWS_MAX));
           lastSeq = r0.last_seq;
           setRunning(true);
-          renderEvents();
+          stream.renderAll(rows, matchFilter);   // full entrance: initial mount
+          statsLine();
           drawSpark();
         }
       } catch { /* server unavailable; the user starts manually */ }

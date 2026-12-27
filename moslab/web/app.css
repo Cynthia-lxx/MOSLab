@@ -4318,6 +4318,12 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   100% { transform: scale(1); }
 }
 .row-in { animation: wlb-row-in calc(140ms * var(--motion-scale, 1)) ease-out; }
+/* diff entrance for live-stream updates, subtler than the full row-in */
+.row-diff-in { animation: wlb-diff-in calc(120ms * var(--motion-scale, 1)) ease-out; }
+@keyframes wlb-diff-in { from { opacity: 0; transform: translateY(3px); } }
+/* stream rows filtered out of view (kept in the DOM so a filter switch
+   never rebuilds); !important beats the grid display on the row classes */
+.row-off { display: none !important; }
 
 .ft-collapse-bar {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;

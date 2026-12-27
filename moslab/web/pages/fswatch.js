@@ -18,7 +18,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-import { accordion, errText, esc } from "../kit.js";
+import { accordion, errText, esc, streamRows } from "../kit.js";
 
 function shortTs(iso) {
   return iso ? iso.replace("T", " ").replace(/(\.\d{3})\d*(\+|-)\d\d(:\d\d)$/, "$1$2$3") : "—";
@@ -174,10 +174,9 @@ export async function mount(el) {
     return translate(ACTION_LABELS[a] || a);
   }
 
-  function eventRow(ev, delayIdx) {
+  function eventRow(ev) {
     const div = document.createElement("div");
-    div.className = `fw-ev fw-r-${ev.action} row-in`;
-    div.style.animationDelay = `${Math.min(delayIdx, 16) * 20}ms`;
+    div.className = `fw-ev fw-r-${ev.action}`;
     div.dataset.seq = ev.seq;
     const renamed = ev.action === "renamed" && ev.old
       ? `<s>${esc(ev.old)}</s><span class="fw-arrow">→</span>${esc(ev.path)}`
@@ -201,10 +200,10 @@ export async function mount(el) {
     streamMeta.textContent = parts.join(" · ");
   }
 
-  function renderEvents() {
-    eventsEl.replaceChildren(...visibleRows().slice(-ROWS_MAX).reverse().map((ev, i) => eventRow(ev, i)));
-    statsLine();
-  }
+  /* keyed stream: retained rows keep their DOM node, entrance animations
+     never replay for them (kit.streamRows owns the three entrance paths) */
+  const stream = streamRows(eventsEl, { makeRow: eventRow, cap: ROWS_MAX });
+  const matchFilter = (ev) => filter === "all" || ev.action === filter;
 
   function ingest(fresh) {
     for (const ev of fresh) {
@@ -217,14 +216,9 @@ export async function mount(el) {
     }
     rows.push(...fresh);
     while (rows.length > ROWS_MAX * 2) rows.shift();
-    // prepend only the rows that match the filter; older rows are never touched
-    const add = fresh.filter((ev) => filter === "all" || ev.action === filter);
-    // reading back through history: prepends must not push the viewport down
-    const atTop = eventsEl.scrollTop <= 1;
-    const prevH = eventsEl.scrollHeight;
-    for (const node of [...eventsEl.children].slice(ROWS_MAX - add.length)) node.remove();
-    add.slice().reverse().forEach((ev, i) => eventsEl.prepend(eventRow(ev, i)));
-    if (!atTop && add.length) eventsEl.scrollTop += eventsEl.scrollHeight - prevH;
+    // live update: only the new rows animate (row-diff-in), retained rows
+    // are never touched; filtered-out rows stay in the DOM, hidden
+    stream.addBatch(fresh, matchFilter);
     statsLine();
   }
 
@@ -344,16 +338,19 @@ export async function mount(el) {
 
   $("fw-clear").addEventListener("click", () => {
     rows.length = 0;
-    renderEvents();
+    stream.reset();
+    statsLine();
   });
 
-  /* the filter switch re-renders over the retained rows (row-in replay) */
+  /* filter switch toggles visibility over the retained rows; only rows that
+     become visible get the diff entrance, nothing re-animates */
   $("fw-filters").addEventListener("click", (e) => {
     const chip = e.target.closest(".fw-fchip");
     if (!chip) return;
     filter = chip.dataset.f;
     el.querySelectorAll(".fw-fchip").forEach((c) => c.classList.toggle("on", c === chip));
-    renderEvents();
+    stream.applyFilter(matchFilter);
+    statsLine();
   });
 
   /* ---- USN journal section ---- */
@@ -454,7 +451,8 @@ export async function mount(el) {
       rows.push(...r0.events.slice(-ROWS_MAX));
       lastSeq = r0.last_seq;
       setRunning(true, snap.path, snap);
-      renderEvents();
+      stream.renderAll(rows, matchFilter);   // full entrance: initial mount
+      statsLine();
       drawSpark();
     } else if (handedPath) {
       pathInput.value = handedPath;

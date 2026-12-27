@@ -230,3 +230,123 @@ export function armConfirm(btn, fn) {
     }
   }, 2500);
 }
+
+/* ---- live event stream: capped newest-first container with diff updates ---- */
+
+/**
+ * Maintains a capped, newest-first event list (fswatch / inputdisp style)
+ * where retained rows keep their DOM node, so entrance animations never
+ * replay for rows already on screen. Three entry paths, three treatments:
+ *   renderAll   full (re)build with the staggered full entrance (row-in)
+ *   addBatch    live ingest, only genuinely new rows animate (row-diff-in,
+ *               subtler than the full entrance), retained rows untouched
+ *   applyFilter visibility toggles only; newly revealed rows get the diff
+ *               entrance, everything else stays exactly as it was
+ * makeRow(ev) must stamp el.dataset.seq (pages already do) and must NOT add
+ * any entrance class itself. Entrance classes self-remove on finish, so rows
+ * can be re-shown or reordered later without replaying anything.
+ */
+export function streamRows(container, { makeRow, cap = 300 }) {
+  const nodes = new Map();   // seq -> { el, ev }
+  const release = (e) => e.target.classList?.remove("row-in", "row-diff-in");
+  container.addEventListener("animationend", release);
+  container.addEventListener("animationcancel", release);
+
+  function trim() {
+    while (container.children.length > cap) {
+      const el = container.lastElementChild;
+      nodes.delete(el.dataset.seq);
+      el.remove();
+    }
+  }
+
+  /** insert one row at the top; retained rows carry no animation, safe to move */
+  function mount(el, ev, { entrance = "", delay = 0, off = false } = {}) {
+    el.dataset.seq = String(ev.seq);
+    const prev = nodes.get(el.dataset.seq);
+    if (prev && prev.el !== el) prev.el.remove();
+    if (entrance) {
+      el.classList.remove("row-in", "row-diff-in");
+      void el.offsetWidth;
+      el.classList.add(entrance);
+      if (delay) el.style.animationDelay = `${delay}ms`;
+    }
+    el.classList.toggle("row-off", off);
+    nodes.set(el.dataset.seq, { el, ev });
+    container.prepend(el);
+    return el;
+  }
+
+  /** full (re)build: initial mount or session resume; staggered full entrance */
+  function renderAll(evs, visible) {
+    nodes.clear();
+    container.replaceChildren();
+    let i = 0;
+    for (const ev of [...evs].slice(-cap).reverse()) {   // newest first
+      const el = makeRow(ev);
+      el.dataset.seq = String(ev.seq);
+      const off = !visible(ev);
+      if (!off) {
+        el.classList.add("row-in");
+        el.style.animationDelay = `${Math.min(i, 16) * 20}ms`;
+        i++;
+      }
+      el.classList.toggle("row-off", off);
+      nodes.set(el.dataset.seq, { el, ev });
+      container.append(el);
+    }
+  }
+
+  /** live ingest: evs oldest→newest; prepending in order leaves the newest
+   *  on top (also fixes the reversed batch order the inline version had).
+   *  Filtered-out rows are kept hidden so a later filter switch reveals
+   *  them without rebuilding. Returns the number of visible rows added. */
+  function addBatch(evs, visible) {
+    if (!evs.length) return 0;
+    const atTop = container.scrollTop <= 1;
+    const prevH = container.scrollHeight;
+    const n = evs.length;
+    let shown = 0;
+    evs.forEach((ev, j) => {
+      const off = !visible(ev);
+      if (!off) shown++;
+      mount(makeRow(ev), ev, {
+        entrance: off ? "" : "row-diff-in",
+        delay: off ? 0 : Math.min(n - 1 - j, 16) * 20,   // newest animates first
+        off,
+      });
+    });
+    trim();
+    if (!atTop && shown) container.scrollTop += container.scrollHeight - prevH;
+    return shown;
+  }
+
+  /** filter switch: toggle visibility over retained rows only; rows that
+   *  become visible get the diff entrance, nothing else re-animates */
+  function applyFilter(visible) {
+    let revealed = 0;
+    for (const el of container.children) {
+      const rec = nodes.get(el.dataset.seq);
+      if (!rec) continue;
+      const show = visible(rec.ev);
+      if (show && el.classList.contains("row-off")) {
+        el.classList.remove("row-off");
+        el.classList.remove("row-in", "row-diff-in");
+        void el.offsetWidth;
+        el.classList.add("row-diff-in");
+        revealed++;
+      } else if (!show && !el.classList.contains("row-off")) {
+        el.classList.add("row-off");
+      }
+    }
+    return revealed;
+  }
+
+  /** drop everything (clear button, restart) */
+  function reset() {
+    nodes.clear();
+    container.replaceChildren();
+  }
+
+  return { renderAll, addBatch, applyFilter, reset };
+}
