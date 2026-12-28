@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MosLab.Gui.Pages.SyscallsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MosLab.Gui.Controls">
+
+  <Grid RowSpacing="4" Padding="24,16,24,16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- page head -->
+    <TextBlock Text="系统调用" FontSize="24" FontWeight="Bold" />
+
+    <!-- tab strip + panes (panes are registered in code-behind) -->
+    <controls:PageTabs Grid.Row="1" x:Name="Tabs">
+
+      <!-- ================= invoke console ================= -->
+      <Grid x:Name="InvokeView" controls:PageTabs.Title="调用台"
+            controls:PageTabs.TabTag="invoke" controls:PageTabs.Selected="True"
+            ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="300" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- catalog column, grouped by category -->
+        <ScrollViewer VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="CatalogList" Spacing="10" Padding="0,0,4,8" />
+        </ScrollViewer>
+
+        <!-- detail column -->
+        <ScrollViewer Grid.Column="1" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="InvokeDetail" Spacing="10" Padding="16,12,16,16"
+                      BorderThickness="1" CornerRadius="8" />
+        </ScrollViewer>
+      </Grid>
+
+      <!-- ================= export census ================= -->
+      <Grid x:Name="ExportsView" controls:PageTabs.Title="ntdll 导出普查"
+            controls:PageTabs.TabTag="exports" RowSpacing="8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBox x:Name="SearchBox" PlaceholderText="按名称过滤…" />
+          <controls:ChipBar Grid.Column="1" x:Name="Chips" />
+        </Grid>
+
+        <TextBlock x:Name="CensusMeta" Grid.Row="1" Opacity="0.6" FontSize="12" Margin="4,0,0,0" />
+        <controls:StringTable Grid.Row="2" x:Name="ExportTable" />
+      </Grid>
+
+      <!-- ================= mapping ================= -->
+      <Grid x:Name="MappingView" controls:PageTabs.Title="对照"
+            controls:PageTabs.TabTag="mapping" RowSpacing="10">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="4" Opacity="0.85">
+          <TextBlock FontFamily="Cascadia Code, Consolas" Text="App → CRT →" />
+          <TextBlock FontFamily="Cascadia Code, Consolas" FontWeight="Bold" Text="Win32 API" />
+          <TextBlock FontFamily="Cascadia Code, Consolas" Text="→" />
+          <TextBlock FontFamily="Cascadia Code, Consolas" FontWeight="Bold" Text="Native API" />
+          <TextBlock FontFamily="Cascadia Code, Consolas" Text="→" />
+          <TextBlock FontFamily="Cascadia Code, Consolas" FontWeight="Bold" Text="syscall" />
+          <TextBlock FontFamily="Cascadia Code, Consolas" Text="→ ntoskrnl.exe" />
+        </StackPanel>
+        <controls:StringTable Grid.Row="1" x:Name="MappingTable" />
+      </Grid>
+    </controls:PageTabs>
+  </Grid>
+</Page>
