@@ -5326,6 +5326,7 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .crl-leak-status { margin-top: 8px; min-height: 1.2em; }
 
 /* ---- settings: driver environment (mosfault per-machine setup) ---- */
+.page--settings { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .msf-detail-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
 .msf-detail-label { color: var(--ui-text-muted); font-size: 12px; }
 .mos-chip-warn { background: color-mix(in srgb, #ffcc22 20%, transparent) !important; color: #ffcc22 !important; }
