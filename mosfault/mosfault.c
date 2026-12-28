@@ -374,10 +374,12 @@ static NTSTATUS MosfDispatch(PDEVICE_OBJECT dev, PIRP irp)
         if (*(ULONG *)inBuf == 3) {
             /* two-mutex deadlock: two system threads cross-acquire forever */
             HANDLE hA = NULL, hB = NULL;
-            st = PsCreateSystemThread(&hA, THREAD_ALL_ACCESS, NULL, NULL, NULL,
+            OBJECT_ATTRIBUTES oa;
+            InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+            st = PsCreateSystemThread(&hA, THREAD_ALL_ACCESS, &oa, NULL, NULL,
                                       (PKSTART_ROUTINE)MosfDeadlockThreadA, NULL);
             if (!NT_SUCCESS(st)) break;
-            st = PsCreateSystemThread(&hB, THREAD_ALL_ACCESS, NULL, NULL, NULL,
+            st = PsCreateSystemThread(&hB, THREAD_ALL_ACCESS, &oa, NULL, NULL,
                                       (PKSTART_ROUTINE)MosfDeadlockThreadB, NULL);
             if (hA) ZwClose(hA);
             if (hB) ZwClose(hB);
