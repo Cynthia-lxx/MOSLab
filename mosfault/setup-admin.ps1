@@ -75,8 +75,11 @@ try {
     Note "driver: $sys"
 
     # --- 1. self-signed code signing cert ------------------------------------
+    # Keep the cert in CurrentUser\My: this signtool build neither finds
+    # machine-store keys (/sm is a no-op) nor matches /n reliably -- /sha1
+    # selection against the user store is the one path that always works.
     $cn = 'CN=moslab-mosfault-test'
-    $cert = Get-ChildItem Cert:\LocalMachine\My |
+    $cert = Get-ChildItem Cert:\CurrentUser\My |
         Where-Object { $_.Subject -eq $cn -and $_.HasPrivateKey } |
         Sort-Object NotAfter -Descending | Select-Object -First 1
     if (-not $cert) {
@@ -85,10 +88,14 @@ try {
             -KeyUsage DigitalSignature, KeyEncipherment `
             -KeyAlgorithm RSA -KeyLength 2048 `
             -NotAfter (Get-Date).AddYears(3) `
-            -CertStoreLocation Cert:\LocalMachine\My
+            -CertStoreLocation Cert:\CurrentUser\My
     } else {
         Note "reusing existing cert: $($cert.Thumbprint)"
     }
+    # drop the stale machine-store copy left by earlier script revisions
+    Get-ChildItem Cert:\LocalMachine\My |
+        Where-Object { $_.Subject -eq $cn } |
+        Remove-Item -Force -Confirm:$false
 
     # --- 2. export public cert ------------------------------------------------
     New-Item -ItemType Directory -Force $build | Out-Null
@@ -108,8 +115,14 @@ try {
         } else {
             Note "LocalMachine\$store already trusts $($cert.Thumbprint)"
         }
-        if (-not (Get-ChildItem "Cert:\LocalMachine\$store" |
-                Where-Object Thumbprint -eq $cert.Thumbprint)) { $storesOk = $false }
+    if (-not (Get-ChildItem "Cert:\LocalMachine\$store" |
+            Where-Object Thumbprint -eq $cert.Thumbprint)) { $storesOk = $false }
+    }
+    # drop same-CN leftovers from earlier revisions so verify trusts exactly one
+    foreach ($store in 'Root', 'TrustedPublisher') {
+        Get-ChildItem "Cert:\LocalMachine\$store" |
+            Where-Object { $_.Subject -eq $cn -and $_.Thumbprint -ne $cert.Thumbprint } |
+            Remove-Item -Force -Confirm:$false
     }
 
     # --- 4. sign the driver ---------------------------------------------------
@@ -124,7 +137,7 @@ try {
         Note "signtool.exe not found under Windows Kits\10\bin"
     } else {
         Note "signing with $($signtool.FullName) ..."
-        $rc = InvokeNative { & $signtool.FullName sign /fd SHA256 /a /sm /n $cn $sys }
+        $rc = InvokeNative { & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $sys }
         if ($rc -eq 0) {
             $signedOk = $true
             $null = InvokeNative { & $signtool.FullName verify /pa $sys }
@@ -154,6 +167,17 @@ try {
             Note "reboot required before the driver can load."
         } else {
             Note "bcdedit failed: $rc"
+            # the classic blocker: testsigning is protected by Secure Boot
+            try {
+                $sb = Confirm-SecureBootUEFI
+                Note "Secure Boot state: $sb"
+                if ($sb) {
+                    Note "Secure Boot ON protects the testsigning element."
+                    Note "Disable Secure Boot in UEFI firmware (pause BitLocker first), then re-run."
+                }
+            } catch {
+                Note "Secure Boot state: unknown"
+            }
         }
     }
 
