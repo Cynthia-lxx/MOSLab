@@ -295,22 +295,46 @@ export async function mount(el) {
     (async () => {
       const admin = await isAdmin();
       const nmf = await apiGet("/api/crashlab/nmf");
-      const ok = admin && nmf.found;
       out.innerHTML = `
+        <div class="crl-leak-line">
+          <label class="crl-radio"><input type="radio" name="crl-be" value="nmf" checked><span>NotMyFault CLI</span></label>
+          <label class="crl-radio"><input type="radio" name="crl-be" value="mosf"><span>${translate("自研驱动")}</span></label>
+          <span class="fa-dim" id="crl-be-note"></span>
+        </div>
         <div class="crl-warn">${esc(translate("执行后机器立即蓝屏转储，未保存的工作全部丢失"))}</div>
         <div class="crl-radiogrid">${radios("crl-crash-type", CRASH_TYPES)}</div>
         <div class="crl-actions">
-          <button type="button" class="as-btn crl-danger" id="crl-crash-run" ${ok ? "" : "disabled"}>${translate("执行崩溃")}</button>
-          <span class="fa-dim">${ok ? "" : translate("需要管理员令牌与 NotMyFault")}</span>
+          <button type="button" class="as-btn crl-danger" id="crl-crash-run" ${admin ? "" : "disabled"}>${translate("执行崩溃")}</button>
+          <span class="fa-dim" id="crl-crash-note">${admin ? "" : translate("需要管理员令牌")}</span>
         </div>
         <div class="crl-warn">${esc(translate("挂起会卡住系统线程，可能强制重启"))}</div>
         <div class="crl-radiogrid">${radios("crl-hang-type", HANG_TYPES)}</div>
         <div class="crl-actions">
-          <button type="button" class="as-btn crl-danger" id="crl-hang-run" ${ok ? "" : "disabled"}>${translate("执行挂起")}</button>
+          <button type="button" class="as-btn crl-danger" id="crl-hang-run" ${admin ? "" : "disabled"}>${translate("执行挂起")}</button>
         </div>`;
+
+      const beNote = out.querySelector("#crl-be-note");
+      const crashRun = out.querySelector("#crl-crash-run");
+      const crashNote = out.querySelector("#crl-crash-note");
+
+      function updateGate() {
+        const be = out.querySelector('input[name="crl-be"]:checked').value;
+        const nmfOk = be === "nmf" ? nmf.found : true;
+        crashRun.disabled = !admin || !nmfOk;
+        crashNote.textContent = admin && !nmfOk ? translate("NotMyFault 未找到") : "";
+        beNote.textContent = be === "mosf" ? translate("安全类型 1-8，其余类型仅 NotMyFault 提供") : "";
+        out.querySelectorAll('input[name="crl-crash-type"]').forEach((r) => {
+          if (Number(r.value) > 8) r.disabled = be === "mosf";
+        });
+      }
+      updateGate();
+      out.querySelectorAll('input[name="crl-be"]').forEach((r) =>
+        r.addEventListener("change", updateGate));
+
       out.querySelector("#crl-crash-run").addEventListener("click", (ev) => {
         armConfirm(ev.currentTarget, async () => {
-          await apiPost("/api/crashlab/crash", {
+          const be = out.querySelector('input[name="crl-be"]:checked').value;
+          await apiPost(be === "nmf" ? "/api/crashlab/crash" : "/api/crashlab/mosfault/crash", {
             type: Number(out.querySelector('input[name="crl-crash-type"]:checked').value),
             confirm: true,
           });
@@ -318,7 +342,8 @@ export async function mount(el) {
       });
       out.querySelector("#crl-hang-run").addEventListener("click", (ev) => {
         armConfirm(ev.currentTarget, async () => {
-          await apiPost("/api/crashlab/hang", {
+          const be = out.querySelector('input[name="crl-be"]:checked').value;
+          await apiPost(be === "nmf" ? "/api/crashlab/hang" : "/api/crashlab/mosfault/hang", {
             type: Number(out.querySelector('input[name="crl-hang-type"]:checked').value),
             confirm: true,
           });
@@ -327,8 +352,130 @@ export async function mount(el) {
     })();
   }
 
+  /* ================================================================= mosfault (own driver) */
+  function renderMosfault() {
+    const body = makeSection("crl-sec-msf", "msf", translate("自研驱动"), false);
+    body.innerHTML = `
+      <div id="crl-msf-out"></div>
+      <div class="crl-leak-line" id="crl-msf-leak-line"></div>
+      <div class="crl-leak-status mono" id="crl-msf-leak-status"></div>
+      <div class="crl-actions" id="crl-msf-actions"></div>`;
+    const out = body.querySelector("#crl-msf-out");
+    const leakLine = body.querySelector("#crl-msf-leak-line");
+    const statusEl = body.querySelector("#crl-msf-leak-status");
+    const actions = body.querySelector("#crl-msf-actions");
+    let pollTimer = 0;
+
+    function badge(ok, onText, offText) {
+      return `<span class="iv-kbadge ${ok ? "iv-k-irq" : "iv-k-mem"}">${esc(translate(ok ? onText : offText))}</span>`;
+    }
+
+    function render(s) {
+      const svc = s.service || {};
+      const svcText = !svc.exists ? translate("未安装")
+        : svc.running ? translate("运行中") : translate("已停止");
+      out.innerHTML = `<div class="fa-kv">
+        ${kvRow(translate("驱动文件"), badge(s.sys_found, "内置", "未内置"))}
+        ${kvRow(translate("测试签名"), badge(s.testsigning, "开启", "关闭"))}
+        ${kvRow(translate("驱动服务"), badge(svc.exists && svc.running, "运行中", svcText)) + (svc.exists ? "" : "")}
+        ${kvRow(translate("设备"), badge(s.device, "在线", "离线"))}
+        ${s.device ? kvRow("Leak", s.leakRunning ? `${esc(mb(s.leakBytes))} · ${translate("运行中")}` : mb(s.leakBytes)) : ""}
+      </div>
+      ${s.testsigning ? "" : `<div class="fa-dim">${esc(translate("测试签名未开启，驱动无法加载"))}</div>`}
+      ${!s.testsigning || !s.sys_found ? "" : `<div class="crl-actions">
+        <button type="button" class="as-btn" id="crl-msf-install">${svc.exists && svc.running ? translate("重新启动") : translate("安装并启动")}</button>
+        ${svc.exists ? `<button type="button" class="as-btn" id="crl-msf-remove">${translate("卸载")}</button>` : ""}
+      </div>`}`;
+
+      if (s.testsigning && s.sys_found) {
+        const inst = out.querySelector("#crl-msf-install");
+        if (inst) armConfirm(inst, async () => {
+          inst.disabled = true;
+          try {
+            await apiPost("/api/crashlab/mosfault/install", {});
+            render(await apiGet("/api/crashlab/mosfault"));
+          } catch (e) { statusEl.textContent = errText(e); }
+          inst.disabled = false;
+        });
+        const rem = out.querySelector("#crl-msf-remove");
+        if (rem) armConfirm(rem, async () => {
+          rem.disabled = true;
+          try {
+            await apiPost("/api/crashlab/mosfault/remove", {});
+            render(await apiGet("/api/crashlab/mosfault"));
+          } catch (e) { statusEl.textContent = errText(e); }
+          rem.disabled = false;
+        });
+      }
+
+      const adminOk = s.device;   // device online implies an elevated server did the install
+      leakLine.innerHTML = `
+        <label class="crl-radio"><input type="radio" name="crl-msf-kind" value="1" checked><span>${translate("分页池")}</span></label>
+        <label class="crl-radio"><input type="radio" name="crl-msf-kind" value="2"><span>${translate("非分页池")}</span></label>
+        <span class="fa-dim">${translate("速率 KB/s")}</span>
+        <input id="crl-msf-rate" class="dbg-input mono" type="text" spellcheck="false" value="64" data-tip="${esc(translate("速率与时长有上限保护"))}">
+        <span class="fa-dim">${translate("时长 s")}</span>
+        <input id="crl-msf-duration" class="dbg-input mono" type="text" spellcheck="false" value="10">
+        <button type="button" class="as-btn" id="crl-msf-start" ${adminOk ? "" : "disabled"} data-tip="${esc(translate("已泄漏的池页到重启前不会回收"))}">${translate("开始泄漏")}</button>
+        <button type="button" class="as-btn" id="crl-msf-stop" disabled>${translate("停止")}</button>`;
+      wireLeak();
+    }
+
+    function renderStatus(s) {
+      const stopBtn = leakLine.querySelector("#crl-msf-stop");
+      if (stopBtn) stopBtn.disabled = !s.leakRunning;
+      statusEl.textContent = s.leakRunning
+        ? `${translate("运行中")} · ${esc(mb(s.leakBytes))}`
+        : (s.leakBytes > 0 ? `${translate("停止")} · ${esc(mb(s.leakBytes))}` : "");
+    }
+
+    async function poll() {
+      if (!el.isConnected) return;
+      try {
+        const s = await apiGet("/api/crashlab/mosfault");
+        renderStatus(s);
+        if (s.leakRunning) pollTimer = window.setTimeout(poll, 2000);
+        refreshPool(true);
+      } catch { /* transient */ }
+    }
+
+    function wireLeak() {
+      const startBtn = leakLine.querySelector("#crl-msf-start");
+      const stopBtn = leakLine.querySelector("#crl-msf-stop");
+      if (!startBtn) return;
+      armConfirm(startBtn, async () => {
+        startBtn.disabled = true;
+        try {
+          const s = await apiPost("/api/crashlab/mosfault/leak", {
+            kind: Number(leakLine.querySelector('input[name="crl-msf-kind"]:checked').value),
+            rate_kb_s: Number(leakLine.querySelector("#crl-msf-rate").value) || 64,
+            duration_s: Number(leakLine.querySelector("#crl-msf-duration").value) || 10,
+          });
+          renderStatus(s);
+          if (s.leakRunning) pollTimer = window.setTimeout(poll, 2000);
+          refreshPool(true);
+        } catch (e) {
+          statusEl.textContent = errText(e);
+        }
+        startBtn.disabled = false;
+      });
+      stopBtn.addEventListener("click", async () => {
+        stopBtn.disabled = true;
+        window.clearTimeout(pollTimer);
+        try { renderStatus(await apiPost("/api/crashlab/mosfault/leak-stop", {})); } catch { /* */ }
+      });
+    }
+
+    (async () => {
+      out.innerHTML = `<span class="fa-dim">…</span>`;
+      try { render(await apiGet("/api/crashlab/mosfault")); }
+      catch (e) { out.innerHTML = `<span class="fa-dim">${esc(errText(e))}</span>`; }
+    })();
+  }
+
   renderDump();
   renderNmf();
   renderPool();
+  renderMosfault();
   renderTrigger();
 }

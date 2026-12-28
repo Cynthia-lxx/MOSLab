@@ -12,7 +12,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from moslab.core import crashdump, nmfwrap
+from moslab.core import crashdump, mosfault, nmfwrap
 from moslab.core.elevate import is_admin
 from moslab.core.errors import MoslabError
 
@@ -105,3 +105,83 @@ def nmf_hang(body: TriggerBody) -> dict:
     if not is_admin():
         raise MoslabError("not_elevated", "hang needs an admin token")
     return nmfwrap.run_hang(body.type)
+
+
+# ---- mosfault (self-developed driver channel) ----
+# The leak rate is capped here as the incident-nmf-leak.md guard: the server
+# side refuses anything beyond 64 MB/s so a runaway request can never drain
+# the pool at arbitrary speed. Longer/dangerous runs stay a manual decision
+# for the user inside these bounds.
+
+MOSF_RATE_CAP_KBS = 65536
+
+
+class MosfLeakBody(BaseModel):
+    kind: int          # 1 = paged, 2 = nonpaged
+    rate_kb_s: int
+    duration_s: int    # 0 = until stopped
+
+
+@router.get("/mosfault")
+def mosf_state() -> dict:
+    return mosfault.state()
+
+
+@router.post("/mosfault/install")
+def mosf_install() -> dict:
+    if not is_admin():
+        raise MoslabError("not_elevated", "installing a kernel service needs an admin token")
+    return mosfault.install()
+
+
+@router.post("/mosfault/remove")
+def mosf_remove() -> dict:
+    if not is_admin():
+        raise MoslabError("not_elevated", "removing a kernel service needs an admin token")
+    return mosfault.remove()
+
+
+@router.post("/mosfault/leak")
+def mosf_leak(body: MosfLeakBody) -> dict:
+    if not is_admin():
+        raise MoslabError("not_elevated", "the driver requires an admin token")
+    if body.kind not in (1, 2):
+        raise MoslabError("bad_leak_kind", "leak kind is 1 (paged) or 2 (nonpaged)",
+                          {"kind": body.kind})
+    if body.rate_kb_s > MOSF_RATE_CAP_KBS:
+        raise MoslabError("rate_capped", f"rate is capped at {MOSF_RATE_CAP_KBS} KB/s",
+                          {"rate_kb_s": body.rate_kb_s, "cap": MOSF_RATE_CAP_KBS})
+    return mosfault.leak_start(body.kind, body.rate_kb_s, body.duration_s)
+
+
+@router.post("/mosfault/leak-stop")
+def mosf_leak_stop() -> dict:
+    return mosfault.leak_stop()
+
+
+@router.post("/mosfault/crash")
+def mosf_crash(body: TriggerBody) -> dict:
+    if not body.confirm:
+        raise MoslabError("confirm_missing", "crash needs confirm=true after arming")
+    if not is_admin():
+        raise MoslabError("not_elevated", "the driver requires an admin token")
+    return mosfault.crash_builtin(body.type)
+
+
+@router.post("/mosfault/hang")
+def mosf_hang(body: TriggerBody) -> dict:
+    if not body.confirm:
+        raise MoslabError("confirm_missing", "hang needs confirm=true after arming")
+    if not is_admin():
+        raise MoslabError("not_elevated", "the driver requires an admin token")
+    return mosfault.hang(body.type)
+
+
+@router.get("/mosfault/hang-proc")
+def mosf_hang_proc() -> dict:
+    return mosfault.hang_child_status()
+
+
+@router.post("/mosfault/hang-kill")
+def mosf_hang_kill() -> dict:
+    return mosfault.hang_child_kill()

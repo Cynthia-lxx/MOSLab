@@ -105,3 +105,55 @@ def test_nmf_hang_type_whitelist():
     with pytest.raises(MoslabError) as ei:
         nmfwrap.run_hang(7)
     assert ei.value.code == "bad_hang_type"
+
+
+# ---- mosfault (own driver channel; validation paths only, nothing executes) ----
+
+def test_mosfault_state_shape():
+    """state() works unelevated and without the driver loaded."""
+    from moslab.core import mosfault
+    s = mosfault.state()
+    assert set(s) >= {"sys_found", "testsigning", "service", "device"}
+    assert isinstance(s["testsigning"], bool)
+    assert s["device"] in (True, False)
+
+
+def test_mosfault_crash_type_whitelist():
+    from moslab.core import mosfault
+    with pytest.raises(MoslabError) as ei:
+        mosfault.crash_builtin(99)
+    assert ei.value.code == "bad_crash_type"
+
+
+def test_mosfault_hang_type_whitelist():
+    from moslab.core import mosfault
+    with pytest.raises(MoslabError) as ei:
+        mosfault.hang(7)
+    assert ei.value.code == "bad_hang_type"
+
+
+def test_mosfault_leak_needs_device():
+    """Without the driver loaded the only failure is the device being absent —
+    no code path here can start a real leak (incident-nmf-leak.md guard)."""
+    from moslab.core import mosfault
+    with pytest.raises(MoslabError) as ei:
+        mosfault.leak_start(1, 64, 10)
+    assert ei.value.code == "device_open_failed"
+
+
+def test_mosfault_crash_code_whitelist():
+    from moslab.core import mosfault
+    with pytest.raises(MoslabError) as ei:
+        mosfault.crash_code(0)
+    assert ei.value.code == "bad_crash_type"
+    with pytest.raises(MoslabError) as ei:
+        mosfault.crash_code(0x10000)
+    assert ei.value.code == "bad_crash_type"
+
+
+def test_nmf_rate_guard_applies_to_real_tool():
+    """nmfwrap.start_leak rate validation runs BEFORE any process spawn
+    (the guard that was missing in the incident)."""
+    with pytest.raises(MoslabError) as ei:
+        nmfwrap.start_leak(1, "", 10)
+    assert ei.value.code == "bad_rate"
