@@ -150,7 +150,7 @@ export async function mount(el) {
     let poolTimer = 0;
 
     function leakControls(nmf, admin) {
-      const ok = nmf.found && admin;
+      const ok = nmf.found && admin && !nmf.cli_broken;
       return `
         <div class="crl-leak-line">
           <label class="crl-radio"><input type="radio" name="crl-leak-kind" value="1" checked><span>${translate("分页池")}</span></label>
@@ -163,7 +163,9 @@ export async function mount(el) {
           <button type="button" class="as-btn" id="crl-leak-stop" disabled>${translate("停止")}</button>
         </div>
         <div class="crl-leak-status mono" id="crl-leak-status"></div>
-        ${ok ? "" : `<div class="fa-dim">${admin ? translate("未找到 notmyfaultc.exe，安装 NotMyFault 后填写目录") : translate("需要管理员令牌与 NotMyFault")}</div>`}`;
+        ${ok ? "" : `<div class="fa-dim">${nmf.cli_broken
+          ? translate("该控制台版本的触发功能损坏，换用 4.5 或更早版本的命令行工具")
+          : admin ? translate("未找到 notmyfaultc.exe，安装 NotMyFault 后填写目录") : translate("需要管理员令牌与 NotMyFault")}</div>`}`;
     }
 
     async function render(nmf) {
@@ -301,6 +303,7 @@ export async function mount(el) {
           <label class="crl-radio"><input type="radio" name="crl-be" value="mosf" data-tip="${esc(translate("需测试签名（Secure Boot 开启时受阻），配置入口在设置页驱动环境"))}"><span>${translate("自研驱动")}</span></label>
           <span class="fa-dim" id="crl-be-note"></span>
         </div>
+        ${nmf.cli_broken ? `<div class="crl-warn">${esc(translate("该控制台版本的触发功能损坏，换用 4.5 或更早版本的命令行工具"))}</div>` : ""}
         <div class="crl-warn">${esc(translate("执行后机器立即蓝屏转储，未保存的工作全部丢失"))}</div>
         <div class="crl-radiogrid">${radios("crl-crash-type", CRASH_TYPES)}</div>
         <div class="crl-actions">
@@ -345,12 +348,16 @@ export async function mount(el) {
       const beNote = out.querySelector("#crl-be-note");
       const crashRun = out.querySelector("#crl-crash-run");
       const crashNote = out.querySelector("#crl-crash-note");
+      const hangRun = out.querySelector("#crl-hang-run");
 
       function updateGate() {
         const be = out.querySelector('input[name="crl-be"]:checked').value;
-        const nmfOk = be === "nmf" ? nmf.found : true;
+        const nmfOk = be === "nmf" ? nmf.found && !nmf.cli_broken : true;
         crashRun.disabled = !admin || !nmfOk;
-        crashNote.textContent = admin && !nmfOk ? translate("NotMyFault 未找到") : "";
+        hangRun.disabled = !admin || !nmfOk;
+        crashNote.textContent = admin && !nmfOk
+          ? (nmf.cli_broken ? translate("该控制台版本的触发功能损坏") : translate("NotMyFault 未找到"))
+          : "";
         beNote.textContent = be === "mosf" ? translate("安全类型 1-8，其余类型仅 NotMyFault 提供") : "";
         out.querySelectorAll('input[name="crl-crash-type"]').forEach((r) => {
           if (Number(r.value) > 8) r.disabled = be === "mosf";

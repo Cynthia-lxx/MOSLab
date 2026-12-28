@@ -2755,6 +2755,8 @@ const DICTS = {
     "开始泄漏": "Start leak",
     "未找到 notmyfaultc.exe，安装 NotMyFault 后填写目录": "notmyfaultc.exe not found, install NotMyFault and fill in its directory",
     "需要管理员令牌与 NotMyFault": "Needs an admin token and NotMyFault",
+    "该控制台版本的触发功能损坏，换用 4.5 或更早版本的命令行工具": "This console build has broken trigger functions, use a 4.5 or earlier command line version",
+    "该控制台版本的触发功能损坏": "This console build has broken trigger functions",
     "退出码": "Exit code",
     "池标记": "Pool tags",
     "泄漏运行时每 2s 自动刷新": "Auto-refreshes every 2s while a leak runs",

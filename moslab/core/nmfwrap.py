@@ -122,8 +122,26 @@ def detect() -> dict[str, Any]:
     out: dict[str, Any] = {"found": bool(path)}
     if path:
         out["path"] = path
-        out["version"] = _version_fields(path).get("FileVersion", "")
+        ver = _version_fields(path).get("FileVersion", "")
+        out["version"] = ver
+        # the 4.6 Rust rewrite regressed the console tool: crash / hang / leak
+        # always print usage and exit (observed here regardless of elevation,
+        # matches the 2026-09 Microsoft Q&A report); only /getdumptype works
+        major, minor = _ver_tuple(ver)
+        out["cli_broken"] = bool(major and (major, minor) >= (4, 6))
     return out
+
+
+def _ver_tuple(ver: str) -> tuple[int, int]:
+    parts = []
+    for chunk in ver.split("."):
+        if chunk.isdigit():
+            parts.append(int(chunk))
+        else:
+            break
+    while len(parts) < 2:
+        parts.append(0)
+    return (parts[0], parts[1]) if len(parts) >= 2 else (0, 0)
 
 
 def _require_exe() -> str:
