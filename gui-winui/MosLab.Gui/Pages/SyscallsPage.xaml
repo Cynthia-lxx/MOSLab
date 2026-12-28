@@ -12,13 +12,13 @@
     </Grid.RowDefinitions>
 
     <!-- page head -->
-    <TextBlock Text="系统调用" FontSize="24" FontWeight="Bold" />
+    <TextBlock Text="Syscalls" FontSize="24" FontWeight="Bold" />
 
     <!-- tab strip + panes (panes are registered in code-behind) -->
     <controls:PageTabs Grid.Row="1" x:Name="Tabs">
 
       <!-- ================= invoke console ================= -->
-      <Grid x:Name="InvokeView" controls:PageTabs.Title="调用台"
+      <Grid x:Name="InvokeView" controls:PageTabs.Title="Invoke"
             controls:PageTabs.TabTag="invoke" controls:PageTabs.Selected="True"
             ColumnSpacing="12">
         <Grid.ColumnDefinitions>
@@ -39,7 +39,7 @@
       </Grid>
 
       <!-- ================= export census ================= -->
-      <Grid x:Name="ExportsView" controls:PageTabs.Title="ntdll 导出普查"
+      <Grid x:Name="ExportsView" controls:PageTabs.Title="ntdll exports"
             controls:PageTabs.TabTag="exports" RowSpacing="8">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -52,7 +52,7 @@
             <ColumnDefinition Width="300" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBox x:Name="SearchBox" PlaceholderText="按名称过滤…" />
+          <TextBox x:Name="SearchBox" PlaceholderText="Filter by name…" />
           <controls:ChipBar Grid.Column="1" x:Name="Chips" />
         </Grid>
 
@@ -61,7 +61,7 @@
       </Grid>
 
       <!-- ================= mapping ================= -->
-      <Grid x:Name="MappingView" controls:PageTabs.Title="对照"
+      <Grid x:Name="MappingView" controls:PageTabs.Title="Mapping"
             controls:PageTabs.TabTag="mapping" RowSpacing="10">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />

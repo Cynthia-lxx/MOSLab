@@ -18,21 +18,21 @@
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
       <StackPanel Spacing="2">
-        <TextBlock Text="地址空间" FontSize="24" FontWeight="Bold" />
+        <TextBlock Text="Address Space" FontSize="24" FontWeight="Bold" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                   HorizontalAlignment="Right" VerticalAlignment="Top">
         <ComboBox x:Name="ProcessCombo" Width="260" DisplayMemberPath="Label"
                   SelectionChanged="ProcessCombo_SelectionChanged" />
-        <Button Content="刷新" Click="Refresh_Click">
+        <Button Content="Refresh" Click="Refresh_Click">
           <ToolTipService.ToolTip>
-            <ToolTip Content="重新加载进程列表与当前进程的区域数据" />
+            <ToolTip Content="Reload the process list and the current process regions" />
           </ToolTipService.ToolTip>
         </Button>
-        <ToggleButton x:Name="AutoRefresh" Content="自动刷新" Checked="AutoRefresh_Changed"
+        <ToggleButton x:Name="AutoRefresh" Content="Auto refresh" Checked="AutoRefresh_Changed"
                       Unchecked="AutoRefresh_Changed">
           <ToolTipService.ToolTip>
-            <ToolTip Content="每 3 秒自动刷新汇总与区域表" />
+            <ToolTip Content="Refresh summary and region table every 3 seconds" />
           </ToolTipService.ToolTip>
         </ToggleButton>
         <ProgressRing x:Name="Busy" Width="22" Height="22" IsActive="False" />
@@ -57,7 +57,7 @@
 
         <Grid Grid.Row="1">
           <controls:StringTable x:Name="RegionTable" />
-          <TextBlock x:Name="RegionEmpty" Text="先选择目标进程，再查看区域表"
+          <TextBlock x:Name="RegionEmpty" Text="Select a target process to list regions"
                      Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Grid>
       </Grid>
@@ -66,7 +66,7 @@
       <controls:PageTabs Grid.Column="1" x:Name="Inspector">
 
         <!-- hex -->
-        <Grid x:Name="HexPane" controls:PageTabs.Title="内容预览"
+        <Grid x:Name="HexPane" controls:PageTabs.Title="Preview"
               controls:PageTabs.TabTag="hex" controls:PageTabs.Selected="True" RowSpacing="8">
           <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -76,50 +76,50 @@
                         HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
             <TextBlock x:Name="HexText" FontFamily="Cascadia Code, Consolas" FontSize="12"
                        IsTextSelectionEnabled="True" TextWrapping="NoWrap"
-                       Text="点击左侧可读区域查看内容预览" Opacity="0.6" />
+                       Text="Click a readable region on the left" Opacity="0.6" />
           </ScrollViewer>
           <TextBlock Grid.Row="1" x:Name="HexMeta" FontSize="11" Opacity="0.5" />
         </Grid>
 
         <!-- disasm -->
-        <Grid x:Name="DisasmPane" controls:PageTabs.Title="反汇编"
+        <Grid x:Name="DisasmPane" controls:PageTabs.Title="Disassembly"
               controls:PageTabs.TabTag="disasm" RowSpacing="8">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="采样字节" VerticalAlignment="Center" Opacity="0.7" />
+            <TextBlock Text="Bytes" VerticalAlignment="Center" Opacity="0.7" />
             <NumberBox x:Name="DisasmBytes" Value="256" Minimum="16" Maximum="65536"
                        SpinButtonPlacementMode="Compact" Width="120" />
-            <Button x:Name="DisasmGo" Content="反汇编" Click="DisasmGo_Click" />
+            <Button x:Name="DisasmGo" Content="Disassemble" Click="DisasmGo_Click" />
           </StackPanel>
           <controls:StringTable Grid.Row="1" x:Name="DisasmTable" />
         </Grid>
 
         <!-- strings -->
-        <Grid x:Name="StringsPane" controls:PageTabs.Title="字符串"
+        <Grid x:Name="StringsPane" controls:PageTabs.Title="Strings"
               controls:PageTabs.TabTag="strings" RowSpacing="8">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="最小长度" VerticalAlignment="Center" Opacity="0.7" />
+            <TextBlock Text="Min length" VerticalAlignment="Center" Opacity="0.7" />
             <NumberBox x:Name="StringsMinLen" Value="5" Minimum="2" Maximum="256"
                        SpinButtonPlacementMode="Compact" Width="100" />
             <CheckBox x:Name="EncAscii" Content="ASCII" IsChecked="True" />
             <CheckBox x:Name="EncUtf8" Content="UTF-8" IsChecked="True" />
             <CheckBox x:Name="EncUtf16Le" Content="UTF-16LE" IsChecked="True" />
-            <Button x:Name="StringsGo" Content="扫描" Click="StringsGo_Click" />
+            <Button x:Name="StringsGo" Content="Scan" Click="StringsGo_Click" />
           </StackPanel>
           <controls:StringTable Grid.Row="1" x:Name="StringsTable" />
         </Grid>
 
         <!-- marks -->
-        <StackPanel x:Name="MarksPane" controls:PageTabs.Title="书签"
+        <StackPanel x:Name="MarksPane" controls:PageTabs.Title="Bookmarks"
                     controls:PageTabs.TabTag="marks">
-          <TextBlock Text="尚未加入书签。" Opacity="0.6" />
+          <TextBlock Text="No bookmarks yet." Opacity="0.6" />
         </StackPanel>
       </controls:PageTabs>
     </Grid>

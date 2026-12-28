@@ -31,29 +31,29 @@ public sealed partial class AddrspacePage : Page
 
         RegionTable.SetColumns(new[]
         {
-            new TableColumn { Header = "基址", Width = "105", Mono = true },
-            new TableColumn { Header = "大小", Width = "62" },
-            new TableColumn { Header = "状态", Width = "62", Pill = true },
-            new TableColumn { Header = "保护", Width = "92", Pill = true },
-            new TableColumn { Header = "类型", Width = "52" },
-            new TableColumn { Header = "映射", Width = "*", Mono = true },
+            new TableColumn { Header = "Base", Width = "105", Mono = true },
+            new TableColumn { Header = "Size", Width = "62" },
+            new TableColumn { Header = "State", Width = "62", Pill = true },
+            new TableColumn { Header = "Protect", Width = "92", Pill = true },
+            new TableColumn { Header = "Type", Width = "52" },
+            new TableColumn { Header = "Mapping", Width = "*", Mono = true },
         }, clickEnabled: true);
         RegionTable.RowClick += RegionRow_Click;
 
         DisasmTable.SetColumns(new[]
         {
-            new TableColumn { Header = "地址", Width = "110", Mono = true },
-            new TableColumn { Header = "字节", Width = "110", Mono = true },
-            new TableColumn { Header = "助记符", Width = "90", Mono = true },
-            new TableColumn { Header = "操作数", Width = "*", Mono = true },
+            new TableColumn { Header = "Address", Width = "110", Mono = true },
+            new TableColumn { Header = "Bytes", Width = "110", Mono = true },
+            new TableColumn { Header = "Mnemonic", Width = "90", Mono = true },
+            new TableColumn { Header = "Operands", Width = "*", Mono = true },
         });
 
         StringsTable.SetColumns(new[]
         {
-            new TableColumn { Header = "偏移", Width = "70", Mono = true },
-            new TableColumn { Header = "长度", Width = "50", Mono = true },
-            new TableColumn { Header = "编码", Width = "70", Mono = true },
-            new TableColumn { Header = "内容", Width = "*", Mono = true },
+            new TableColumn { Header = "Offset", Width = "70", Mono = true },
+            new TableColumn { Header = "Length", Width = "50", Mono = true },
+            new TableColumn { Header = "Encoding", Width = "70", Mono = true },
+            new TableColumn { Header = "Content", Width = "*", Mono = true },
         });
 
         Loaded += async (_, _) => await LoadProcessesAsync();
@@ -206,24 +206,24 @@ public sealed partial class AddrspacePage : Page
             var sysCard = new KvCard();
             sysCard.AddRows(new[]
             {
-                ("系统内存负载", $"{(s.TryGetProperty("memory_load", out var ml) ? ml.GetInt32() : 0)}%"),
-                ("可用物理内存", $"{(s.TryGetProperty("avail_phys", out var ap) ? ap.GetString() ?? "" : "")} / " +
+                ("Memory load", $"{(s.TryGetProperty("memory_load", out var ml) ? ml.GetInt32() : 0)}%"),
+                ("Available physical", $"{(s.TryGetProperty("avail_phys", out var ap) ? ap.GetString() ?? "" : "")} / " +
                                 $"{(s.TryGetProperty("total_phys", out var tp) ? tp.GetString() ?? "" : "")}"),
             });
             SummaryPanel.Children.Add(sysCard);
 
             var targetCard = new KvCard(
                 s.GetProperty("name").GetString() ?? "",
-                s.TryGetProperty("self", out var sf) && sf.GetBoolean() ? "本进程" : $"PID {s.GetProperty("pid").GetInt32()}");
+                s.TryGetProperty("self", out var sf) && sf.GetBoolean() ? "self" : $"PID {s.GetProperty("pid").GetInt32()}");
             var ws = s.TryGetProperty("working_set_mb", out var wse) && wse.ValueKind == JsonValueKind.Number
                 ? wse.GetDouble() : (double?)null;
             targetCard.AddRows(new[]
             {
-                ("工作集", ws is null ? "—" : $"{ws:0.#} MB"),
-                ("模块", s.TryGetProperty("modules", out var mo) ? mo.GetInt32().ToString() : "0"),
-                ("区域总数", s.TryGetProperty("regions_total", out var rt) ? rt.GetInt32().ToString() : "0"),
+                ("Working set", ws is null ? "—" : $"{ws:0.#} MB"),
+                ("Modules", s.TryGetProperty("modules", out var mo) ? mo.GetInt32().ToString() : "0"),
+                ("Regions", s.TryGetProperty("regions_total", out var rt) ? rt.GetInt32().ToString() : "0"),
             });
-            targetCard.AddTwinRows("按状态", DictToRows("by_state"), "按类型", DictToRows("by_type"));
+            targetCard.AddTwinRows("By state", DictToRows("by_state"), "By type", DictToRows("by_type"));
             SummaryPanel.Children.Add(targetCard);
         }
         catch (Exception ex)
@@ -302,7 +302,7 @@ public sealed partial class AddrspacePage : Page
                 $"api/addrspace/hex?pid={_current.Pid}&addr={Uri.EscapeDataString(region.Base)}&length=128");
             var root = doc.RootElement;
             HexText.Opacity = 1;
-            HexText.Text = root.GetProperty("hex").GetString() + "\n" + root.GetProperty("ascii").GetString();
+            HexText.Text = FormatHexDump(root);
             HexMeta.Text =
                 $"{root.GetProperty("addr").GetString()}  ·  {root.GetProperty("len").GetInt32()} bytes  ·  " +
                 $"printable {root.GetProperty("printable_ratio").GetDouble()}";
@@ -311,6 +311,31 @@ public sealed partial class AddrspacePage : Page
         {
             HexText.Text = "hex failed: " + ex.Message;
         }
+    }
+
+    // Web as-hexline layout: 12-digit offset, 8 bytes per row, hex column
+    // (23 chars) then ascii column, non-printables as dots.
+    private static string FormatHexDump(JsonElement root)
+    {
+        var bytes = (root.GetProperty("hex").GetString() ?? "")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var addr = root.GetProperty("addr").GetString() ?? "0";
+        long.TryParse(addr.StartsWith("0x") ? addr[2..] : addr,
+            System.Globalization.NumberStyles.HexNumber, null, out var baseAddr);
+
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < bytes.Length; i += 8)
+        {
+            var line = new string[Math.Min(8, bytes.Length - i)];
+            Array.Copy(bytes, i, line, 0, line.Length);
+            var asc = string.Concat(line.Select(h =>
+            {
+                var b = byte.Parse(h, System.Globalization.NumberStyles.HexNumber);
+                return b >= 32 && b < 127 ? (char)b : '.';
+            }));
+            sb.AppendLine($"{baseAddr + i:x12}  {string.Join(" ", line),-23}  {asc}");
+        }
+        return sb.ToString();
     }
 
     private async void DisasmGo_Click(object sender, RoutedEventArgs e)

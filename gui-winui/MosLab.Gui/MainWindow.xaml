@@ -24,116 +24,116 @@
     </NavigationView.PaneHeader>
 
     <NavigationView.MenuItems>
-      <!-- 基础 -->
-      <NavigationViewItem Content="基础" IsExpanded="True" SelectsOnInvoked="False">
+      <!-- basics -->
+      <NavigationViewItem Content="Basics" IsExpanded="True" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE957;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem x:Name="NavSyscalls" Content="系统调用" Tag="syscalls" IsSelected="True" />
+          <NavigationViewItem x:Name="NavSyscalls" Content="Syscalls" Tag="syscalls" IsSelected="True" />
           <NavigationViewItem Content="Shell" IsEnabled="False" />
           <NavigationViewItem Content="Win32 API" IsEnabled="False" />
-          <NavigationViewItem x:Name="NavAddrspace" Content="地址空间" Tag="addrspace" />
-          <NavigationViewItem Content="PE 文件" IsEnabled="False" />
+          <NavigationViewItem x:Name="NavAddrspace" Content="Address Space" Tag="addrspace" />
+          <NavigationViewItem Content="PE Files" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 进程与线程 -->
-      <NavigationViewItem Content="进程与线程" SelectsOnInvoked="False">
+      <!-- processes & threads -->
+      <NavigationViewItem Content="Processes &amp; Threads" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE8D3;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="进程" IsEnabled="False" />
-          <NavigationViewItem Content="同步对象" IsEnabled="False" />
-          <NavigationViewItem Content="调度" IsEnabled="False" />
+          <NavigationViewItem Content="Processes" IsEnabled="False" />
+          <NavigationViewItem Content="Sync Objects" IsEnabled="False" />
+          <NavigationViewItem Content="Scheduling" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 内存管理 -->
-      <NavigationViewItem Content="内存管理" SelectsOnInvoked="False">
+      <!-- memory management -->
+      <NavigationViewItem Content="Memory Management" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE950;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="工作集检视" IsEnabled="False" />
-          <NavigationViewItem Content="工作集实验台" IsEnabled="False" />
-          <NavigationViewItem Content="共享与映射" IsEnabled="False" />
-          <NavigationViewItem Content="虚拟内存" IsEnabled="False" />
+          <NavigationViewItem Content="Working Set" IsEnabled="False" />
+          <NavigationViewItem Content="Working-Set Lab" IsEnabled="False" />
+          <NavigationViewItem Content="Shared Memory" IsEnabled="False" />
+          <NavigationViewItem Content="Virtual Memory" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 文件系统 -->
-      <NavigationViewItem Content="文件系统" SelectsOnInvoked="False">
+      <!-- file system -->
+      <NavigationViewItem Content="File System" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE8B7;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="文件档案" IsEnabled="False" />
-          <NavigationViewItem Content="目录与路径" IsEnabled="False" />
-          <NavigationViewItem Content="变更日志" IsEnabled="False" />
-          <NavigationViewItem Content="卷与性能" IsEnabled="False" />
+          <NavigationViewItem Content="File Dossier" IsEnabled="False" />
+          <NavigationViewItem Content="Directories &amp; Paths" IsEnabled="False" />
+          <NavigationViewItem Content="Change Log" IsEnabled="False" />
+          <NavigationViewItem Content="Volumes and I/O" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- I/O -->
+      <!-- i/o -->
       <NavigationViewItem Content="I/O" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE770;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="时钟与定时" IsEnabled="False" />
-          <NavigationViewItem Content="设备与驱动" IsEnabled="False" />
-          <NavigationViewItem Content="盘与健康" IsEnabled="False" />
-          <NavigationViewItem Content="输入与显示" IsEnabled="False" />
-          <NavigationViewItem Content="电源管理" IsEnabled="False" />
+          <NavigationViewItem Content="Clocks &amp; Timers" IsEnabled="False" />
+          <NavigationViewItem Content="Devices &amp; Drivers" IsEnabled="False" />
+          <NavigationViewItem Content="Disks &amp; Health" IsEnabled="False" />
+          <NavigationViewItem Content="Input &amp; Display" IsEnabled="False" />
+          <NavigationViewItem Content="Power" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 死锁 -->
-      <NavigationViewItem Content="死锁" SelectsOnInvoked="False">
+      <!-- deadlock -->
+      <NavigationViewItem Content="Deadlock" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE8D3;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="死锁实验台" IsEnabled="False" />
+          <NavigationViewItem Content="Deadlock Lab" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 工具 -->
-      <NavigationViewItem Content="工具" SelectsOnInvoked="False">
+      <!-- tools -->
+      <NavigationViewItem Content="Tools" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE90F;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="崩溃实验室" IsEnabled="False" />
+          <NavigationViewItem Content="Crash Lab" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 模拟 -->
-      <NavigationViewItem Content="模拟" SelectsOnInvoked="False">
+      <!-- simulations -->
+      <NavigationViewItem Content="Simulations" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE9D9;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="页面置换" IsEnabled="False" />
-          <NavigationViewItem Content="分配器实验室" IsEnabled="False" />
-          <NavigationViewItem Content="分配结构实验室" IsEnabled="False" />
-          <NavigationViewItem Content="FAT 文件系统实验室" IsEnabled="False" />
-          <NavigationViewItem Content="磁盘臂调度" IsEnabled="False" />
-          <NavigationViewItem Content="安全状态与银行家" IsEnabled="False" />
-          <NavigationViewItem Content="计算器" IsEnabled="False" />
+          <NavigationViewItem Content="Page Replacement" IsEnabled="False" />
+          <NavigationViewItem Content="Allocator Lab" IsEnabled="False" />
+          <NavigationViewItem Content="Allocation Layouts" IsEnabled="False" />
+          <NavigationViewItem Content="FAT Lab" IsEnabled="False" />
+          <NavigationViewItem Content="Disk-Arm Scheduling" IsEnabled="False" />
+          <NavigationViewItem Content="Safe State &amp; Banker" IsEnabled="False" />
+          <NavigationViewItem Content="Calculator" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
 
-      <!-- 设置 -->
-      <NavigationViewItem Content="设置" SelectsOnInvoked="False">
+      <!-- settings -->
+      <NavigationViewItem Content="Settings" SelectsOnInvoked="False">
         <NavigationViewItem.Icon>
           <FontIcon Glyph="&#xE713;" />
         </NavigationViewItem.Icon>
         <NavigationViewItem.MenuItems>
-          <NavigationViewItem Content="运行参数" IsEnabled="False" />
-          <NavigationViewItem Content="外观" IsEnabled="False" />
+          <NavigationViewItem Content="Runtime" IsEnabled="False" />
+          <NavigationViewItem Content="Appearance" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
       </NavigationViewItem>
     </NavigationView.MenuItems>

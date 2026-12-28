@@ -20,14 +20,14 @@ public sealed partial class SyscallsPage : Page
 
     private static readonly Dictionary<string, string> CategoryLabels = new()
     {
-        ["process"] = "进程", ["memory"] = "内存", ["file"] = "文件",
-        ["system"] = "系统", ["misc"] = "杂项",
+        ["process"] = "Process", ["memory"] = "Memory", ["file"] = "File",
+        ["system"] = "System", ["misc"] = "Misc",
     };
 
     private static readonly (string Key, string Label)[] ChipOrder =
     {
-        ("", "全部"), ("nt", "Nt*"), ("zw", "Zw*"), ("win32k", "NtUser/Gdi"),
-        ("rtl", "Rtl*"), ("ldr", "Ldr*"), ("other", "其他"),
+        ("", "All"), ("nt", "Nt*"), ("zw", "Zw*"), ("win32k", "NtUser/Gdi"),
+        ("rtl", "Rtl*"), ("ldr", "Ldr*"), ("other", "Other"),
     };
 
     private static readonly MappingRow[] Mapping =
@@ -70,11 +70,11 @@ public sealed partial class SyscallsPage : Page
 
         ExportTable.SetColumns(new[]
         {
-            new TableColumn { Header = "符号", Width = "3*", Mono = true },
-            new TableColumn { Header = "类别", Width = "110" },
+            new TableColumn { Header = "Symbol", Width = "3*", Mono = true },
+            new TableColumn { Header = "Category", Width = "110" },
             new TableColumn { Header = "Ordinal", Width = "80" },
             new TableColumn { Header = "RVA", Width = "110", Mono = true },
-            new TableColumn { Header = "转发", Width = "3*", Mono = true },
+            new TableColumn { Header = "Forwarder", Width = "3*", Mono = true },
         }, clickEnabled: true);
         ExportTable.RowClick += ExportRow_Click;
 
@@ -277,7 +277,7 @@ public sealed partial class SyscallsPage : Page
         _argBoxes.Clear();
         if (_selected is null)
         {
-            InvokeDetail.Children.Add(new TextBlock { Text = "从左侧选择一个调用。", Opacity = 0.6 });
+            InvokeDetail.Children.Add(new TextBlock { Text = "Select a call on the left.", Opacity = 0.6 });
             return;
         }
         var c = _selected;
@@ -295,7 +295,7 @@ public sealed partial class SyscallsPage : Page
             c.Layer == "nt" ? "Native API (ntdll)" : "Win32 API (kernel32)",
             accent: false));
         head.Children.Add(Badge(
-            c.Risk == "effect" ? "有副作用" : "只读",
+            c.Risk == "effect" ? "Effect" : "Read-only",
             accent: c.Risk == "effect"));
         InvokeDetail.Children.Add(head);
 
@@ -308,9 +308,9 @@ public sealed partial class SyscallsPage : Page
 
         if (!string.IsNullOrEmpty(c.InfoClass) && c.InfoClass != "-")
         {
-            InvokeDetail.Children.Add(KvRow("信息类", c.InfoClass));
+            InvokeDetail.Children.Add(KvRow("Info class", c.InfoClass));
         }
-        InvokeDetail.Children.Add(KvRow("对应", c.Equiv));
+        InvokeDetail.Children.Add(KvRow("Equiv", c.Equiv));
         InvokeDetail.Children.Add(KvRow("UNIX", c.Unix));
 
         if (c.Args.Length > 0)
@@ -338,7 +338,7 @@ public sealed partial class SyscallsPage : Page
         }
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        var runBtn = new Button { Content = "执行" };
+        var runBtn = new Button { Content = "Invoke" };
         runBtn.Click += Run_Click;
         actions.Children.Add(runBtn);
         actions.Children.Add(new TextBlock
@@ -353,7 +353,7 @@ public sealed partial class SyscallsPage : Page
 
         InvokeDetail.Children.Add(new TextBlock
         {
-            Text = "尚无执行结果。",
+            Text = "No result yet.",
             Opacity = 0.6,
             FontFamily = new FontFamily("Cascadia Code, Consolas"),
             FontSize = 12,
@@ -415,7 +415,7 @@ public sealed partial class SyscallsPage : Page
             if (resultText is not null)
             {
                 resultText.Opacity = 1;
-                resultText.Text = "调用失败: " + ex.Message;
+                resultText.Text = "invoke failed: " + ex.Message;
             }
         }
     }
@@ -437,7 +437,7 @@ public sealed partial class SyscallsPage : Page
                 var category = it.GetProperty("category").GetString() ?? "";
                 ExportTable.Rows.Add(new TableRow(
                     it.GetProperty("name").GetString() ?? "",
-                    ChipOrder.Where(c => c.Key == category).Select(c => c.Label).FirstOrDefault() ?? "其他",
+                    ChipOrder.Where(c => c.Key == category).Select(c => c.Label).FirstOrDefault() ?? "Other",
                     it.GetProperty("ordinal").GetInt32().ToString(),
                     it.GetProperty("rva").GetString() ?? "",
                     it.TryGetProperty("forwarder", out var f) && f.ValueKind == JsonValueKind.String
@@ -452,11 +452,11 @@ public sealed partial class SyscallsPage : Page
                         .Where(p => p.Name == c.Key).Select(p => p.Value.GetInt32()).FirstOrDefault()))
                     .ToList(),
                 selectedKey: _category);
-            CensusMeta.Text = $"共 {total} 个导出 · 命中 {matched} 个 · 显示前 {ExportTable.Rows.Count} 个";
+            CensusMeta.Text = $"{total} exports · {matched} matched · showing first {ExportTable.Rows.Count}";
         }
         catch (Exception ex)
         {
-            CensusMeta.Text = "加载失败: " + ex.Message;
+            CensusMeta.Text = "load failed: " + ex.Message;
             SearchBox.PlaceholderText = "API failed: " + ex.Message;
         }
     }
