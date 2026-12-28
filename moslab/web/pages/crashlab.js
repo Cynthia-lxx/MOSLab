@@ -298,7 +298,7 @@ export async function mount(el) {
       out.innerHTML = `
         <div class="crl-leak-line">
           <label class="crl-radio"><input type="radio" name="crl-be" value="nmf" checked><span>NotMyFault CLI</span></label>
-          <label class="crl-radio"><input type="radio" name="crl-be" value="mosf"><span>${translate("自研驱动")}</span></label>
+          <label class="crl-radio"><input type="radio" name="crl-be" value="mosf" data-tip="${esc(translate("需测试签名（Secure Boot 开启时受阻），配置入口在设置页驱动环境"))}"><span>${translate("自研驱动")}</span></label>
           <span class="fa-dim" id="crl-be-note"></span>
         </div>
         <div class="crl-warn">${esc(translate("执行后机器立即蓝屏转储，未保存的工作全部丢失"))}</div>

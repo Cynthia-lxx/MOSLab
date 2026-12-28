@@ -2790,6 +2790,7 @@ const DICTS = {
     "需要管理员令牌": "Needs an admin token",
     "NotMyFault 未找到": "NotMyFault not found",
     "安全类型 1-8，其余类型仅 NotMyFault 提供": "Safe types 1-8, the rest are NotMyFault only",
+    "需测试签名（Secure Boot 开启时受阻），配置入口在设置页驱动环境": "Needs test signing (blocked while Secure Boot is on), configure in Settings driver environment",
   },
 };
 
