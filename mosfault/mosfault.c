@@ -18,7 +18,7 @@
  * to be resident), guarantee the dump with KeBugCheckEx using matching
  * parameters. The pool tag 'MFLK' displays as MFLK in pool tools.
  */
-#include <wdm.h>
+#include <ntifs.h>
 
 #define MOSFAULT_TYPE 0x8000u
 
@@ -130,12 +130,14 @@ static VOID __declspec(noinline) MosfCrashStackTrash(VOID)
 }
 
 /* type 6: stack overflow -- unbounded recursion */
+#pragma optimize("", off)
 static VOID __declspec(noinline) MosfCrashStackOverflow(ULONG depth)
 {
     volatile ULONGLONG pad[512];
     pad[0] = depth;
     MosfCrashStackOverflow(depth + 1);
 }
+#pragma optimize("", on)
 
 /* type 7: hardcoded breakpoint -- int3 without a debugger */
 static VOID MosfCrashBreakpoint(VOID)
@@ -295,7 +297,9 @@ static VOID MosfFillStatus(PMOSF_VERSION_OUT out)
 static BOOLEAN MosfPrivileged(PIRP irp)
 {
     /* crash / hang / leak need SeShutdownPrivilege (admin token) */
-    return SeSinglePrivilegeCheck(SeShutdownPrivilege, KeGetPreviousMode());
+    UNREFERENCED_PARAMETER(irp);
+    return SeSinglePrivilegeCheck(SeExports->SeShutdownPrivilege,
+                                  ExGetPreviousMode());
 }
 
 static NTSTATUS MosfDispatch(PDEVICE_OBJECT dev, PIRP irp)
@@ -345,15 +349,18 @@ static NTSTATUS MosfDispatch(PDEVICE_OBJECT dev, PIRP irp)
             IoAcquireCancelSpinLock(&cancelIrql);
             IoSetCancelRoutine(irp, MosfCancelHang);
             if (irp->Cancel) {
-                /* cancelled before we could return pending: complete here */
+                /* cancelled before we could pend: complete here, counter
+                 * untouched (cancel routine never ran) */
                 IoSetCancelRoutine(irp, NULL);
                 IoReleaseCancelSpinLock(cancelIrql);
                 irp->IoStatus.Status = STATUS_CANCELLED;
                 IoCompleteRequest(irp, IO_NO_INCREMENT);
                 return STATUS_CANCELLED;
             }
-            IoReleaseCancelSpinLock(cancelIrql);
+            /* increment while holding the cancel spin lock: the cancel
+             * routine decrements, so no lost/underflow window */
             InterlockedIncrement(&g_PendingHangs);
+            IoReleaseCancelSpinLock(cancelIrql);
             return STATUS_PENDING;
         }
         if (*(ULONG *)inBuf == 2) {
