@@ -1,0 +1,10 @@
+# Prana-2 属区（WinUI 3 GUI 客户端）构建产物与本地工具链，不入库
+.dotnet/
+.dotnet-tools/
+bin/
+obj/
+AppPackages/
+*.user
+*.suo
+.vs/
+tools/*.exe
