@@ -6,6 +6,7 @@ The pool-tag parser runs against synthetic buffers for both header variants
 so the layout detection is pinned without needing kernel access.
 """
 import struct
+import time
 
 import pytest
 
@@ -149,6 +150,58 @@ def test_mosfault_crash_code_whitelist():
     with pytest.raises(MoslabError) as ei:
         mosfault.crash_code(0x10000)
     assert ei.value.code == "bad_crash_type"
+
+
+# ---- mosfault setup channel (probes monkeypatched, nothing executes) ----
+
+def test_mosfault_setup_state_shape(monkeypatch):
+    """setup_state() assembles cheap fields live and probes from the cache."""
+    from moslab.core import mosfault
+    monkeypatch.setattr(mosfault, "_cert_trusted",
+                        lambda: {"Root": True, "TrustedPublisher": False})
+    monkeypatch.setattr(mosfault, "_sys_signature", lambda: "NotSigned")
+    mosfault._probes_invalidate()
+    s = mosfault.setup_state()
+    assert set(s) >= {"elevated", "script_found", "sys_found", "testsigning",
+                      "cert_root", "cert_trusted_publisher", "signature",
+                      "setup_running", "setup_result"}
+    assert s["cert_root"] is True and s["cert_trusted_publisher"] is False
+    assert s["signature"] == "NotSigned"
+
+
+def test_mosfault_setup_probe_cache_hit(monkeypatch):
+    """Second read within the TTL does not re-run the PowerShell probes."""
+    from moslab.core import mosfault
+    calls = []
+
+    def fake_probes():
+        calls.append(1)
+        return {"Root": False, "TrustedPublisher": False}, "unknown"
+
+    monkeypatch.setattr(mosfault, "_cert_trusted",
+                        lambda: fake_probes()[0])
+    monkeypatch.setattr(mosfault, "_sys_signature", lambda: fake_probes()[1])
+    mosfault._probes_invalidate()
+    mosfault.setup_state()
+    n = len(calls)
+    mosfault.setup_state()
+    assert len(calls) == n           # cache hit, no new probes
+
+
+def test_mosfault_run_setup_missing_parts(monkeypatch):
+    """run_setup reports missing script/sys inside the worker without any
+    launch: no UAC prompt, no PowerShell, no real side effect."""
+    from moslab.core import mosfault
+    monkeypatch.setattr(mosfault, "setup_script_path", lambda: None)
+    r = mosfault.run_setup()
+    assert r == {"started": True}
+    # worker thread finishes near-instantly on the missing-part branch
+    for _ in range(50):
+        if not mosfault._setup_run["running"]:
+            break
+        time.sleep(0.02)
+    assert mosfault._setup_run["result"] == {"ok": False,
+                                             "error": "missing_script_or_sys"}
 
 
 def test_nmf_rate_guard_applies_to_real_tool():

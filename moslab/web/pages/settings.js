@@ -9,6 +9,9 @@
  * Terminal mirror: SSE (/api/app/logs/stream) pulls ANSI-colored log lines → rendered
  * as colored spans, monospace code font; replays the last 200 lines then appends live.
  * Copy goes through i18n (app.js re-mounts this page on language switch).
+ *
+ * Driver environment panel: per-machine setup for the mosfault kernel driver
+ * (test cert install / driver signing / testsigning) with a one-click UAC run.
  */
 
 import { apiGet, apiSend } from "../api.js";
@@ -97,6 +100,26 @@ export async function mount(el) {
       <div class="dbg-term-wrap" id="set-term-wrap">
         <div class="dbg-term-head">${t("set.term.head")}<span class="live-dot"></span></div>
         <div class="dbg-term" id="set-term"></div>
+      </div>
+    </div>
+    <div class="panel dbg-panel" id="msf-panel">
+      <div class="dbg-row">
+        <div class="dbg-label">${t("set.msf.title")}</div>
+        <div class="dbg-ctl">
+          <span id="msf-chip" class="iv-kbadge iv-k-mem mos-fade"></span>
+          <button id="msf-run" class="dbg-save" data-tip="${t("set.msf.run.tip")}">${t("set.msf.run")}</button>
+        </div>
+      </div>
+      <div class="dbg-row">
+        <div class="dbg-label">${t("set.msf.detail")}</div>
+        <div class="dbg-ctl" id="msf-detail"></div>
+      </div>
+      <div class="dbg-actions">
+        <span id="msf-msg" class="dbg-msg"></span>
+      </div>
+      <div class="dbg-term-wrap" id="msf-log-wrap" style="display:none">
+        <div class="dbg-term-head">${t("set.msf.log")}</div>
+        <div class="dbg-term" id="msf-log"></div>
       </div>
     </div>`;
   el.appendChild(frag);
@@ -207,4 +230,134 @@ export async function mount(el) {
 
   saveBtn.addEventListener("click", save);
   port.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+
+  /* ---- driver environment (mosfault per-machine setup) ---- */
+  const msfChip = frag.querySelector("#msf-chip");
+  const msfRun = frag.querySelector("#msf-run");
+  const msfMsg = frag.querySelector("#msf-msg");
+  const msfDetail = frag.querySelector("#msf-detail");
+  const msfLogWrap = frag.querySelector("#msf-log-wrap");
+  const msfLog = frag.querySelector("#msf-log");
+
+  const motionScale = () => {
+    const v = parseFloat(getComputedStyle(document.documentElement)
+      .getPropertyValue("--motion-scale"));
+    return Number.isFinite(v) ? v : 1;
+  };
+  const fadeIn = (el) => {
+    const dur = Math.round(160 * motionScale());
+    if (dur <= 0 || !el.animate) return;
+    el.animate(
+      [{ opacity: 0.2, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }],
+      { duration: dur, easing: "ease-out" });
+  };
+
+  // fixed DOM, targeted updates only (innerHTML rebuilds would kill transitions)
+  const detailKeys = ["msf.ts", "msf.root", "msf.pub", "msf.sig"];
+  const detailSpans = detailKeys.map((key) => {
+    const wrapEl = document.createElement("span");
+    wrapEl.className = "msf-detail-item";
+    const label = document.createElement("span");
+    label.className = "msf-detail-label";
+    label.textContent = t(key);
+    const badge = document.createElement("span");
+    badge.className = "iv-kbadge iv-k-mem";
+    wrapEl.appendChild(label);
+    wrapEl.appendChild(badge);
+    msfDetail.appendChild(wrapEl);
+    return badge;
+  });
+
+  const setBadge = (el, ok, onText, offText) => {
+    const text = ok ? t(onText) : t(offText);
+    const cls = `iv-kbadge ${ok ? "iv-k-irq" : "iv-k-mem"}`;
+    if (el.textContent !== text || el.className !== cls) {
+      el.textContent = text;
+      el.className = cls;
+      fadeIn(el);
+    }
+  };
+
+  let msfPollTimer = null;
+  function stopMsfPoll() { if (msfPollTimer) { clearInterval(msfPollTimer); msfPollTimer = null; } }
+
+  function renderSetupState(s) {
+    const ready = s.testsigning && s.cert_root && s.cert_trusted_publisher
+      && s.signature === "Valid";
+    const running = s.setup_running;
+    setBadge(msfChip, running ? true : ready,
+      running ? "set.msf.running" : "set.msf.ready", "set.msf.notready");
+    msfChip.classList.toggle("mos-chip-warn", running);
+    setBadge(detailSpans[0], s.testsigning, "set.on", "set.off");
+    setBadge(detailSpans[1], s.cert_root, "set.on", "set.off");
+    setBadge(detailSpans[2], s.cert_trusted_publisher, "set.on", "set.off");
+    setBadge(detailSpans[3], s.signature === "Valid", "set.msf.sig.ok", "set.msf.sig.none");
+    msfRun.disabled = running || !s.script_found || !s.sys_found;
+    if (s.setup_result) {
+      const r = s.setup_result;
+      if (r.ok === true) {
+        msfMsg.className = "dbg-msg ok";
+        msfMsg.textContent = t("set.msf.done");
+      } else if (r.error === "uac_declined") {
+        msfMsg.className = "dbg-msg err";
+        msfMsg.textContent = t("set.msf.decline");
+      } else if (r.error === "timeout") {
+        msfMsg.className = "dbg-msg err";
+        msfMsg.textContent = t("set.msf.timeout");
+      } else if (r.error || r.ok === false) {
+        msfMsg.className = "dbg-msg err";
+        msfMsg.textContent = t("set.msf.fail");
+      }
+      const lines = Array.isArray(r.log) ? r.log : [];
+      if (lines.length) {
+        msfLog.textContent = "";
+        lines.forEach((line, i) => {
+          const div = document.createElement("div");
+          div.className = "term-line";
+          div.textContent = line || " ";
+          div.style.animationDelay = `${Math.min(i, 16) * 20}ms`;
+          msfLog.appendChild(div);
+        });
+        msfLogWrap.style.display = "";
+        msfLogWrap.classList.add("mos-fade");
+        msfLog.scrollTop = msfLog.scrollHeight;
+      }
+      if (!running) stopMsfPoll();
+    } else {
+      msfMsg.textContent = "";
+    }
+  }
+
+  async function pollSetupOnce() {
+    try {
+      renderSetupState(await apiGet("/api/crashlab/mosfault/setup"));
+    } catch { /* server unreachable: keep last state */ }
+  }
+
+  function watchSetup() {
+    stopMsfPoll();
+    msfPollTimer = setInterval(pollSetupOnce, 2000);
+    pollSetupOnce();
+  }
+
+  msfRun.addEventListener("click", async () => {
+    msfRun.disabled = true;
+    msfMsg.className = "dbg-msg";
+    try {
+      const r = await apiSend("POST", "/api/crashlab/mosfault/setup");
+      if (r?.started) {
+        msfMsg.textContent = t("set.msf.uac");
+        msfLogWrap.style.display = "none";
+        watchSetup();
+      } else if (r?.busy) {
+        msfMsg.textContent = t("set.msf.uac");
+        watchSetup();
+      }
+    } catch (err) {
+      msfMsg.className = "dbg-msg err";
+      msfMsg.textContent = t("set.msf.failerr", { err: err?.message ?? err });
+    }
+  });
+
+  pollSetupOnce();
 }

@@ -185,3 +185,17 @@ def mosf_hang_proc() -> dict:
 @router.post("/mosfault/hang-kill")
 def mosf_hang_kill() -> dict:
     return mosfault.hang_child_kill()
+
+
+# Per-machine driver setup (cert install / signing / testsigning). The UAC
+# prompt on the interactive desktop is the privilege gate, so these two are
+# deliberately NOT admin-gated at the API level.
+
+@router.get("/mosfault/setup")
+def mosf_setup_state() -> dict:
+    return mosfault.setup_state()
+
+
+@router.post("/mosfault/setup")
+def mosf_setup_run() -> dict:
+    return mosfault.run_setup()

@@ -5324,3 +5324,12 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .crl-danger.armed { color: #fff; background: #d05050; }
 .crl-leak-hot { color: var(--ui-accent); font-weight: 600; }
 .crl-leak-status { margin-top: 8px; min-height: 1.2em; }
+
+/* ---- settings: driver environment (mosfault per-machine setup) ---- */
+.msf-detail-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
+.msf-detail-label { color: var(--ui-text-muted); font-size: 12px; }
+.mos-chip-warn { background: color-mix(in srgb, #ffcc22 20%, transparent) !important; color: #ffcc22 !important; }
+.mos-fade { animation: mos-fade-in calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out); }
+@keyframes mos-fade-in { from { opacity: 0.2; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+#msf-log .term-line { animation: mos-fade-in calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out) both; }
+#msf-panel .dbg-ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

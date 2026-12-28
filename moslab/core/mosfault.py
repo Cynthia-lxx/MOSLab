@@ -378,3 +378,196 @@ def hang_child_kill() -> dict[str, Any]:
         except subprocess.TimeoutExpired:
             proc.kill()
     return {"killed": True}
+
+
+# ---- per-machine driver setup (cert / signing / testsigning, UAC channel) ----
+
+SETUP_CERT_CN = "moslab-mosfault-test"
+SETUP_SCRIPT_NAME = "setup-admin.ps1"
+
+shell32 = ctypes.WinDLL("shell32")
+shell32.ShellExecuteW.argtypes = (wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR,
+                                  wt.LPCWSTR, ctypes.c_int)
+shell32.ShellExecuteW.restype = wt.HINSTANCE
+
+_setup_lock = threading.Lock()
+_setup_run: dict[str, Any] = {"running": False, "result": None}
+
+# cert-store / signature probes spawn a PowerShell child each; cache them so
+# a frontend poll loop never re-runs those (TTL 10 s, invalidated on setup runs)
+_probe_lock = threading.Lock()
+_probe_cache: dict[str, Any] = {"ts": 0.0, "stores": None, "sig": None}
+
+
+def _probes() -> tuple[dict[str, bool], str]:
+    with _probe_lock:
+        if _probe_cache["stores"] is not None and time.time() - _probe_cache["ts"] < 10:
+            return _probe_cache["stores"], _probe_cache["sig"]
+    stores = _cert_trusted()
+    sig = _sys_signature()
+    with _probe_lock:
+        _probe_cache.update(ts=time.time(), stores=stores, sig=sig)
+        return stores, sig
+
+
+def _probes_invalidate() -> None:
+    with _probe_lock:
+        _probe_cache.update(ts=0.0, stores=None, sig=None)
+
+
+def _script_candidates() -> list[Path]:
+    root = Path(base_dir())
+    return [
+        root / "mosfault" / SETUP_SCRIPT_NAME,           # dev layout
+        root / "moslab" / "resources" / SETUP_SCRIPT_NAME,  # packaged copy
+        root / "src" / "moslab" / "resources" / SETUP_SCRIPT_NAME,  # fspack dist
+    ]
+
+
+def setup_script_path() -> Path | None:
+    for p in _script_candidates():
+        if p.is_file():
+            return p
+    return None
+
+
+def _is_elevated() -> bool:
+    class TOKEN_ELEVATION(ctypes.Structure):
+        _fields_ = [("TokenIsElevated", wt.ULONG)]
+    advapi32.OpenProcessToken.argtypes = (wt.HANDLE, wt.DWORD,
+                                          ctypes.POINTER(wt.HANDLE))
+    advapi32.OpenProcessToken.restype = wt.BOOL
+    advapi32.GetTokenInformation.argtypes = (wt.HANDLE, ctypes.c_int,
+                                             ctypes.c_void_p, wt.DWORD,
+                                             ctypes.POINTER(wt.DWORD))
+    advapi32.GetTokenInformation.restype = wt.BOOL
+    htok = wt.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x8,
+                                     ctypes.byref(htok)):  # TOKEN_QUERY
+        return False
+    try:
+        elev = TOKEN_ELEVATION()
+        ret = wt.DWORD(0)
+        if not advapi32.GetTokenInformation(htok, 20,  # TokenElevationType
+                                            ctypes.byref(elev),
+                                            ctypes.sizeof(elev),
+                                            ctypes.byref(ret)):
+            return False
+        return elev.TokenIsElevated != 0
+    finally:
+        kernel32.CloseHandle(htok)
+
+
+def _cert_trusted() -> dict[str, bool]:
+    """Probe LocalMachine Root / TrustedPublisher for our test cert."""
+    out = {}
+    for store in ("Root", "TrustedPublisher"):
+        found = False
+        try:
+            ps = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"(Get-ChildItem Cert:\\LocalMachine\\{store} | Where-Object "
+                 f"Subject -like '*{SETUP_CERT_CN}*' | Measure-Object).Count"],
+                capture_output=True, text=True, timeout=30,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            found = ps.returncode == 0 and ps.stdout.strip() not in ("", "0")
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        out[store] = found
+    return out
+
+
+def _sys_signature() -> str:
+    """Authenticode status of the bundled driver via PowerShell."""
+    sysp = sys_path()
+    if not sysp:
+        return "no_sys"
+    try:
+        ps = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"(Get-AuthenticodeSignature '{sysp}').Status.ToString()"],
+            capture_output=True, text=True, timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if ps.returncode == 0 and ps.stdout.strip():
+            return ps.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "unknown"
+
+
+def setup_state() -> dict[str, Any]:
+    with _setup_lock:
+        run = dict(_setup_run)
+    stores, sig = _probes()
+    return {
+        "elevated": _is_elevated(),
+        "script_found": bool(setup_script_path()),
+        "sys_found": bool(sys_path()),
+        "testsigning": testsigning_enabled(),
+        "cert_root": stores["Root"],
+        "cert_trusted_publisher": stores["TrustedPublisher"],
+        "signature": sig,
+        "setup_running": run["running"],
+        "setup_result": run["result"],
+    }
+
+
+def run_setup() -> dict[str, Any]:
+    """Launch setup-admin.ps1 through a UAC prompt and track its result.
+
+    ShellExecuteW "runas" shows the UAC dialog on the interactive desktop;
+    the wait happens in a daemon thread so the HTTP request never blocks.
+    """
+    global _setup_run
+    with _setup_lock:
+        if _setup_run["running"]:
+            return {"started": False, "busy": True}
+        _setup_run = {"running": True, "result": None}
+
+    def worker() -> None:
+        global _setup_run
+        result: dict[str, Any] = {}
+        try:
+            script = setup_script_path()
+            sysp = sys_path()
+            if not script or not sysp:
+                result = {"ok": False, "error": "missing_script_or_sys"}
+                return
+            result_path = Path(os.environ.get("TEMP", ".")) / "mosfault-setup-result.json"
+            try:
+                result_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            args = (
+                f'-NoProfile -ExecutionPolicy Bypass -File "{script}" '
+                f'-SysPath "{sysp}" -ResultPath "{result_path}"'
+            )
+            _probes_invalidate()
+            code = shell32.ShellExecuteW(None, "runas", "powershell.exe",
+                                         args, None, 1) or 0  # SW_SHOWNORMAL
+            if code <= 32:
+                result = {"ok": False, "error": "uac_declined" if code == 5
+                          else "launch_failed", "code": int(code)}
+                return
+            # bounded wait for the elevated script to write its result file
+            for _ in range(180):        # 180 x 1 s
+                try:
+                    if result_path.is_file():
+                        import json
+                        result = json.loads(
+                            result_path.read_text(encoding="utf-8-sig"))
+                        return
+                except (OSError, ValueError):
+                    pass
+                time.sleep(1)
+            result = {"ok": False, "error": "timeout"}
+        except Exception as exc:        # never let the tracker thread die silent
+            result = {"ok": False, "error": "internal", "detail": str(exc)}
+        finally:
+            _probes_invalidate()
+            with _setup_lock:
+                _setup_run = {"running": False, "result": result}
+
+    threading.Thread(target=worker, daemon=True,
+                     name="mosfault-setup").start()
+    return {"started": True}
