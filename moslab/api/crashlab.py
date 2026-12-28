@@ -94,6 +94,7 @@ def nmf_crash(body: TriggerBody) -> dict:
     if not body.confirm:
         raise MoslabError("confirm_missing", "crash needs confirm=true after arming")
     if not is_admin():
+        nmfwrap.log_refusal("crash", "server token is not elevated")
         raise MoslabError("not_elevated", "crash needs an admin token")
     return nmfwrap.run_crash(body.type)
 
@@ -103,8 +104,14 @@ def nmf_hang(body: TriggerBody) -> dict:
     if not body.confirm:
         raise MoslabError("confirm_missing", "hang needs confirm=true after arming")
     if not is_admin():
+        nmfwrap.log_refusal("hang", "server token is not elevated")
         raise MoslabError("not_elevated", "hang needs an admin token")
     return nmfwrap.run_hang(body.type)
+
+
+@router.get("/nmf/log")
+def nmf_cli_log() -> dict:
+    return {"items": nmfwrap.cli_log()}
 
 
 # ---- mosfault (self-developed driver channel) ----

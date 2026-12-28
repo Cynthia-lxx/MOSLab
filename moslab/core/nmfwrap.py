@@ -52,6 +52,29 @@ _leak_started: float = 0.0
 _leak_args: list[str] = []
 _leak_out: list[str] = []
 
+# ring log of every CLI invocation (args, pid, exit code, output tail) so a
+# trigger that did NOT bugcheck the machine leaves evidence of why
+_cli_log: list[dict[str, Any]] = []
+_cli_log_lock = threading.Lock()
+
+
+def _log_cli(entry: dict[str, Any]) -> None:
+    entry["time"] = time.strftime("%H:%M:%S")
+    with _cli_log_lock:
+        _cli_log.append(entry)
+        del _cli_log[:-40]
+
+
+def cli_log() -> list[dict[str, Any]]:
+    with _cli_log_lock:
+        return [dict(e) for e in _cli_log]
+
+
+def log_refusal(kind: str, detail: str) -> None:
+    """Record a trigger the API layer refused before any CLI spawn."""
+    _log_cli({"args": [f"/{kind}"], "pid": None, "exit_code": "refused",
+              "output": [detail]})
+
 
 def _candidate_dirs(override: str | None) -> list[str]:
     dirs: list[str] = []
@@ -184,16 +207,44 @@ def stop_leak() -> dict[str, Any]:
 def _run_exclusive(args: list[str]) -> str:
     exe = _require_exe()
     proc = _popen([exe] + args)
+    entry: dict[str, Any] = {"args": args, "pid": proc.pid, "exit_code": None, "output": []}
+    _log_cli(entry)
     try:
         out, _ = proc.communicate(timeout=20)
     except subprocess.TimeoutExpired:
         proc.kill()
         out, _ = proc.communicate()
+        entry["timeout"] = True
+    entry["exit_code"] = proc.returncode
+    entry["output"] = (out or "").strip().splitlines()[-6:]
     return out or ""
 
 
 def get_dump_type_text() -> dict[str, Any]:
     return {"text": _run_exclusive(["/getdumptype"]).strip()}
+
+
+def _spawn_tracked(args: list[str]) -> dict[str, Any]:
+    """Spawn a fire-and-forget CLI trigger, but keep watching it: if the tool
+    exits instead of bugchecking the machine its output and exit code land in
+    the CLI log for the frontend to show."""
+    proc = _popen(args)
+    tail = args[1:]
+    entry: dict[str, Any] = {"args": tail, "pid": proc.pid, "exit_code": None, "output": []}
+    _log_cli(entry)
+
+    def watch() -> None:
+        try:
+            out, _ = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, _ = proc.communicate()
+            entry["timeout"] = True
+        entry["exit_code"] = proc.returncode
+        entry["output"] = (out or "").strip().splitlines()[-6:]
+
+    threading.Thread(target=watch, daemon=True).start()
+    return entry
 
 
 def run_crash(crash_type: int) -> dict[str, Any]:
@@ -202,7 +253,7 @@ def run_crash(crash_type: int) -> dict[str, Any]:
         raise MoslabError("bad_crash_type", f"crash type must be 0x01-0x0B",
                           {"type": crash_type})
     exe = _require_exe()
-    _popen([exe, "/crash", hex(crash_type)])
+    _spawn_tracked([exe, "/crash", hex(crash_type)])
     return {"triggered": True, "type": crash_type}
 
 
@@ -211,5 +262,5 @@ def run_hang(hang_type: int) -> dict[str, Any]:
         raise MoslabError("bad_hang_type", f"hang type must be 0x01-0x03",
                           {"type": hang_type})
     exe = _require_exe()
-    _popen([exe, "/hang", hex(hang_type)])
+    _spawn_tracked([exe, "/hang", hex(hang_type)])
     return {"triggered": True, "type": hang_type}

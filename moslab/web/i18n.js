@@ -2764,6 +2764,8 @@ const DICTS = {
     "执行崩溃": "Trigger crash",
     "挂起会卡住系统线程，可能强制重启": "Hangs stall system threads and may force a hard reset",
     "执行挂起": "Trigger hang",
+    "调用记录": "Call log",
+    "尚无调用记录": "No calls yet",
     "完整转储": "Complete dump",
     "内核转储": "Kernel dump",
     "活动转储": "Active dump",

@@ -5324,6 +5324,11 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .crl-danger.armed { color: #fff; background: #d05050; }
 .crl-leak-hot { color: var(--ui-accent); font-weight: 600; }
 .crl-leak-status { margin-top: 8px; min-height: 1.2em; }
+.crl-cli-log { margin-top: 12px; font-size: 12px; }
+.crl-cli-head { display: flex; gap: 10px; align-items: baseline; }
+.crl-cli-err { color: #d05050; }
+.crl-cli-entry { margin-top: 5px; animation: mos-fade-in 150ms ease both; }
+.crl-cli-line { color: var(--ui-dim, #9aa); white-space: pre-wrap; margin-left: 12px; }
 
 /* ---- settings: driver environment (mosfault per-machine setup) ---- */
 .page--settings { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */

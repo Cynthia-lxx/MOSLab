@@ -210,3 +210,39 @@ def test_nmf_rate_guard_applies_to_real_tool():
     with pytest.raises(MoslabError) as ei:
         nmfwrap.start_leak(1, "", 10)
     assert ei.value.code == "bad_rate"
+
+
+def test_nmf_trigger_logs_cli_calls(monkeypatch):
+    """A trigger whose CLI exits instead of bugchecking leaves evidence in
+    the CLI log: args, pid, exit code and output tail (all faked here)."""
+    from moslab.core import nmfwrap
+
+    class FakeProc:
+        pid = 4242
+        returncode = 3
+
+        def communicate(self, timeout=None):
+            return ("driver load failed\r\n", None)
+
+    monkeypatch.setattr(nmfwrap, "_find_exe", lambda: "C:/fake/notmyfaultc64.exe")
+    monkeypatch.setattr(nmfwrap, "_popen", lambda args: FakeProc())
+    nmfwrap.run_crash(0x01)
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        entries = nmfwrap.cli_log()
+        if entries and entries[-1].get("exit_code") == 3:
+            break
+        time.sleep(0.05)
+    e = nmfwrap.cli_log()[-1]
+    assert e["args"] == ["/crash", "0x1"]
+    assert e["exit_code"] == 3
+    assert e["output"] == ["driver load failed"]
+
+
+def test_nmf_refusal_is_logged():
+    from moslab.core import nmfwrap
+    nmfwrap.log_refusal("crash", "not elevated")
+    e = nmfwrap.cli_log()[-1]
+    assert e["args"] == ["/crash"]
+    assert e["exit_code"] == "refused"
+    assert e["output"] == ["not elevated"]

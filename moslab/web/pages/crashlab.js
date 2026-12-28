@@ -311,7 +311,36 @@ export async function mount(el) {
         <div class="crl-radiogrid">${radios("crl-hang-type", HANG_TYPES)}</div>
         <div class="crl-actions">
           <button type="button" class="as-btn crl-danger" id="crl-hang-run" ${admin ? "" : "disabled"}>${translate("执行挂起")}</button>
+        </div>
+        <div class="crl-cli-log" id="crl-cli-log">
+          <div class="crl-cli-head"><span class="fa-dim">${esc(translate("调用记录"))}</span><span class="crl-cli-err" id="crl-trig-err"></span></div>
+          <div id="crl-cli-items" class="fa-dim">${esc(translate("尚无调用记录"))}</div>
         </div>`;
+
+      async function refreshCliLog() {
+        const host = out.querySelector("#crl-cli-items");
+        try {
+          const r = await apiGet("/api/crashlab/nmf/log");
+          const items = (r.items ?? []).slice().reverse();
+          host.innerHTML = items.map((e) => {
+            const exit = e.exit_code === null || e.exit_code === undefined ? "..." : String(e.exit_code);
+            const lines = (e.output ?? []).map((l) =>
+              `<div class="crl-cli-line">${esc(l)}</div>`).join("");
+            return `<div class="crl-cli-entry"><span class="mono">${esc(e.time)} ${esc((e.args ?? []).join(" "))}</span><span class="fa-dim"> exit ${esc(exit)}</span>${lines}</div>`;
+          }).join("") || `<span class="fa-dim">${esc(translate("尚无调用记录"))}</span>`;
+        } catch { /* log is best-effort */ }
+      }
+      refreshCliLog();
+
+      function trigFail(err) {
+        const el = out.querySelector("#crl-trig-err");
+        el.textContent = err?.message ?? String(err);
+        setTimeout(() => { el.textContent = ""; }, 8000);
+      }
+      function afterTrig() {
+        setTimeout(refreshCliLog, 1200);
+        setTimeout(refreshCliLog, 3000);
+      }
 
       const beNote = out.querySelector("#crl-be-note");
       const crashRun = out.querySelector("#crl-crash-run");
@@ -334,19 +363,31 @@ export async function mount(el) {
       out.querySelector("#crl-crash-run").addEventListener("click", (ev) => {
         armConfirm(ev.currentTarget, async () => {
           const be = out.querySelector('input[name="crl-be"]:checked').value;
-          await apiPost(be === "nmf" ? "/api/crashlab/crash" : "/api/crashlab/mosfault/crash", {
-            type: Number(out.querySelector('input[name="crl-crash-type"]:checked').value),
-            confirm: true,
-          });
+          try {
+            await apiPost(be === "nmf" ? "/api/crashlab/crash" : "/api/crashlab/mosfault/crash", {
+              type: Number(out.querySelector('input[name="crl-crash-type"]:checked').value),
+              confirm: true,
+            });
+          } catch (err) {
+            trigFail(err);
+          } finally {
+            afterTrig();
+          }
         });
       });
       out.querySelector("#crl-hang-run").addEventListener("click", (ev) => {
         armConfirm(ev.currentTarget, async () => {
           const be = out.querySelector('input[name="crl-be"]:checked').value;
-          await apiPost(be === "nmf" ? "/api/crashlab/hang" : "/api/crashlab/mosfault/hang", {
-            type: Number(out.querySelector('input[name="crl-hang-type"]:checked').value),
-            confirm: true,
-          });
+          try {
+            await apiPost(be === "nmf" ? "/api/crashlab/hang" : "/api/crashlab/mosfault/hang", {
+              type: Number(out.querySelector('input[name="crl-hang-type"]:checked').value),
+              confirm: true,
+            });
+          } catch (err) {
+            trigFail(err);
+          } finally {
+            afterTrig();
+          }
         });
       });
     })();
