@@ -359,8 +359,9 @@ export async function mount(el) {
           ? (nmf.cli_broken ? translate("该控制台版本的触发功能损坏") : translate("NotMyFault 未找到"))
           : "";
         beNote.textContent = be === "mosf" ? translate("安全类型 1-8，其余类型仅 NotMyFault 提供") : "";
+        const cap = be === "nmf" ? (nmf.crash_max ?? 11) : 8;
         out.querySelectorAll('input[name="crl-crash-type"]').forEach((r) => {
-          if (Number(r.value) > 8) r.disabled = be === "mosf";
+          if (Number(r.value) > cap) r.disabled = true;
         });
       }
       updateGate();

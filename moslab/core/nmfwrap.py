@@ -88,18 +88,40 @@ def _candidate_dirs(override: str | None) -> list[str]:
     return [d for d in dict.fromkeys(dirs) if d]
 
 
+def _candidate_dirs(override: str | None) -> list[str]:
+    dirs: list[str] = []
+    if override and os.path.isdir(override):
+        dirs.append(override)
+    dirs.append(os.path.dirname(shutil.which(EXE_CANDIDATES[0]) or "") or "")
+    # dev checkout copies (never shipped; the release package relies on
+    # PATH/override). The 4.2 dir comes first: the 4.6 Rust rewrite broke
+    # the console tool, so the pre-Rust build is preferred when present.
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    bins = os.path.join(root, "Refs", "SysInternals", "Binaries")
+    dirs.append(os.path.join(bins, "NotMyFault-4.2"))
+    dirs.append(os.path.join(bins, "NotMyFault"))
+    dirs.append(os.getcwd())
+    return [d for d in dict.fromkeys(dirs) if d]
+
+
 def _find_exe() -> str | None:
     override = _override_path()
+    hits: list[str] = []
     for d in _candidate_dirs(override):
         for name in EXE_CANDIDATES:
             p = os.path.join(d, name)
             if os.path.isfile(p):
-                return p
+                hits.append(p)
     for name in EXE_CANDIDATES:
         w = shutil.which(name)
         if w:
-            return w
-    return None
+            hits.append(w)
+    if len(hits) > 1:
+        # prefer an unbroken console build (4.6+ always prints usage)
+        unbroken = [p for p in hits
+                    if not _cli_broken(_version_fields(p).get("FileVersion", ""))]
+        return unbroken[0] if unbroken else hits[0]
+    return hits[0] if hits else None
 
 
 def _override_path() -> str | None:
@@ -117,6 +139,20 @@ def set_override_dir(d: str) -> dict[str, Any]:
     return detect()
 
 
+def _cli_broken(ver: str) -> bool:
+    """The 4.6 Rust rewrite regressed the console tool: crash / hang / leak
+    always print usage and exit (observed here regardless of elevation,
+    matches the 2026-09 Microsoft Q&A report); only /getdumptype works.
+    Version strings are not numerically comparable across the old scheme
+    (4.21 is old, 4.60 is the rewrite), so match known prefixes instead."""
+    return ver.startswith(("4.6", "5.", "6."))
+
+
+def _crash_max(ver: str) -> int:
+    # crash types 0x09-0x0B arrived in v4.4; older builds cap at 0x08
+    return 11 if ver.startswith(("4.4", "4.5", "4.6", "5.", "6.")) else 8
+
+
 def detect() -> dict[str, Any]:
     path = _find_exe()
     out: dict[str, Any] = {"found": bool(path)}
@@ -124,24 +160,12 @@ def detect() -> dict[str, Any]:
         out["path"] = path
         ver = _version_fields(path).get("FileVersion", "")
         out["version"] = ver
-        # the 4.6 Rust rewrite regressed the console tool: crash / hang / leak
-        # always print usage and exit (observed here regardless of elevation,
-        # matches the 2026-09 Microsoft Q&A report); only /getdumptype works
-        major, minor = _ver_tuple(ver)
-        out["cli_broken"] = bool(major and (major, minor) >= (4, 6))
+        out["cli_broken"] = _cli_broken(ver)
+        out["crash_max"] = _crash_max(ver)
     return out
 
 
-def _ver_tuple(ver: str) -> tuple[int, int]:
-    parts = []
-    for chunk in ver.split("."):
-        if chunk.isdigit():
-            parts.append(int(chunk))
-        else:
-            break
-    while len(parts) < 2:
-        parts.append(0)
-    return (parts[0], parts[1]) if len(parts) >= 2 else (0, 0)
+
 
 
 def _require_exe() -> str:
@@ -204,7 +228,13 @@ def start_leak(kind: int, rate: str, duration: int) -> dict[str, Any]:
             raise MoslabError("leak_busy", "a leak run is already active",
                               {"pid": _leak_proc.pid})
         args = [exe, "/leak", str(kind), "/rate", rate, "/duration", str(duration)]
-        proc = _popen(args)
+        try:
+            proc = _popen(args)
+        except OSError as e:
+            _log_cli({"args": args[1:], "pid": None, "exit_code": "refused",
+                      "output": [f"spawn failed: {e}"]})
+            raise MoslabError("nmf_elevation_required",
+                              "this NotMyFault build requires an elevated server") from e
         _leak_proc, _leak_started, _leak_args, _leak_out = proc, time.monotonic(), args, []
         threading.Thread(target=_reader, args=(proc,), daemon=True).start()
     return leak_status()
@@ -224,7 +254,11 @@ def stop_leak() -> dict[str, Any]:
 
 def _run_exclusive(args: list[str]) -> str:
     exe = _require_exe()
-    proc = _popen([exe] + args)
+    try:
+        proc = _popen([exe] + args)
+    except OSError as e:
+        raise MoslabError("nmf_elevation_required",
+                          "this NotMyFault build requires an elevated server") from e
     entry: dict[str, Any] = {"args": args, "pid": proc.pid, "exit_code": None, "output": []}
     _log_cli(entry)
     try:
@@ -246,7 +280,15 @@ def _spawn_tracked(args: list[str]) -> dict[str, Any]:
     """Spawn a fire-and-forget CLI trigger, but keep watching it: if the tool
     exits instead of bugchecking the machine its output and exit code land in
     the CLI log for the frontend to show."""
-    proc = _popen(args)
+    try:
+        proc = _popen(args)
+    except OSError as e:
+        # pre-4.6 builds carry a requireAdministrator manifest: CreateProcess
+        # fails with WinError 740 from a non-elevated server
+        _log_cli({"args": args[1:], "pid": None, "exit_code": "refused",
+                  "output": [f"spawn failed: {e}"]})
+        raise MoslabError("nmf_elevation_required",
+                          "this NotMyFault build requires an elevated server") from e
     tail = args[1:]
     entry: dict[str, Any] = {"args": tail, "pid": proc.pid, "exit_code": None, "output": []}
     _log_cli(entry)

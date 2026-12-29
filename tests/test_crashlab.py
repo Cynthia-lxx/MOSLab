@@ -246,3 +246,34 @@ def test_nmf_refusal_is_logged():
     assert e["args"] == ["/crash"]
     assert e["exit_code"] == "refused"
     assert e["output"] == ["not elevated"]
+
+
+def test_nmf_cli_broken_version_matrix():
+    """4.6x (Rust rewrite) is broken; old scheme versions like 4.21 are not."""
+    from moslab.core import nmfwrap
+    assert nmfwrap._cli_broken("4.60") is True
+    assert nmfwrap._cli_broken("4.6") is True
+    assert nmfwrap._cli_broken("5.0") is True
+    assert nmfwrap._cli_broken("4.21") is False
+    assert nmfwrap._cli_broken("4.40") is False
+    assert nmfwrap._crash_max("4.21") == 8
+    assert nmfwrap._crash_max("4.40") == 11
+    assert nmfwrap._crash_max("4.60") == 11
+
+
+def test_nmf_spawn_elevation_required(monkeypatch):
+    """A requireAdministrator manifest build spawned from a non-elevated
+    server fails with WinError 740: must surface as nmf_elevation_required
+    and leave a refused entry in the CLI log."""
+    from moslab.core import nmfwrap
+
+    def boom(args):
+        raise OSError(740, "The requested operation requires elevation")
+
+    monkeypatch.setattr(nmfwrap, "_find_exe", lambda: "C:/fake/notmyfaultc64.exe")
+    monkeypatch.setattr(nmfwrap, "_popen", boom)
+    with pytest.raises(MoslabError) as ei:
+        nmfwrap.run_crash(0x01)
+    assert ei.value.code == "nmf_elevation_required"
+    e = nmfwrap.cli_log()[-1]
+    assert e["exit_code"] == "refused"
