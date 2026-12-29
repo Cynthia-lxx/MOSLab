@@ -14,6 +14,8 @@ public sealed class ProcessRow
 public sealed class RegionRow
 {
     public string Base { get; init; } = "";
+    public long SizeBytes { get; init; }
+    public long BaseNum { get; init; }
     public string SizeH { get; init; } = "";
     public string State { get; init; } = "";
     public string Protect { get; init; } = "";

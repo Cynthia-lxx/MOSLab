@@ -100,6 +100,16 @@ public sealed class CodeView : ListView
         SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.None;
         IsItemClickEnabled = true;
         ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(TemplateXaml);
+        // address cells are tappable data (web data-inspect="a:…" on the addr column)
+        ContainerContentChanging += (_, args) =>
+        {
+            if (args.Item is CodeRow r
+                && args.ItemContainer.ContentTemplateRoot is Grid g
+                && g.Children[0] is TextBlock addr)
+            {
+                DataLink.Inspect(addr, "a:" + r.Addr);
+            }
+        };
         ItemClick += (_, args) =>
         {
             if (args.ClickedItem is CodeRow r) Jump?.Invoke(r.Addr);

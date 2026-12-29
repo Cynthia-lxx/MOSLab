@@ -16,7 +16,9 @@ public sealed class TableColumn
     public bool Pill { get; init; }
 }
 
-/// <summary>A row of cells; bound by index into the generated item template.</summary>
+/// <summary>A row of cells; bound by index into the generated item template.
+/// Specs (parallel to Cells) mark per-cell data-inspect targets; Handoff carries
+/// a right-tap send object for the whole row (web data-handoff containers).</summary>
 public sealed class TableRow
 {
     public TableRow(params string[] cells)
@@ -25,6 +27,12 @@ public sealed class TableRow
     }
 
     public string[] Cells { get; }
+
+    // settable (not init): XamlTypeInfo requires writable properties on any
+    // type that appears in a DataTemplate (toolchain memo 8)
+    public string?[]? Specs { get; set; }
+
+    public Services.Handoff.Item? Handoff { get; set; }
 }
 
 /// <summary>
@@ -71,6 +79,7 @@ public sealed class StringTable : Grid
         Children.Insert(0, header);
 
         _list.ItemTemplate = MakeItemTemplate(columns);
+        _list.ContainerContentChanging += OnCellChanging;
         _list.IsItemClickEnabled = clickEnabled;
         if (clickEnabled)
         {
@@ -79,6 +88,31 @@ public sealed class StringTable : Grid
         _list.SelectionMode = clickEnabled
             ? ListViewSelectionMode.Single
             : ListViewSelectionMode.None;
+    }
+
+    /// <summary>Realization/recycle hook: (re)bind per-cell inspect specs and the
+    /// row-level handoff object. Handlers read specs from attached properties, so
+    /// rebinding a recycled container never re-installs a handler.</summary>
+    private void OnCellChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.Item is not TableRow row
+            || args.ItemContainer.ContentTemplateRoot is not Grid root)
+        {
+            return;
+        }
+        var specs = row.Specs;
+        for (var i = 0; i < root.Children.Count; i++)
+        {
+            if (root.Children[i] is FrameworkElement cell
+                && specs is not null && i < specs.Length && specs[i] is string spec)
+            {
+                DataLink.Inspect(cell, spec);
+            }
+        }
+        if (row.Handoff is { } item)
+        {
+            DataLink.Sendable(root, item.Type, item.Payload);
+        }
     }
 
     private static ColumnDefinition MakeDefinition(string width)

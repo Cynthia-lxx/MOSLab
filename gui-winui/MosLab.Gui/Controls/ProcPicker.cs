@@ -226,6 +226,8 @@ public sealed class ProcPicker : Grid
                 if (_pickBtn.Flyout is Flyout f) f.Hide();
                 Picked?.Invoke(p.Pid, p.Name);
             };
+            // process rows are handoff containers (right-tap → Send to, web data-handoff)
+            DataLink.Sendable(g, "process", new { pid = p.Pid, name = p.Name });
             rows.Add(g);
         }
         if (arr.Count > 300)

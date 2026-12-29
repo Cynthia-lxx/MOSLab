@@ -117,7 +117,14 @@ public sealed class KvCard : Grid
     /// <summary>Append key-value rows (label left, value right).</summary>
     public void AddRows(IEnumerable<(string Key, string Value)> rows)
     {
-        foreach (var (key, value) in rows)
+        AddRows(rows.Select(r => (r.Key, r.Value, (string?)null)));
+    }
+
+    /// <summary>Spec overload: non-null specs mark values as tappable data
+    /// (data-inspect parity — every data value on the page opens its card).</summary>
+    public void AddRows(IEnumerable<(string Key, string Value, string? Spec)> rows)
+    {
+        foreach (var (key, value, spec) in rows)
         {
             var grid = new Grid { ColumnSpacing = 10 };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -125,8 +132,22 @@ public sealed class KvCard : Grid
             grid.Children.Add(new TextBlock { Text = key, Opacity = 0.75, FontSize = 12 });
             var v = new TextBlock { Text = value, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right };
             Grid.SetColumn(v, 1);
+            if (spec is not null && value.Length > 0)
+            {
+                DataLink.Inspect(v, spec);
+            }
             grid.Children.Add(v);
             _stack.Children.Add(grid);
+        }
+    }
+
+    /// <summary>Extra element in the title row (send button, badges).</summary>
+    public void AddTitleExtra(FrameworkElement el)
+    {
+        var head = _stack.Children.OfType<StackPanel>().FirstOrDefault();
+        if (head is not null)
+        {
+            head.Children.Add(el);
         }
     }
 
@@ -134,11 +155,21 @@ public sealed class KvCard : Grid
     public void AddTwinRows(string leftTitle, IEnumerable<(string Key, string Value)> leftRows,
                             string rightTitle, IEnumerable<(string Key, string Value)> rightRows)
     {
+        AddTwinRows(leftTitle,
+            leftRows.Select(r => (r.Key, r.Value, (string?)null)),
+            rightTitle,
+            rightRows.Select(r => (r.Key, r.Value, (string?)null)));
+    }
+
+    /// <summary>Spec overload for twin rows (raw byte sizes behind display values).</summary>
+    public void AddTwinRows(string leftTitle, IEnumerable<(string Key, string Value, string? Spec)> leftRows,
+                            string rightTitle, IEnumerable<(string Key, string Value, string? Spec)> rightRows)
+    {
         var twin = new Grid { ColumnSpacing = 10 };
         twin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         twin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        StackPanel Side(string t, IEnumerable<(string Key, string Value)> rs)
+        StackPanel Side(string t, IEnumerable<(string Key, string Value, string? Spec)> rs)
         {
             var p = new StackPanel { Spacing = 4 };
             p.Children.Add(new TextBlock
@@ -148,7 +179,7 @@ public sealed class KvCard : Grid
                 Opacity = 0.8,
                 FontSize = 12,
             });
-            foreach (var (key, value) in rs)
+            foreach (var (key, value, spec) in rs)
             {
                 var grid = new Grid { ColumnSpacing = 10 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -156,6 +187,10 @@ public sealed class KvCard : Grid
                 grid.Children.Add(new TextBlock { Text = key, Opacity = 0.75, FontSize = 12 });
                 var v = new TextBlock { Text = value, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right };
                 Grid.SetColumn(v, 1);
+                if (spec is not null && value.Length > 0)
+                {
+                    DataLink.Inspect(v, spec);
+                }
                 grid.Children.Add(v);
                 p.Children.Add(grid);
             }
