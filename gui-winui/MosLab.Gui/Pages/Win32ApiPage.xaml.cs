@@ -1,11 +1,8 @@
-using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
-using System.Threading.Tasks;
-
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+
+using System.Text.Json;
 
 using MosLab.Gui.Controls;
 using MosLab.Gui.Helpers;
@@ -14,40 +11,69 @@ using MosLab.Gui.Services;
 
 namespace MosLab.Gui.Pages;
 
+/* Win32 API playground — ported from moslab/web/pages/win32api.js.
+ *
+ * Layout mirrors the web page: a left catalog column (unified search +
+ * control-flow blocks / curated Windows API / full DLL export library) shared
+ * by three right-hand views (invoke card / orchestration canvas / assembler).
+ *
+ * DLL library: GET /library?since=N streams modules incrementally while the
+ * backend scan runs (first request auto-starts it, 800ms poll); module exports
+ * load paged (100 per page, cached). Exports carry a trust level (generic /
+ * caution / blocked — blocked ones are not callable); calling a non-whitelisted
+ * export uses the generic pointer signature (dynSpec, isolated subprocess).
+ */
+
 public sealed partial class Win32ApiPage : Page
 {
+    private sealed record CfSpec(string Kind, string LabelKey, string DescKey);
+
+    private static readonly CfSpec[] CfBlocks =
+    {
+        new("repeat", "win.cf.repeat", "win.cf.repeat.desc"),
+        new("if", "win.cf.if", "win.cf.if.desc"),
+        new("break", "win.cf.break", "win.cf.break.desc"),
+        new("continue", "win.cf.continue", "win.cf.continue.desc"),
+    };
+
+    private const int ModuleCap = 250;   // max DLL rows shown before the "n more" hint
+    private const int ExportPageSize = 100;
+
     private List<WinApiItem> _apis = new();
     private WinApiItem? _selected;
-    private string _module = "";
-    private readonly Dictionary<string, NumberBox> _argBoxes = new();
+
+    // export library state (web libModules / libStatus / moduleCache parity)
+    private readonly List<LibraryModule> _libModules = new();
+    private string _libStatus = "idle";
+    private (int Done, int Total) _libProgress;
+    private bool _libLoopStarted;
+    private readonly Dictionary<string, ModulePage> _moduleCache = new();
+    private readonly HashSet<string> _expanded = new();
+    private string _search = "";
+
     private StackPanel? _resultHost;
 
     public Win32ApiPage()
     {
         InitializeComponent();
 
-        Inspector.AddressLocator = null;
-
-        ApiTable.SetColumns(new[]
-        {
-            new TableColumn { Header = I18n.T("win.col.api"), Width = "2*", Mono = true },
-            new TableColumn { Header = I18n.T("win.col.module"), Width = "90", Mono = true },
-            new TableColumn { Header = I18n.T("win.col.ret"), Width = "60", Mono = true },
-            new TableColumn { Header = I18n.T("win.col.side"), Width = "70" },
-        }, clickEnabled: true);
-        ApiTable.RowClick += ApiRow_Click;
-
         AsmGo.Content = I18n.T("ui.assemble");
-        PageTabs.SetTitle(CatalogView, I18n.T("win.tab.catalog"));
-        PageTabs.SetTitle(AsmView, I18n.T("win.tab.asm"));
-
-        Chips.SelectionChanged += async (_, key) =>
+        CatSearch.PlaceholderText = I18n.T("win.search.ph");
+        CatSearch.TextChanged += (_, _) =>
         {
-            _module = key;
-            await LoadCatalogAsync();
+            _search = CatSearch.Text;
+            RenderCatalog();
         };
 
-        Loaded += async (_, _) => await LoadCatalogAsync();
+        PageTabs.SetTitle(InvokeView, I18n.T("win.tab.invoke"));
+        PageTabs.SetTitle(ProgramView, I18n.T("win.tab.program"));
+        PageTabs.SetTitle(AsmView, I18n.T("win.tab.asm"));
+
+        Loaded += async (_, _) =>
+        {
+            await LoadCatalogAsync();
+            StartLibraryLoop();
+        };
     }
 
     private static async Task<JsonDocument> FetchAsync(string path)
@@ -70,6 +96,8 @@ public sealed partial class Win32ApiPage : Page
             bar.Finish();
         }
     }
+
+    // ---------------------------------------------------------------- catalog data
 
     private async Task LoadCatalogAsync()
     {
@@ -94,148 +122,468 @@ public sealed partial class Win32ApiPage : Page
                             Desc = p.TryGetProperty("desc", out var pd) ? pd.GetString() ?? "" : "",
                             Default = p.TryGetProperty("default", out var dv) && dv.ValueKind == JsonValueKind.Number
                                 ? dv.GetDouble() : 0,
+                            Optional = p.TryGetProperty("optional", out var ov) && ov.ValueKind == JsonValueKind.True,
+                            Hidden = p.TryGetProperty("hidden", out var hv) && hv.ValueKind == JsonValueKind.True,
                         }).ToArray()
                         : System.Array.Empty<WinApiParam>(),
                 })
                 .ToList();
-
-            var apis = _apis;
-            var chips = new List<(string Key, string Label, int Count)>
+            RenderCatalog();
+            if (_selected is null && _apis.Count > 0)
             {
-                ("", I18n.T("cat.all"), apis.Count),
-            };
-            chips.AddRange(apis.GroupBy(a => a.Module).OrderBy(g => g.Key)
-                .Select(g => (g.Key, g.Key, g.Count())));
-            Chips.SetChips(chips, selectedKey: _module);
-
-            ApiTable.Rows.Clear();
-            foreach (var a in apis.Where(a => _module.Length == 0 || a.Module == _module))
-            {
-                ApiTable.Rows.Add(new TableRow(
-                    a.Name, a.Module, a.Ret,
-                    I18n.T(a.Side == "safe" ? "sys.risk.readonly" : "sys.risk.effect")));
-            }
-
-            if (_selected is not null)
-            {
-                RenderDetail();
-            }
-            else if (apis.Count > 0)
-            {
-                SelectApi(apis[0]);
+                SelectApi(_apis[0]);
             }
         }
         catch (Exception ex)
         {
-            ApiDetail.Children.Add(new TextBlock
+            LoadHost.Children.Add(new TextBlock
             {
                 Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex),
-                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(220, 255, 120, 120)),
             });
         }
     }
 
-    private void ApiRow_Click(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is TableRow row && row.Cells.Length > 0)
-        {
-            var item = _apis.FirstOrDefault(a => a.Name == row.Cells[0]);
-            if (item is not null)
-            {
-                SelectApi(item);
-            }
-        }
-    }
+    // ---------------------------------------------------------------- export library
 
-    private void SelectApi(WinApiItem item)
+    /// <summary>Poll the export library until the scan finishes; modules stream
+    /// in incrementally and the catalog re-renders as they arrive.</summary>
+    private async void StartLibraryLoop()
     {
-        _selected = item;
-        RenderDetail();
-    }
-
-    private static Border Badge(string text, bool accent)
-    {
-        return new Border
+        if (_libLoopStarted)
         {
-            Padding = new Thickness(7, 2, 7, 2),
-            CornerRadius = new CornerRadius(4),
-            Background = accent
-                ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"]
-                : (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = text,
-                FontSize = 11,
-                Foreground = accent
-                    ? new SolidColorBrush(Microsoft.UI.Colors.White)
-                    : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"],
-            },
-        };
-    }
-
-    private void RenderDetail()
-    {
-        ApiDetail.Children.Clear();
-        _argBoxes.Clear();
-        _resultHost = null;
-        if (_selected is null)
-        {
-            ApiDetail.Children.Add(new TextBlock { Text = I18n.T("sys.pick.call"), Opacity = 0.6 });
             return;
         }
-        var c = _selected;
+        _libLoopStarted = true;
+        while (true)
+        {
+            var prev = _libStatus;
+            try
+            {
+                using var doc = await FetchAsync($"api/winapi/library?since={_libModules.Count}");
+                var root = doc.RootElement;
+                _libStatus = root.GetProperty("status").GetString() ?? "idle";
+                if (root.TryGetProperty("progress", out var pr) && pr.ValueKind == JsonValueKind.Object)
+                {
+                    _libProgress = (pr.GetProperty("done").GetInt32(), pr.GetProperty("total").GetInt32());
+                }
+                if (root.TryGetProperty("modules", out var mods) && mods.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var m in mods.EnumerateArray())
+                    {
+                        _libModules.Add(new LibraryModule
+                        {
+                            Name = m.GetProperty("name").GetString() ?? "",
+                            Path = m.TryGetProperty("path", out var p) ? p.GetString() ?? "" : "",
+                            Count = m.GetProperty("count").GetInt32(),
+                        });
+                    }
+                }
+                if (_libModules.Count > 0 || prev != _libStatus)
+                {
+                    RenderCatalog();
+                }
+            }
+            catch
+            {
+                // keep the last known state; backend may be restarting
+            }
+            if (_libStatus != "scanning")
+            {
+                break;
+            }
+            await Task.Delay(800);
+        }
+    }
+
+    private async Task<ModulePage> EnsureModulePageAsync(string name, ModulePage pg, int offset)
+    {
+        if (pg.Loading || (offset > 0 && pg.Done))
+        {
+            return pg;
+        }
+        pg.Loading = true;
+        try
+        {
+            using var doc = await FetchAsync(
+                $"api/winapi/library/module?name={Uri.EscapeDataString(name)}&offset={offset}&limit={ExportPageSize}");
+            var root = doc.RootElement;
+            if (root.TryGetProperty("exports", out var exs) && exs.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var ex in exs.EnumerateArray())
+                {
+                    pg.Rows.Add(new ExportItem
+                    {
+                        Name = ex.GetProperty("name").GetString() ?? "",
+                        Ordinal = ex.TryGetProperty("ordinal", out var od) && od.ValueKind == JsonValueKind.Number
+                            ? od.GetInt64() : 0,
+                        Trust = ex.TryGetProperty("trust", out var tr) ? tr.GetString() ?? "ok" : "ok",
+                    });
+                }
+            }
+            pg.Total = root.TryGetProperty("total", out var tt) && tt.ValueKind == JsonValueKind.Number
+                ? tt.GetInt32() : pg.Rows.Count;
+            pg.Done = pg.Rows.Count >= pg.Total;
+        }
+        catch
+        {
+            pg.Done = true;
+        }
+        finally
+        {
+            pg.Loading = false;
+        }
+        return pg;
+    }
+
+    // ---------------------------------------------------------------- left catalog
+
+    private static bool Match(string q, string text)
+        => q.Length == 0 || text.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+    private void RenderCatalog()
+    {
+        if (CatalogHost is null)
+        {
+            return;
+        }
+        CatalogHost.Children.Clear();
+        var q = _search.Trim();
+
+        // 1) control-flow blocks
+        CatalogHost.Children.Add(GroupHead(
+            I18n.T("win.group.cf"), I18n.T("win.group.cf.meta", N(CfBlocks.Length)), null));
+        foreach (var cf in CfBlocks)
+        {
+            CatalogHost.Children.Add(CatItem(
+                I18n.T(cf.LabelKey), I18n.T(cf.DescKey), I18n.T("win.cf.badge"), warn: false,
+                disabled: false, tip: null,
+                () => AddControlBlock(cf.Kind)));
+        }
+
+        // 2) curated Windows API
+        CatalogHost.Children.Add(GroupHead(
+            I18n.T("win.group.api"),
+            I18n.T("win.group.api.meta", N(_apis.Count)), null));
+        foreach (var a in _apis.Where(a => Match(q, a.Name) || Match(q, a.Module)))
+        {
+            CatalogHost.Children.Add(CatItem(
+                a.Name, a.Module, I18n.T(a.Side == "safe" ? "sys.risk.readonly" : "sys.risk.effect"),
+                warn: a.Side != "safe", disabled: false, tip: null,
+                () => SelectApi(a)));
+        }
+
+        // 3) full DLL export library
+        string meta = I18n.T("win.group.dlls.meta", N(_libModules.Count));
+        string? progress = _libStatus == "scanning"
+            ? I18n.T("win.lib.scanning", new Dictionary<string, string> { ["done"] = _libProgress.Done.ToString(), ["total"] = _libProgress.Total.ToString() })
+            : null;
+        CatalogHost.Children.Add(GroupHead(I18n.T("win.group.dlls"), meta, progress));
+
+        var shown = _libModules.Where(m => Match(q, m.Name)).ToList();
+        var room = Math.Max(0, ModuleCap - shown.Count);
+        for (int i = 0; i < shown.Count; i++)
+        {
+            if (i >= room && q.Length == 0)
+            {
+                break;
+            }
+            CatalogHost.Children.Add(ModuleRow(shown[i]));
+        }
+        var overflow = _libModules.Count - shown.Count;
+        if (overflow > 0 && q.Length == 0)
+        {
+            CatalogHost.Children.Add(new TextBlock
+            {
+                Text = I18n.T("win.more.hint", N(overflow)),
+                Opacity = 0.6,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+    }
+
+    private static Dictionary<string, string> N(int n) => new() { ["n"] = n.ToString() };
+
+    private static StackPanel GroupHead(string title, string meta, string? progress)
+    {
+        var sp = new StackPanel { Spacing = 2 };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        row.Children.Add(new TextBlock
+        {
+            Text = meta,
+            Opacity = 0.6,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        sp.Children.Add(row);
+        if (progress is not null)
+        {
+            sp.Children.Add(new TextBlock { Text = progress, Opacity = 0.7, FontSize = 12 });
+        }
+        return sp;
+    }
+
+    private FrameworkElement CatItem(string name, string meta, string badge, bool warn,
+        bool disabled, string? tip, Action onClick)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        var metaTb = new TextBlock
+        {
+            Text = meta,
+            Opacity = 0.55,
+            FontSize = 11,
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(metaTb, 1);
+        row.Children.Add(metaTb);
+        var badgeEl = new TextBlock
+        {
+            Text = badge,
+            FontSize = 11,
+            Opacity = warn ? 1 : 0.7,
+            Foreground = warn ? new SolidColorBrush(Windows.UI.Color.FromArgb(230, 255, 170, 90))
+                              : new SolidColorBrush(Windows.UI.Color.FromArgb(160, 255, 255, 255)),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(badgeEl, 2);
+        row.Children.Add(badgeEl);
+
+        var btn = new Button
+        {
+            Content = row,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(8, 5, 8, 5),
+            IsEnabled = !disabled,
+        };
+        if (tip is not null)
+        {
+            ToolTipService.SetToolTip(btn, tip);
+        }
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    /// <summary>One DLL row: header (chevron + name + export count) with a body
+    /// that fills paged exports on first expansion.</summary>
+    private FrameworkElement ModuleRow(LibraryModule m)
+    {
+        var key = m.Name;
+        var body = new StackPanel { Spacing = 2, Margin = new Thickness(10, 2, 0, 2) };
+        var chevron = new TextBlock { Text = "▸", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+
+        var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        headRow.Children.Add(chevron);
+        headRow.Children.Add(new TextBlock
+        {
+            Text = m.Name + ".dll",
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        headRow.Children.Add(new TextBlock
+        {
+            Text = I18n.T("win.lib.exports", N(m.Count)),
+            Opacity = 0.55,
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        var head = new Button
+        {
+            Content = headRow,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(8, 5, 8, 5),
+        };
+        ToolTipService.SetToolTip(head, m.Path);
+
+        var wrap = new StackPanel { Spacing = 2 };
+        wrap.Children.Add(head);
+        wrap.Children.Add(body);
+
+        head.Click += async (_, _) =>
+        {
+            if (_expanded.Contains(key))
+            {
+                _expanded.Remove(key);
+                chevron.Text = "▸";
+                body.Children.Clear();
+                return;
+            }
+            _expanded.Add(key);
+            chevron.Text = "▾";
+            await FillModuleAsync(body, m);
+        };
+
+        if (_expanded.Contains(key))
+        {
+            chevron.Text = "▾";
+            _ = FillModuleAsync(body, m);
+        }
+        return wrap;
+    }
+
+    private async Task FillModuleAsync(StackPanel body, LibraryModule m)
+    {
+        body.Children.Clear();
+        body.Children.Add(new TextBlock { Text = I18n.T("win.reading"), Opacity = 0.6, FontSize = 12 });
+        var pg = _moduleCache.TryGetValue(m.Name, out var cached) ? cached
+            : _moduleCache[m.Name] = new ModulePage();
+        if (pg.Rows.Count == 0)
+        {
+            await EnsureModulePageAsync(m.Name, pg, 0);
+        }
+        body.Children.Clear();
+
+        var q = _search.Trim();
+        foreach (var ex in pg.Rows)
+        {
+            if (q.Length > 0 && !Match(q, ex.Name) && !Match(q, m.Name))
+            {
+                continue;
+            }
+            body.Children.Add(ExportRow(ex, m.Name));
+        }
+        if (!pg.Done)
+        {
+            var more = new Button
+            {
+                Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Content = new TextBlock
+                {
+                    Text = I18n.T("win.load.more", new Dictionary<string, string>
+                    {
+                        ["a"] = pg.Rows.Count.ToString(),
+                        ["b"] = pg.Total.ToString(),
+                    }),
+                    FontSize = 12,
+                },
+            };
+            more.Click += async (_, _) =>
+            {
+                more.IsEnabled = false;
+                await EnsureModulePageAsync(m.Name, pg, pg.Rows.Count);
+                await FillModuleAsync(body, m);
+            };
+            body.Children.Add(more);
+        }
+    }
+
+    private FrameworkElement ExportRow(ExportItem ex, string module)
+    {
+        var blocked = ex.Trust == "blocked";
+        var restricted = ex.Trust == "restricted";
+        var badgeText = blocked ? I18n.T("win.trust.blocked")
+            : restricted ? I18n.T("win.trust.restricted") : I18n.T("win.trust.ok");
+        var tip = blocked
+            ? I18n.T("win.trust.blocked.tip", new Dictionary<string, string> { ["module"] = module, ["name"] = ex.Name })
+            : I18n.T("win.dyn.tip", new Dictionary<string, string> { ["module"] = module, ["name"] = ex.Name })
+                + (restricted ? " · " + I18n.T("win.trust.restricted") : "");
+        return CatItem(ex.Name, "#" + ex.Ordinal, badgeText, warn: blocked || restricted,
+            disabled: blocked, tip, () => SelectApi(DynSpec(ex.Name, module)));
+    }
+
+    /// <summary>Generic signature for auto-discovered exports: 4 pointer-width
+    /// params, executed isolated in a subprocess (web dynSpec parity).</summary>
+    private static WinApiItem DynSpec(string name, string module) => new()
+    {
+        Name = name,
+        Module = module,
+        IsDynamic = true,
+        Desc = I18n.T("win.dyn.desc", new Dictionary<string, string> { ["module"] = module, ["name"] = name }),
+        Side = "dynamic",
+        Ret = "int",
+        Params = Enumerable.Range(1, 4).Select(i => new WinApiParam
+        {
+            Name = "arg" + i,
+            Type = "int",
+            Desc = I18n.T("win.dyn.arg", new Dictionary<string, string> { ["i"] = i.ToString() }),
+        }).ToArray(),
+    };
+
+    // ---------------------------------------------------------------- invoke card
+
+    private void SelectApi(WinApiItem a)
+    {
+        _selected = a;
+        _resultHost = null;
+        InvokeDetail.Children.Clear();
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         head.Children.Add(new TextBlock
         {
-            Text = c.Name,
+            Text = a.Module + "!" + a.Name,
             FontSize = 18,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             FontFamily = new FontFamily("Cascadia Code, Consolas"),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        head.Children.Add(Badge(c.Module, accent: false));
         head.Children.Add(Badge(
-            I18n.T(c.Side == "safe" ? "sys.risk.readonly" : "sys.risk.effect"),
-            accent: c.Side != "safe"));
-        ApiDetail.Children.Add(head);
+            a.IsDynamic ? I18n.T("win.dyn.badge")
+                : I18n.T(a.Side == "safe" ? "sys.risk.readonly" : "sys.risk.effect"),
+            accent: a.IsDynamic || a.Side != "safe"));
+        InvokeDetail.Children.Add(head);
 
-        ApiDetail.Children.Add(new TextBlock
+        InvokeDetail.Children.Add(new TextBlock
         {
-            Text = I18n.Tz(c.Desc),
+            Text = I18n.Tz(a.Desc),
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85,
         });
-        if (c.Note.Length > 0)
+        if (a.Note.Length > 0)
         {
-            ApiDetail.Children.Add(new TextBlock
+            InvokeDetail.Children.Add(new TextBlock
             {
-                Text = I18n.Tz(c.Note),
+                Text = I18n.Tz(a.Note),
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.6,
                 FontSize = 12,
             });
         }
-        if (c.Ret.Length > 0)
+        if (a.Ret.Length > 0)
         {
-            ApiDetail.Children.Add(KvRow(I18n.T("win.col.ret"), c.Ret));
+            InvokeDetail.Children.Add(KvRow(I18n.T("win.col.ret"), a.Ret));
         }
 
-        if (c.Params.Length > 0)
+        var argBoxes = new Dictionary<string, TextBox>();
+        var visible = a.Params.Where(p => !p.Hidden).ToList();
+        if (visible.Count > 0)
         {
-            ApiDetail.Children.Add(new TextBlock
+            InvokeDetail.Children.Add(new TextBlock
             {
                 Text = I18n.T("win.kv.params"),
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 Opacity = 0.8,
             });
             var argsPanel = new StackPanel { Spacing = 8 };
-            foreach (var p in c.Params)
+            foreach (var p in visible)
             {
                 var row = new Grid { ColumnSpacing = 12 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 label.Children.Add(new TextBlock { Text = p.Name });
                 label.Children.Add(new TextBlock
@@ -246,10 +594,11 @@ public sealed partial class Win32ApiPage : Page
                     FontFamily = new FontFamily("Cascadia Code, Consolas"),
                 });
                 row.Children.Add(label);
-                var box = new NumberBox
+                var box = new TextBox
                 {
-                    Value = p.Default,
-                    SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+                    PlaceholderText = p.Desc.Length > 0 ? I18n.Tz(p.Desc) : p.Type,
+                    Text = p.Default != 0 ? FormattedDefault(p) : "",
+                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
                 };
                 Grid.SetColumn(box, 1);
                 row.Children.Add(box);
@@ -257,34 +606,43 @@ public sealed partial class Win32ApiPage : Page
                 {
                     ToolTipService.SetToolTip(label, I18n.Tz(p.Desc));
                 }
-                _argBoxes[p.Name] = box;
+                argBoxes[p.Name] = box;
                 argsPanel.Children.Add(row);
             }
-            ApiDetail.Children.Add(argsPanel);
-        }
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        if (c.Side == "safe")
-        {
-            var runBtn = new Button { Content = I18n.T("ui.invoke") };
-            runBtn.Click += Run_Click;
-            actions.Children.Add(runBtn);
+            InvokeDetail.Children.Add(argsPanel);
         }
         else
         {
-            // side-effect APIs get the arm-confirm two-step (misfire protection)
-            var confirm = new ConfirmButton
+            InvokeDetail.Children.Add(new TextBlock
             {
-                Content = I18n.T("ui.invoke"),
-                ConfirmText = I18n.T("ui.confirm"),
-                Mode = ConfirmButton.ConfirmMode.Arm,
-            };
+                Text = I18n.T("win.no.args"),
+                Opacity = 0.6,
+                FontSize = 12,
+            });
+        }
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var runBtn = new Button { Content = I18n.T("ui.run.now") };
+        runBtn.Click += Run_Click;
+        actions.Children.Add(runBtn);
+        if (!a.IsDynamic && a.Side != "safe")
+        {
+            var confirm = new ConfirmButton { Mode = ConfirmButton.ConfirmMode.Arm };
+            confirm.ConfirmText = I18n.T("ui.confirm");
             confirm.Confirmed += () => Run_Click(confirm, new RoutedEventArgs());
             actions.Children.Add(confirm);
         }
-        ApiDetail.Children.Add(actions);
+        InvokeDetail.Children.Add(actions);
 
-        ApiDetail.Children.Add(new TextBlock
+        InvokeDetail.Children.Add(new TextBlock
+        {
+            Text = I18n.T("win.hint.refs"),
+            Opacity = 0.6,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        InvokeDetail.Children.Add(new TextBlock
         {
             Text = I18n.T("sys.result.empty"),
             Opacity = 0.6,
@@ -292,118 +650,57 @@ public sealed partial class Win32ApiPage : Page
             FontSize = 12,
         });
         _resultHost = new StackPanel { Spacing = 2 };
-        ApiDetail.Children.Add(_resultHost);
+        InvokeDetail.Children.Add(_resultHost);
+        _argBoxes = argBoxes;
     }
 
-    private static FrameworkElement KvRow(string key, string value)
+    private Dictionary<string, TextBox> _argBoxes = new();
+
+    /// <summary>Default text for the arg box: hex params read 0x…, others plain
+    /// integers; string defaults come from the spec verbatim.</summary>
+    private static string FormattedDefault(WinApiParam p)
     {
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.Children.Add(new TextBlock { Text = key, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Top });
-        var valueBlock = new TextBlock
+        return p.Type switch
         {
-            Text = value,
-            FontFamily = new FontFamily("Cascadia Code, Consolas"),
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true,
+            "hex" => "0x" + ((long)p.Default).ToString("X"),
+            "int" or "outint" => ((long)p.Default).ToString(),
+            _ => "",
         };
-        Grid.SetColumn(valueBlock, 1);
-        grid.Children.Add(valueBlock);
-        return grid;
     }
 
     private async void Run_Click(object sender, RoutedEventArgs e)
     {
-        if (_selected is null)
+        if (_selected is null || _resultHost is null)
         {
             return;
         }
-        var args = new Dictionary<string, int>();
+        var args = new Dictionary<string, string>();
         foreach (var (key, box) in _argBoxes)
         {
-            args[key] = (int)box.Value;
+            var v = box.Text.Trim();
+            if (v.Length > 0)
+            {
+                args[key] = v;
+            }
         }
 
         var resultHost = _resultHost;
-        if (resultHost is null)
-        {
-            return;
-        }
         resultHost.Children.Clear();
         try
         {
+            var a = _selected;
+            var call = new Dictionary<string, object?> { ["api"] = a.Name, ["args"] = args };
+            if (a.IsDynamic)
+            {
+                call["module"] = a.Module;
+            }
             var body = await WithLoaderAsync(I18n.T("ui.loading"), async () =>
             {
-                var json = JsonSerializer.Serialize(new { api = _selected.Name, args });
+                var json = JsonSerializer.Serialize(new { calls = new[] { call } });
                 return await MosLabApi.Instance.PostJsonAsync("api/winapi/run", json);
             });
             using var doc = JsonDocument.Parse(body);
-            var steps = doc.RootElement.GetProperty("steps").EnumerateArray().ToList();
-            foreach (var step in steps)
-            {
-                var ret = step.GetProperty("ret");
-                var value = ret.TryGetProperty("value", out var rv) ? rv.GetRawText() : "null";
-                var hex = ret.TryGetProperty("hex", out var hx) ? hx.GetString() ?? "" : "";
-
-                var line = new TextBlock
-                {
-                    Text = $"{step.GetProperty("api").GetString(),-28} ret {value}  {hex}",
-                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
-                    FontSize = 12,
-                };
-                // return values are tappable data: numeric → n:, hex form → a:
-                if (value.Length > 0 && value.All(char.IsDigit))
-                {
-                    DataLink.Inspect(line, "n:" + value);
-                }
-                else if (hex.StartsWith("0x") && hex.Length > 2 && hex[2..].All(Uri.IsHexDigit))
-                {
-                    DataLink.Inspect(line, "a:" + hex);
-                }
-                resultHost.Children.Add(line);
-
-                if (ret.TryGetProperty("last_error", out var le) && le.ValueKind == JsonValueKind.Number)
-                {
-                    var errLine = new TextBlock
-                    {
-                        Text = $"  last_error {le.GetInt32()}",
-                        FontFamily = new FontFamily("Cascadia Code, Consolas"),
-                        FontSize = 12,
-                        Opacity = 0.75,
-                    };
-                    DataLink.Inspect(errLine, "n:" + le.GetInt32());
-                    resultHost.Children.Add(errLine);
-                }
-
-                if (step.TryGetProperty("out", out var outs) && outs.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var o in outs.EnumerateObject())
-                    {
-                        foreach (var f in o.Value.EnumerateObject())
-                        {
-                            var sv = f.Value.ValueKind == JsonValueKind.String
-                                ? f.Value.GetString() ?? "" : f.Value.GetRawText();
-                            var outLine = new TextBlock
-                            {
-                                Text = $"  {o.Name}.{f.Name} = {sv}",
-                                FontFamily = new FontFamily("Cascadia Code, Consolas"),
-                                FontSize = 12,
-                                Opacity = 0.85,
-                            };
-                            if (sv.Length > 0 && sv.All(char.IsDigit))
-                            {
-                                DataLink.Inspect(outLine, "n:" + sv);
-                            }
-                            else if (f.Value.ValueKind == JsonValueKind.String && sv.Length > 0)
-                            {
-                                DataLink.Inspect(outLine, "b:" + sv);
-                            }
-                            resultHost.Children.Add(outLine);
-                        }
-                    }
-                }
-            }
+            RenderSession(doc.RootElement, resultHost);
         }
         catch (Exception ex)
         {
@@ -412,9 +709,117 @@ public sealed partial class Win32ApiPage : Page
                 Text = I18n.T("sys.invoke.failed") + ": " + Kit.ErrText(ex),
                 FontFamily = new FontFamily("Cascadia Code, Consolas"),
                 FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
             });
         }
     }
+
+    /// <summary>Session → step lines (shared by the invoke card and, later, the
+    /// orchestration view). Error steps render their message; value lines stay
+    /// tappable data (numeric → n:, hex → a:, text → b:).</summary>
+    private static void RenderSession(JsonElement session, StackPanel host)
+    {
+        foreach (var step in session.GetProperty("steps").EnumerateArray())
+        {
+            var head = $"{(step.TryGetProperty("module", out var sm) ? sm.GetString() ?? "" : "")}!" +
+                       (step.TryGetProperty("api", out var sa) ? sa.GetString() ?? "?" : "?");
+            if (step.TryGetProperty("error", out var err))
+            {
+                host.Children.Add(new TextBlock
+                {
+                    Text = $"{head}  ERROR {err.GetString()}",
+                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(230, 255, 120, 120)),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                continue;
+            }
+
+            var ret = step.GetProperty("ret");
+            var value = ret.ValueKind == JsonValueKind.Object
+                ? ret.TryGetProperty("value", out var rv) ? FormatNum(rv) : "null"
+                : ret.ValueKind == JsonValueKind.String ? ret.GetString() ?? "" : ret.GetRawText();
+            var hex = ret.ValueKind == JsonValueKind.Object && ret.TryGetProperty("hex", out var hx)
+                ? hx.GetString() ?? "" : "";
+            var dur = step.TryGetProperty("duration_ms", out var du) && du.ValueKind == JsonValueKind.Number
+                ? $"  {du.GetDouble()} ms" : "";
+
+            var line = new TextBlock
+            {
+                Text = $"{head,-30} ret {value}  {hex}{dur}",
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var digits = value.Trim();
+            if (digits.Length > 0 && digits.All(char.IsDigit))
+            {
+                DataLink.Inspect(line, "n:" + digits);
+            }
+            else if (hex.StartsWith("0x") && hex.Length > 2 && hex[2..].All(Uri.IsHexDigit))
+            {
+                DataLink.Inspect(line, "a:" + hex);
+            }
+            host.Children.Add(line);
+
+            if (ret.ValueKind == JsonValueKind.Object && ret.TryGetProperty("last_error", out var le)
+                && le.ValueKind == JsonValueKind.Number)
+            {
+                var errLine = new TextBlock
+                {
+                    Text = $"  last_error {le.GetInt32()}",
+                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                    FontSize = 12,
+                    Opacity = 0.75,
+                };
+                DataLink.Inspect(errLine, "n:" + le.GetInt32());
+                host.Children.Add(errLine);
+            }
+
+            if (step.TryGetProperty("out", out var outs) && outs.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var o in outs.EnumerateObject())
+                {
+                    foreach (var f in o.Value.EnumerateObject())
+                    {
+                        var sv = f.Value.ValueKind == JsonValueKind.String
+                            ? f.Value.GetString() ?? "" : f.Value.GetRawText();
+                        var outLine = new TextBlock
+                        {
+                            Text = $"  {o.Name}.{f.Name} = {sv}",
+                            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                            FontSize = 12,
+                            Opacity = 0.85,
+                            TextWrapping = TextWrapping.Wrap,
+                        };
+                        var t = sv.Trim();
+                        if (t.Length > 0 && t.All(char.IsDigit))
+                        {
+                            DataLink.Inspect(outLine, "n:" + t);
+                        }
+                        else if (f.Value.ValueKind == JsonValueKind.String && t.Length > 0)
+                        {
+                            DataLink.Inspect(outLine, "b:" + t);
+                        }
+                        host.Children.Add(outLine);
+                    }
+                }
+            }
+        }
+    }
+
+    private static string FormatNum(JsonElement v)
+        => v.ValueKind == JsonValueKind.Number ? v.GetRawText() : v.ToString() ?? "null";
+
+    // ---------------------------------------------------------------- orchestration stubs
+
+    private void AddControlBlock(string kind)
+    {
+        // wired up with the orchestration canvas (batch 2)
+    }
+
+    // ---------------------------------------------------------------- assembler
 
     private async void AsmGo_Click(object sender, RoutedEventArgs e)
     {
@@ -435,8 +840,8 @@ public sealed partial class Win32ApiPage : Page
             var root = doc.RootElement;
 
             var bytesHex = root.GetProperty("bytes_hex").GetString() ?? "";
-            AsmBytes.Text = $"{I18n.T("win.asm.bytes")}  {bytesHex}  ({root.GetProperty("size").GetInt32()})";
-            DataLink.Inspect(AsmBytes, "x:" + bytesHex.Replace(" ", ""));
+            AsmChip.Text = $"{I18n.T("win.asm.bytes")}  {bytesHex}  ({root.GetProperty("size").GetInt32()})";
+            DataLink.Inspect(AsmChip, "x:" + bytesHex.Replace(" ", ""));
 
             AsmCode.SetRows(root.GetProperty("roundtrip").EnumerateArray()
                 .Select(r => new CodeRow(
@@ -447,12 +852,53 @@ public sealed partial class Win32ApiPage : Page
         }
         catch (Exception ex)
         {
-            AsmBytes.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
+            AsmChip.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
             AsmCode.Rows.Clear();
         }
         finally
         {
             AsmGo.IsEnabled = true;
         }
+    }
+
+    // ---------------------------------------------------------------- shared builders
+
+    private static FrameworkElement Badge(string text, bool accent)
+    {
+        var border = new Border
+        {
+            Padding = new Thickness(8, 2, 8, 2),
+            CornerRadius = new CornerRadius(10),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = accent
+                ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"]
+                : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)),
+        };
+        border.Child = new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            Foreground = accent ? new SolidColorBrush(Microsoft.UI.Colors.Black)
+                : new SolidColorBrush(Windows.UI.Color.FromArgb(200, 255, 255, 255)),
+        };
+        return border;
+    }
+
+    private static FrameworkElement KvRow(string key, string value)
+    {
+        var grid = new Grid { ColumnSpacing = 12 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(new TextBlock { Text = key, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Top });
+        var valueBlock = new TextBlock
+        {
+            Text = value,
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+        };
+        Grid.SetColumn(valueBlock, 1);
+        grid.Children.Add(valueBlock);
+        return grid;
     }
 }

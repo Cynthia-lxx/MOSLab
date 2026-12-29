@@ -18,50 +18,65 @@
     <!-- loading sentinels -->
     <StackPanel x:Name="LoadHost" Grid.Row="1" Spacing="4" />
 
-    <controls:PageTabs Grid.Row="2" x:Name="Tabs">
+    <!-- shared layout: left catalog column + right tabbed views (web pg-left / pg-tabs) -->
+    <Grid Grid.Row="2" ColumnSpacing="14">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="330" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
 
-      <!-- catalog + call card -->
-      <Grid x:Name="CatalogView" controls:PageTabs.Title="Catalog"
-            controls:PageTabs.TabTag="catalog" controls:PageTabs.Selected="True"
-            ColumnSpacing="14">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="360" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+      <!-- left column: unified search + catalog groups (control flow / curated / DLL library) -->
+      <Grid RowSpacing="8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBox x:Name="CatSearch" PlaceholderText="Search APIs or exports…" />
+        <ScrollViewer Grid.Row="1" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="CatalogHost" Spacing="10" />
+        </ScrollViewer>
+      </Grid>
 
-        <Grid RowSpacing="8">
+      <controls:PageTabs Grid.Column="1" x:Name="Tabs">
+
+        <!-- invoke card: selected API detail + run + result -->
+        <ScrollViewer x:Name="InvokeView" controls:PageTabs.TabTag="invoke"
+                      controls:PageTabs.Selected="True"
+                      VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="InvokeDetail" Spacing="10" MaxWidth="900"
+                      HorizontalAlignment="Stretch" Padding="16,12,16,16"
+                      BorderThickness="1" CornerRadius="8" />
+        </ScrollViewer>
+
+        <!-- orchestration canvas (block program tree) -->
+        <Grid x:Name="ProgramView" controls:PageTabs.TabTag="program" RowSpacing="8">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
-          <controls:ChipBar x:Name="Chips" />
-          <controls:StringTable Grid.Row="1" x:Name="ApiTable" />
+          <StackPanel x:Name="ProgramActions" Orientation="Horizontal" Spacing="10" />
+          <ScrollViewer Grid.Row="1" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="ProgramHost" Spacing="6" />
+          </ScrollViewer>
         </Grid>
 
-        <ScrollViewer Grid.Column="1" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
-          <StackPanel x:Name="ApiDetail" Spacing="10" Padding="16,12,16,16"
-                      BorderThickness="1" CornerRadius="8" />
-        </ScrollViewer>
-      </Grid>
-
-      <!-- assembler (never executed) -->
-      <Grid x:Name="AsmView" controls:PageTabs.Title="Assembler"
-            controls:PageTabs.TabTag="asm" RowSpacing="8">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        <TextBox x:Name="AsmInput" AcceptsReturn="True" Height="110"
-                 PlaceholderText="x86-64 assembly…" TextWrapping="NoWrap"
-                 FontFamily="Cascadia Code, Consolas" />
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
-          <Button x:Name="AsmGo" Click="AsmGo_Click" />
-          <TextBlock x:Name="AsmBytes" VerticalAlignment="Center" Opacity="0.7"
-                     FontFamily="Cascadia Code, Consolas" FontSize="12" />
-        </StackPanel>
-        <controls:CodeView Grid.Row="2" x:Name="AsmCode" />
-      </Grid>
-    </controls:PageTabs>
+        <!-- assembler (never executed) -->
+        <Grid x:Name="AsmView" controls:PageTabs.TabTag="asm" RowSpacing="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button x:Name="AsmGo" Click="AsmGo_Click" />
+            <TextBlock x:Name="AsmChip" VerticalAlignment="Center" Opacity="0.7" FontSize="12" />
+          </StackPanel>
+          <TextBox x:Name="AsmInput" Grid.Row="1" AcceptsReturn="True" Height="140"
+                   PlaceholderText="x86-64 assembly…" TextWrapping="NoWrap"
+                   FontFamily="Cascadia Code, Consolas" />
+          <controls:CodeView Grid.Row="2" x:Name="AsmCode" />
+        </Grid>
+      </controls:PageTabs>
+    </Grid>
   </Grid>
 </Page>

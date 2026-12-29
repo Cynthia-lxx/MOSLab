@@ -67,6 +67,9 @@ public sealed class WinApiItem
     public string Side { get; init; } = "";
     public string Ret { get; init; } = "";
     public string Note { get; init; } = "";
+    /// <summary>Auto-discovered export called through the generic pointer
+    /// signature (dynSpec); runs isolated in a backend subprocess.</summary>
+    public bool IsDynamic { get; init; }
     public WinApiParam[] Params { get; init; } = System.Array.Empty<WinApiParam>();
 }
 
@@ -76,6 +79,49 @@ public sealed class WinApiParam
     public string Type { get; init; } = "";
     public string Desc { get; init; } = "";
     public double Default { get; init; }
+    public bool Optional { get; init; }
+    public bool Hidden { get; init; }
+}
+
+/// <summary>Orchestration block (call / repeat / if / break / continue); JSON
+/// shape mirrors the backend run_program contract (core/winapi.py).</summary>
+public sealed class ProgNode
+{
+    public string Kind { get; set; } = "call";
+    public string Api { get; set; } = "";
+    public string? Module { get; set; }
+    public string? Path { get; set; }
+    public Dictionary<string, string> Args { get; } = new();
+    public string Times { get; set; } = "3";
+    public string Cond { get; set; } = "$1.ret != 0";
+    public List<ProgNode> Body { get; } = new();
+    public List<ProgNode> Else { get; } = new();
+    public int Uid { get; set; }
+}
+
+/// <summary>One system DLL discovered by the export-table scan.</summary>
+public sealed class LibraryModule
+{
+    public string Name { get; init; } = "";
+    public string Path { get; init; } = "";
+    public int Count { get; init; }
+}
+
+/// <summary>One export function of a DLL (trust: ok / restricted / blocked).</summary>
+public sealed class ExportItem
+{
+    public string Name { get; init; } = "";
+    public long Ordinal { get; init; }
+    public string Trust { get; init; } = "ok";
+}
+
+/// <summary>Paged export cache for one DLL (web moduleCache parity).</summary>
+public sealed class ModulePage
+{
+    public List<ExportItem> Rows { get; } = new();
+    public int Total { get; set; }
+    public bool Done { get; set; }
+    public bool Loading { get; set; }
 }
 
 // --- storage overview ---
