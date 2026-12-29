@@ -126,8 +126,8 @@ try {
     }
 
     # --- 4. sign the driver ---------------------------------------------------
-    # /sm: search the machine store -- the cert was created in LocalMachine\My,
-    # signtool defaults to the current-user store and would miss it.
+    # /sha1 against CurrentUser\My: this signtool build neither enumerates
+    # machine-store keys (/sm is a no-op) nor matches /n reliably.
     $signedOk = $false
     $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse `
         -Filter signtool.exe -ErrorAction SilentlyContinue |
