@@ -97,6 +97,8 @@ public sealed class ProgNode
     public List<ProgNode> Body { get; } = new();
     public List<ProgNode> Else { get; } = new();
     public int Uid { get; set; }
+    /// <summary>Static call-block slot (DFS order, 1-based) shown as #N.</summary>
+    public int Slot { get; set; }
 }
 
 /// <summary>One system DLL discovered by the export-table scan.</summary>

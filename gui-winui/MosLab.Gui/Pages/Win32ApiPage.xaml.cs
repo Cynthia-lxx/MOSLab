@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using MosLab.Gui.Controls;
 using MosLab.Gui.Helpers;
@@ -68,6 +69,22 @@ public sealed partial class Win32ApiPage : Page
         PageTabs.SetTitle(InvokeView, I18n.T("win.tab.invoke"));
         PageTabs.SetTitle(ProgramView, I18n.T("win.tab.program"));
         PageTabs.SetTitle(AsmView, I18n.T("win.tab.asm"));
+
+        // orchestration action row (web composeBtns: run / clear / history)
+        var runPrgBtn = new Button { Content = I18n.T("ui.invoke") };
+        runPrgBtn.Click += RunProgram_Click;
+        var clrPrgBtn = new Button { Content = I18n.T("win.prg.clear") };
+        clrPrgBtn.Click += (_, _) =>
+        {
+            _program.Clear();
+            _programSessionHost.Children.Clear();
+            RefreshProgram();
+        };
+        var histBtn = new Button { Content = I18n.T("win.hist") };
+        histBtn.Click += HistToggle_Click;
+        ProgramActions.Children.Add(runPrgBtn);
+        ProgramActions.Children.Add(clrPrgBtn);
+        ProgramActions.Children.Add(histBtn);
 
         Loaded += async (_, _) =>
         {
@@ -625,6 +642,17 @@ public sealed partial class Win32ApiPage : Page
         var runBtn = new Button { Content = I18n.T("ui.run.now") };
         runBtn.Click += Run_Click;
         actions.Children.Add(runBtn);
+        var addBtn = new Button { Content = I18n.T("win.add.program") };
+        addBtn.Click += (_, _) =>
+        {
+            if (_selected is null)
+            {
+                return;
+            }
+            AddCallTo(_program, _selected);
+            Tabs.Select("program");
+        };
+        actions.Children.Add(addBtn);
         if (!a.IsDynamic && a.Side != "safe")
         {
             var confirm = new ConfirmButton { Mode = ConfirmButton.ConfirmMode.Arm };
@@ -812,11 +840,502 @@ public sealed partial class Win32ApiPage : Page
     private static string FormatNum(JsonElement v)
         => v.ValueKind == JsonValueKind.Number ? v.GetRawText() : v.ToString() ?? "null";
 
-    // ---------------------------------------------------------------- orchestration stubs
+    // ---------------------------------------------------------------- orchestration (scratch programming)
+
+    /* Block program tree, web parity (win32api.js): kind = call / repeat{times,
+     * body} / if{cond, then, else} / break / continue. Args are strings and may
+     * reference earlier call slots via $N / $N.ret / $N.out.field (evaluated by
+     * the backend). Block reordering uses up/down buttons instead of drag. */
+
+    private readonly List<ProgNode> _program = new();
+    private readonly StackPanel _programSessionHost = new() { Spacing = 4 };
+    private int _uidSeq;
+
+    private ProgNode MakeCall(WinApiItem spec)
+    {
+        var node = new ProgNode
+        {
+            Kind = "call",
+            Api = spec.Name,
+            Module = spec.IsDynamic ? spec.Module : null,
+            Uid = ++_uidSeq,
+        };
+        foreach (var p in spec.Params.Where(p => !p.Hidden && p.Default != 0))
+        {
+            node.Args[p.Name] = FormattedDefault(p);
+        }
+        return node;
+    }
+
+    private ProgNode MakeBlock(string kind)
+    {
+        var node = new ProgNode { Kind = kind, Uid = ++_uidSeq };
+        if (kind == "if")
+        {
+            node.Cond = "$1.ret.value == 1";
+        }
+        return node;
+    }
+
+    private WinApiItem? SpecFor(ProgNode nd)
+        => _apis.FirstOrDefault(a => a.Name == nd.Api)
+           ?? (nd.Module is not null ? DynSpec(nd.Api, nd.Module) : null);
+
+    /// <summary>Call-block signature shown on the header (whitelist param order).</summary>
+    private string SigOf(ProgNode nd)
+    {
+        var spec = SpecFor(nd);
+        var keys = spec is not null
+            ? spec.Params.Where(p => !p.Hidden).Select(p => p.Name)
+                .Concat(nd.Args.Keys.Where(k => !spec.Params.Any(p => p.Name == k)))
+            : nd.Args.Keys.AsEnumerable();
+        return nd.Api + "(" + string.Join(", ",
+            keys.Where(nd.Args.ContainsKey).Select(k => k + "=" + nd.Args[k])) + ")";
+    }
+
+    private static void NumberCalls(List<ProgNode> nodes, ref int n)
+    {
+        foreach (var nd in nodes)
+        {
+            if (nd.Kind == "call")
+            {
+                nd.Slot = ++n;
+            }
+            NumberCalls(nd.Body, ref n);
+            NumberCalls(nd.Else, ref n);
+        }
+    }
 
     private void AddControlBlock(string kind)
     {
-        // wired up with the orchestration canvas (batch 2)
+        _program.Add(MakeBlock(kind));
+        RefreshProgram();
+    }
+
+    private void AddCallTo(List<ProgNode> container, WinApiItem spec)
+    {
+        container.Add(MakeCall(spec));
+        RefreshProgram();
+    }
+
+    private void RefreshProgram()
+    {
+        var n = 0;
+        NumberCalls(_program, ref n);
+        ProgramHost.Children.Clear();
+        if (_program.Count == 0)
+        {
+            ProgramHost.Children.Add(new TextBlock
+            {
+                Text = I18n.T("win.prg.empty"),
+                Opacity = 0.6,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return;
+        }
+        RenderNodes(_program, _program, 0, ProgramHost);
+        ProgramHost.Children.Add(_programSessionHost);
+    }
+
+    private void RenderNodes(List<ProgNode> nodes, List<ProgNode> owner, int depth, StackPanel host)
+    {
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            host.Children.Add(RenderBlock(nodes[i], owner, i, depth));
+        }
+    }
+
+    private FrameworkElement RenderBlock(ProgNode nd, List<ProgNode> owner, int idx, int depth)
+    {
+        var stack = new StackPanel { Spacing = 6 };
+        var border = new Border
+        {
+            Child = stack,
+            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(70, 150, 150, 150)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 6, 10, 8),
+            Margin = new Thickness(depth * 18, 0, 0, 0),
+        };
+
+        // header: slot + title (+ inline expr field) | signature | move/del buttons
+        var head = new Grid { ColumnSpacing = 8 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        FrameworkElement editor;
+        TextBlock? sigTb = null;
+        string title;
+        if (nd.Kind == "call")
+        {
+            title = "#" + nd.Slot + " " + nd.Api;
+            sigTb = new TextBlock
+            {
+                Text = SigOf(nd),
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 11,
+                Opacity = 0.55,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            editor = CallEditor(nd, sigTb);
+        }
+        else if (nd.Kind == "repeat")
+        {
+            title = I18n.T("win.cf.repeat");
+            editor = ExprEditor(nd, "times", I18n.T("win.prg.times"), v => nd.Times = v);
+        }
+        else if (nd.Kind == "if")
+        {
+            title = I18n.T("win.cf.if");
+            editor = ExprEditor(nd, "cond", I18n.T("win.prg.cond"), v => nd.Cond = v);
+        }
+        else
+        {
+            title = I18n.T(nd.Kind == "break" ? "win.cf.break" : "win.cf.continue");
+            editor = new StackPanel();
+        }
+
+        var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (nd.Kind == "call")
+        {
+            headRow.Children.Add(new TextBlock
+            {
+                Text = "#" + nd.Slot,
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 12,
+                Opacity = 0.6,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
+        var titleBtn = new Button
+        {
+            Content = new TextBlock
+            {
+                Text = title,
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            },
+            Padding = new Thickness(4, 1, 4, 1),
+            Background = null,
+            BorderThickness = new Thickness(0),
+        };
+        headRow.Children.Add(titleBtn);
+        Grid.SetColumn(headRow, 0);
+        head.Children.Add(headRow);
+        if (sigTb is not null)
+        {
+            Grid.SetColumn(sigTb, 1);
+            head.Children.Add(sigTb);
+        }
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        btns.Children.Add(IconBtn("▲", I18n.T("win.prg.up"), () => MoveBlock(owner, idx, -1)));
+        btns.Children.Add(IconBtn("▼", I18n.T("win.prg.down"), () => MoveBlock(owner, idx, 1)));
+        btns.Children.Add(IconBtn("✕", I18n.T("win.prg.delete"), () => { owner.RemoveAt(idx); RefreshProgram(); }));
+        Grid.SetColumn(btns, 2);
+        head.Children.Add(btns);
+        stack.Children.Add(head);
+
+        // nested containers
+        if (nd.Kind == "repeat")
+        {
+            stack.Children.Add(BodySection(nd.Body, I18n.T("win.prg.body"), depth + 1));
+        }
+        else if (nd.Kind == "if")
+        {
+            stack.Children.Add(BodySection(nd.Body, I18n.T("win.prg.then"), depth + 1));
+            stack.Children.Add(BodySection(nd.Else, I18n.T("win.prg.else"), depth + 1));
+        }
+        else if (nd.Kind == "call")
+        {
+            editor.Visibility = Visibility.Collapsed;
+            titleBtn.Click += (_, _) =>
+                editor.Visibility = editor.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            stack.Children.Add(editor);
+        }
+        return border;
+    }
+
+    private FrameworkElement CallEditor(ProgNode nd, TextBlock sigTb)
+    {
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(4, 0, 0, 0) };
+        var spec = SpecFor(nd);
+        var visible = spec?.Params.Where(p => !p.Hidden).ToList() ?? new List<WinApiParam>();
+        foreach (var p in visible)
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var label = new TextBlock
+            {
+                Text = p.Name + "  " + p.Type,
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 11,
+                Opacity = 0.7,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ToolTipService.SetToolTip(label, p.Desc.Length > 0 ? I18n.Tz(p.Desc) : null);
+            row.Children.Add(label);
+            var box = new TextBox
+            {
+                PlaceholderText = p.Desc.Length > 0 ? I18n.Tz(p.Desc) : p.Type,
+                Text = nd.Args.TryGetValue(p.Name, out var v) ? v : "",
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 12,
+            };
+            box.TextChanged += (_, _) =>
+            {
+                var t = box.Text.Trim();
+                if (t.Length == 0)
+                {
+                    nd.Args.Remove(p.Name);
+                }
+                else
+                {
+                    nd.Args[p.Name] = t;
+                }
+                RefreshSigInline(nd, sigTb);
+            };
+            Grid.SetColumn(box, 1);
+            row.Children.Add(box);
+            panel.Children.Add(row);
+        }
+        if (visible.Count == 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = I18n.T("win.no.args"),
+                Opacity = 0.6,
+                FontSize = 12,
+            });
+        }
+        return panel;
+    }
+
+    private FrameworkElement ExprEditor(ProgNode nd, string argName, string label, Action<string> set)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 11,
+            Opacity = 0.7,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var box = new TextBox
+        {
+            PlaceholderText = "$1.ret.value == 1",
+            Text = argName == "times" ? nd.Times : nd.Cond,
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            FontSize = 12,
+            MinWidth = 220,
+        };
+        box.TextChanged += (_, _) => set(box.Text.Trim());
+        row.Children.Add(box);
+        return row;
+    }
+
+    /// <summary>Update the signature text of a call block in place (a full
+    /// canvas rebuild would drop focus from the edited TextBox).</summary>
+    private void RefreshSigInline(ProgNode nd, TextBlock sigTb)
+    {
+        sigTb.Text = SigOf(nd);
+    }
+
+    private FrameworkElement BodySection(List<ProgNode> nodes, string label, int depth)
+    {
+        var sp = new StackPanel { Spacing = 4, Margin = new Thickness(0, 2, 0, 0) };
+        sp.Children.Add(new TextBlock { Text = label, FontSize = 11, Opacity = 0.6 });
+        var inner = new StackPanel { Spacing = 4 };
+        RenderNodes(nodes, nodes, depth, inner);
+        sp.Children.Add(inner);
+        sp.Children.Add(AddCallRow(nodes));
+        return sp;
+    }
+
+    private FrameworkElement AddCallRow(List<ProgNode> container)
+    {
+        var btn = new Button
+        {
+            Content = new TextBlock { Text = "+ " + I18n.T("win.prg.add"), FontSize = 12, Opacity = 0.8 },
+            Padding = new Thickness(8, 2, 8, 2),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            IsEnabled = _selected is not null,
+        };
+        btn.Click += (_, _) =>
+        {
+            if (_selected is not null)
+            {
+                AddCallTo(container, _selected);
+            }
+        };
+        return btn;
+    }
+
+    private static Button IconBtn(string glyph, string tip, Action onClick)
+    {
+        var btn = new Button
+        {
+            Content = new TextBlock { Text = glyph, FontSize = 11 },
+            Padding = new Thickness(6, 1, 6, 1),
+        };
+        ToolTipService.SetToolTip(btn, tip);
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private void MoveBlock(List<ProgNode> owner, int idx, int delta)
+    {
+        int j = idx + delta;
+        if (j < 0 || j >= owner.Count)
+        {
+            return;
+        }
+        (owner[idx], owner[j]) = (owner[j], owner[idx]);
+        RefreshProgram();
+    }
+
+    // program → backend JSON (kind contract in core/winapi.py run_program)
+    private static JsonNode? NodeJson(ProgNode n)
+    {
+        switch (n.Kind)
+        {
+            case "call":
+                var o = new JsonObject { ["kind"] = "call", ["api"] = n.Api };
+                if (!string.IsNullOrEmpty(n.Module))
+                {
+                    o["module"] = n.Module;
+                }
+                var args = new JsonObject();
+                foreach (var (k, v) in n.Args)
+                {
+                    args[k] = v;
+                }
+                o["args"] = args;
+                return o;
+            case "repeat":
+                return new JsonObject { ["kind"] = "repeat", ["times"] = n.Times, ["body"] = NodesJson(n.Body) };
+            case "if":
+                return new JsonObject { ["kind"] = "if", ["cond"] = n.Cond, ["then"] = NodesJson(n.Body), ["else"] = NodesJson(n.Else) };
+            default:
+                return new JsonObject { ["kind"] = n.Kind };
+        }
+    }
+
+    private static JsonArray NodesJson(List<ProgNode> nodes)
+    {
+        var arr = new JsonArray();
+        foreach (var nd in nodes)
+        {
+            var j = NodeJson(nd);
+            if (j is not null)
+            {
+                arr.Add(j);
+            }
+        }
+        return arr;
+    }
+
+    private async void RunProgram_Click(object sender, RoutedEventArgs e)
+    {
+        if (_program.Count == 0)
+        {
+            return;
+        }
+        try
+        {
+            var json = new JsonObject { ["program"] = NodesJson(_program) }.ToJsonString();
+            var body = await WithLoaderAsync(I18n.T("ui.loading"), async () =>
+                await MosLabApi.Instance.PostJsonAsync("api/winapi/run", json));
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            _programSessionHost.Children.Clear();
+            _programSessionHost.Children.Add(new TextBlock
+            {
+                Text = I18n.T("win.prg.session", new Dictionary<string, string>
+                {
+                    ["id"] = root.GetProperty("id").GetString() ?? "",
+                    ["ok"] = root.GetProperty("ok").GetRawText(),
+                    ["failed"] = root.GetProperty("failed").GetRawText(),
+                }),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            });
+            RenderSession(root, _programSessionHost);
+        }
+        catch (Exception ex)
+        {
+            _programSessionHost.Children.Clear();
+            _programSessionHost.Children.Add(new TextBlock
+            {
+                Text = I18n.T("sys.invoke.failed") + ": " + Kit.ErrText(ex),
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+    }
+
+    private async void HistToggle_Click(object sender, RoutedEventArgs e)
+    {
+        HistPanel.Visibility = HistPanel.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
+        if (HistPanel.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+        HistPanel.Children.Clear();
+        HistPanel.Children.Add(new TextBlock { Text = I18n.T("ui.loading"), Opacity = 0.6, FontSize = 12 });
+        try
+        {
+            using var doc = await FetchAsync("api/winapi/sessions");
+            var list = doc.RootElement.GetProperty("sessions").EnumerateArray().ToList();
+            HistPanel.Children.Clear();
+            if (list.Count == 0)
+            {
+                HistPanel.Children.Add(new TextBlock
+                {
+                    Text = I18n.T("win.hist.empty"),
+                    Opacity = 0.6,
+                    FontSize = 12,
+                });
+                return;
+            }
+            HistPanel.Children.Add(new TextBlock
+            {
+                Text = I18n.T("win.hist.count", N(list.Count)),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            });
+            foreach (var s in list)
+            {
+                HistPanel.Children.Add(new TextBlock
+                {
+                    Text = I18n.T("win.prg.session", new Dictionary<string, string>
+                    {
+                        ["id"] = s.GetProperty("id").GetString() ?? "",
+                        ["ok"] = s.GetProperty("ok").GetRawText(),
+                        ["failed"] = s.GetProperty("failed").GetRawText(),
+                    }),
+                    FontSize = 12,
+                    Opacity = 0.8,
+                });
+                var sp = new StackPanel { Spacing = 2, Margin = new Thickness(10, 0, 0, 4) };
+                RenderSession(s, sp);
+                HistPanel.Children.Add(sp);
+            }
+        }
+        catch (Exception ex)
+        {
+            HistPanel.Children.Clear();
+            HistPanel.Children.Add(new TextBlock
+            {
+                Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
     }
 
     // ---------------------------------------------------------------- assembler

@@ -127,4 +127,17 @@ public sealed class PageTabs : Grid
     }
 
     public string? SelectedTag => (_bar.SelectedItem?.Tag as string);
+
+    /// <summary>Programmatic tab switch by tag (no-op when the tag is unknown).</summary>
+    public void Select(string tag)
+    {
+        foreach (var item in _bar.Items)
+        {
+            if ((item.Tag as string) == tag && !ReferenceEquals(item, _bar.SelectedItem))
+            {
+                _bar.SelectedItem = item;
+                return;
+            }
+        }
+    }
 }
