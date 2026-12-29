@@ -203,7 +203,7 @@ public sealed partial class Win32ApiPage : Page
 
         ApiDetail.Children.Add(new TextBlock
         {
-            Text = c.Desc,
+            Text = I18n.Tz(c.Desc),
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85,
         });
@@ -211,7 +211,7 @@ public sealed partial class Win32ApiPage : Page
         {
             ApiDetail.Children.Add(new TextBlock
             {
-                Text = c.Note,
+                Text = I18n.Tz(c.Note),
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.6,
                 FontSize = 12,
@@ -255,7 +255,7 @@ public sealed partial class Win32ApiPage : Page
                 row.Children.Add(box);
                 if (p.Desc.Length > 0)
                 {
-                    ToolTipService.SetToolTip(label, p.Desc);
+                    ToolTipService.SetToolTip(label, I18n.Tz(p.Desc));
                 }
                 _argBoxes[p.Name] = box;
                 argsPanel.Children.Add(row);

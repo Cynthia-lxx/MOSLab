@@ -44,6 +44,15 @@ public static class I18n
         return s;
     }
 
+    /// <summary>Translate a raw zh source string (backend catalog descs, param
+    /// labels, inspector anchors). Mirrors the web dictionary shape where the zh
+    /// text itself is the key: zh locale returns the text verbatim, en resolves
+    /// through the en table, anything unknown passes through unchanged.</summary>
+    public static string Tz(string zh)
+        => _locale == "zh" ? zh
+        : Dicts["en"].TryGetValue(zh, out var en) ? en
+        : zh;
+
     /// <summary>All dictionaries (exposed for the future GUI search feature, same
     /// shape as the web search index). Built in the static ctor so the Zh/En
     /// field initializers have run first.</summary>
@@ -247,6 +256,74 @@ public static class I18n
         ["as.kv.workingset"] = "Working set", ["as.kv.modules"] = "Modules", ["as.kv.regions"] = "Regions",
         ["as.kv.bystate"] = "By state", ["as.kv.bytype"] = "By type",
         ["as.badge.self"] = "self", ["as.badge.pid"] = "PID {pid}",
+
+        /* zh-source keys: backend catalog descs, param labels, inspector size
+         * anchors. The zh text is the key (same shape as the web en table);
+         * resolved via Tz(), zh locale renders the key verbatim. */
+        ["0xFFFFFFFF 表示无效（文件不存在）"] = "0xFFFFFFFF means invalid (file missing)",
+        ["1 个内存页"] = "1 memory page",
+        ["1 个字符"] = "1 ASCII char",
+        ["3.5″ 软盘"] = "3.5\" floppy",
+        ["64 位用户地址空间"] = "64-bit user address space",
+        ["MBR 扇区"] = "MBR sector",
+        ["NTSTATUS → Win32 错误码"] = "NTSTATUS → Win32 error code",
+        ["ReturnLength 指针，恒为 NULL"] = "ReturnLength pointer, always NULL",
+        ["SECURITY_ATTRIBUTES，恒为 NULL"] = "SECURITY_ATTRIBUTES, always NULL",
+        ["使当前线程睡眠指定时长（负数 LARGE_INTEGER 表示相对超时）。"] = "Sleep the current thread for the given duration (a negative LARGE_INTEGER denotes a relative timeout).",
+        ["关闭句柄"] = "Close handle",
+        ["内存状态"] = "Memory status",
+        ["内容"] = "Content",
+        ["出参 buf 为原始字节 hex（前 256 B）"] = "Out buf is raw bytes as hex (first 256 B)",
+        ["出参包含 ullTotalPhys / ullAvailPhys 等"] = "Out params include ullTotalPhys / ullAvailPhys etc.",
+        ["前台窗口句柄"] = "Foreground window handle",
+        ["区域分配粒度"] = "Allocation granularity",
+        ["取 NetBIOS 计算机名。"] = "Return the NetBIOS computer name.",
+        ["取 UTC 系统时间（SYSTEMTIME 结构）。"] = "Return the UTC system time (SYSTEMTIME structure).",
+        ["取当前进程 PID。"] = "Return the current process ID.",
+        ["句柄，可用 $N.ret 引用"] = "Handle; reference it as $N.ret",
+        ["如 0xC0000005"] = "e.g. 0xC0000005",
+        ["完整路径"] = "Full path",
+        ["弹窗（需人工点掉，阻塞队列）"] = "Message box (dismiss manually; blocks the queue)",
+        ["当前工作目录（文本在出参 out.text）"] = "Current working directory (text in out.text)",
+        ["当前线程 TID"] = "Current thread TID",
+        ["当前进程 PID"] = "Current process PID",
+        ["打开文件/设备获取句柄"] = "Open file/device and get a handle",
+        ["拿到句柄后可用 CloseHandle($N.ret) 关闭"] = "Close it with CloseHandle($N.ret) once obtained",
+        ["按类名/标题找窗口"] = "Find window by class/title",
+        ["文件属性位"] = "File attribute bits",
+        ["服务器进程的命令行"] = "Server process command line",
+        ["查询当前进程的基本信息（PID、父进程 PID、PEB 基址、优先级）。"] = "Current process basics (PID, parent PID, PEB base, priority).",
+        ["查询系统基础信息（页大小、物理页数、用户态地址范围、处理器数量）。"] = "System basics (page size, physical pages, user-mode address range, processor count).",
+        ["查询系统物理内存与虚拟内存的总量和可用量。"] = "Query total and available physical and virtual memory.",
+        ["标题"] = "Caption",
+        ["模板句柄，恒为 NULL"] = "Template handle, always NULL",
+        ["毫秒 (1-2000)"] = "Milliseconds (1-2000)",
+        ["父窗口，通常 0"] = "Parent window, usually 0",
+        ["版本信息"] = "Version info",
+        ["物理/虚拟内存状态"] = "Physical/virtual memory status",
+        ["真实系统版本"] = "Real system version",
+        ["矩形"] = "Rectangle",
+        ["移动鼠标指针"] = "Move the mouse pointer",
+        ["窗口句柄"] = "Window handle",
+        ["窗口所属线程/进程"] = "Thread/process owning the window",
+        ["窗口标题（文本在出参 out.text）"] = "Window title (text in out.text)",
+        ["窗口标题，可为 null"] = "Window title, may be null",
+        ["窗口矩形"] = "Window rectangle",
+        ["窗口类名，可为 null"] = "Window class name, may be null",
+        ["系统信息（SystemBasicInformation=0 等）"] = "System info (SystemBasicInformation=0, …)",
+        ["系统启动以来的毫秒数"] = "Milliseconds since system start",
+        ["系统度量（0=屏宽 1=屏高 …）"] = "System metrics (0=screen width, 1=height, …)",
+        ["缓冲区"] = "Buffer",
+        ["蓝光单层"] = "Blu-ray (single)",
+        ["蜂鸣"] = "Beep",
+        ["计算机名"] = "Computer name",
+        ["读取高精度性能计数器的当前值与频率。"] = "Read the high-resolution performance counter value and frequency.",
+        ["输出缓冲区字节数 ≤65536"] = "Output buffer bytes, ≤65536",
+        ["返回调用线程当前所在的逻辑处理器编号。"] = "Return the logical processor the calling thread currently runs on.",
+        ["长度指针（LPDWORD）"] = "Length pointer (LPDWORD)",
+        ["阻塞当前线程"] = "Block the current thread",
+        ["鼠标坐标"] = "Mouse coordinates",
+        ["鼠标屏幕坐标"] = "Mouse screen coordinates",
 
         ["ho.jump.to"] = "Jump to", ["ho.send.to"] = "Send to",
     };

@@ -323,7 +323,7 @@ public sealed partial class SyscallsPage : Page
 
         InvokeDetail.Children.Add(new TextBlock
         {
-            Text = c.Desc,
+            Text = I18n.Tz(c.Desc),
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85,
         });
@@ -343,7 +343,7 @@ public sealed partial class SyscallsPage : Page
                 var row = new Grid { ColumnSpacing = 12 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-                row.Children.Add(new TextBlock { Text = a.Label, VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(new TextBlock { Text = I18n.Tz(a.Label), VerticalAlignment = VerticalAlignment.Center });
                 var box = new NumberBox
                 {
                     Value = a.Default,

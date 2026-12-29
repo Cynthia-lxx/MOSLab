@@ -232,7 +232,7 @@ public static class Inspector
         };
         foreach (var (bytes, key) in SizeAnchors)
         {
-            if (v >= bytes) rows.Add(("≥ " + key, $"{bytes:N0} B (×{v / (double)bytes:0.0##})"));
+            if (v >= bytes) rows.Add(("≥ " + Services.I18n.Tz(key), $"{bytes:N0} B (×{v / (double)bytes:0.0##})"));
         }
         double log = Math.Floor(Math.Log2(Math.Max(1, v)));
         rows.Add(("powers of 2", $"2^{log} = {(long)Math.Pow(2, log):N0}"));
