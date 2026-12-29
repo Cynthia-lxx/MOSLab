@@ -56,3 +56,41 @@ public sealed class MappingRow
     public string Win32 { get; init; } = "";
     public string Native { get; init; } = "";
 }
+
+// --- win32 api playground ---
+
+public sealed class WinApiItem
+{
+    public string Name { get; init; } = "";
+    public string Module { get; init; } = "";
+    public string Desc { get; init; } = "";
+    public string Side { get; init; } = "";
+    public string Ret { get; init; } = "";
+    public string Note { get; init; } = "";
+    public WinApiParam[] Params { get; init; } = System.Array.Empty<WinApiParam>();
+}
+
+public sealed class WinApiParam
+{
+    public string Name { get; init; } = "";
+    public string Type { get; init; } = "";
+    public string Desc { get; init; } = "";
+    public double Default { get; init; }
+}
+
+// --- storage overview ---
+
+public sealed class DriveItem
+{
+    public int Index { get; init; }
+    public string Model { get; init; } = "";
+    public string Serial { get; init; } = "";
+    public long SizeBytes { get; init; }
+    public string Bus { get; init; } = "";
+    public string Path { get; init; } = "";
+    public int Cylinders { get; init; }
+    public int TracksPerCylinder { get; init; }
+    public int SectorsPerTrack { get; init; }
+    public int BytesPerSector { get; init; }
+    public string[] Volumes { get; init; } = System.Array.Empty<string>();
+}

@@ -74,6 +74,12 @@ public sealed class KvCard : Grid
 {
     private readonly StackPanel _stack = new() { Spacing = 6 };
 
+    // explicit parameterless constructor: XAML activators require an exact
+    // default ctor, optional parameters don't count
+    public KvCard() : this(null, null)
+    {
+    }
+
     public KvCard(string? title = null, string? badge = null)
     {
         Children.Add(new Border
@@ -149,6 +155,12 @@ public sealed class KvCard : Grid
         {
             head.Children.Add(el);
         }
+    }
+
+    /// <summary>Append a full-width content block (graph, tables, nested panels).</summary>
+    public void AddContent(FrameworkElement el)
+    {
+        _stack.Children.Add(el);
     }
 
     /// <summary>Two-column twin layout of kv rows (the 按状态 / 按类型 pattern).</summary>

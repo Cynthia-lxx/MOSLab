@@ -32,7 +32,7 @@
         <NavigationViewItem.MenuItems>
           <NavigationViewItem x:Name="NavSyscalls" Content="Syscalls" Tag="syscalls" IsSelected="True" />
           <NavigationViewItem Content="Shell" IsEnabled="False" />
-          <NavigationViewItem Content="Win32 API" IsEnabled="False" />
+          <NavigationViewItem x:Name="NavWin32Api" Content="Win32 API" Tag="win32api" />
           <NavigationViewItem x:Name="NavAddrspace" Content="Address Space" Tag="addrspace" />
           <NavigationViewItem Content="PE Files" IsEnabled="False" />
         </NavigationViewItem.MenuItems>
@@ -84,7 +84,7 @@
         <NavigationViewItem.MenuItems>
           <NavigationViewItem Content="Clocks &amp; Timers" IsEnabled="False" />
           <NavigationViewItem Content="Devices &amp; Drivers" IsEnabled="False" />
-          <NavigationViewItem Content="Disks &amp; Health" IsEnabled="False" />
+          <NavigationViewItem x:Name="NavStorage" Content="Disks &amp; Health" Tag="storage" />
           <NavigationViewItem Content="Input &amp; Display" IsEnabled="False" />
           <NavigationViewItem Content="Power" IsEnabled="False" />
         </NavigationViewItem.MenuItems>

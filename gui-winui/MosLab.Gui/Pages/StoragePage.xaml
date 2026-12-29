@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MosLab.Gui.Pages.StoragePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MosLab.Gui.Controls">
+
+  <Grid RowSpacing="8" Padding="24,16,24,16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- page head -->
+    <Grid ColumnSpacing="12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <TextBlock Text="Disks &amp; Health" FontSize="24" FontWeight="Bold" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                  HorizontalAlignment="Right" VerticalAlignment="Top">
+        <Button x:Name="RefreshBtn" Click="Refresh_Click" />
+      </StackPanel>
+    </Grid>
+
+    <!-- loading sentinel -->
+    <StackPanel x:Name="LoadHost" Grid.Row="1" Spacing="4" />
+
+    <!-- body scrolls: content may exceed one screen -->
+    <ScrollViewer Grid.Row="2" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="10" Padding="0,0,8,8">
+        <StackPanel x:Name="SummaryPanel" Spacing="10" />
+        <controls:KvCard x:Name="ScaleCard" />
+        <StackPanel x:Name="DetailPanel" Spacing="10" />
+        <controls:StringTable x:Name="DriveTable" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</Page>

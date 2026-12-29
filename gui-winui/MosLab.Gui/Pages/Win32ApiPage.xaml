@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MosLab.Gui.Pages.Win32ApiPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MosLab.Gui.Controls">
+
+  <Grid RowSpacing="4" Padding="24,16,24,16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- page head -->
+    <TextBlock Text="Win32 API" FontSize="24" FontWeight="Bold" />
+
+    <!-- loading sentinels -->
+    <StackPanel x:Name="LoadHost" Grid.Row="1" Spacing="4" />
+
+    <controls:PageTabs Grid.Row="2" x:Name="Tabs">
+
+      <!-- catalog + call card -->
+      <Grid x:Name="CatalogView" controls:PageTabs.Title="Catalog"
+            controls:PageTabs.TabTag="catalog" controls:PageTabs.Selected="True"
+            ColumnSpacing="14">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="360" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Grid RowSpacing="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <controls:ChipBar x:Name="Chips" />
+          <controls:StringTable Grid.Row="1" x:Name="ApiTable" />
+        </Grid>
+
+        <ScrollViewer Grid.Column="1" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="ApiDetail" Spacing="10" Padding="16,12,16,16"
+                      BorderThickness="1" CornerRadius="8" />
+        </ScrollViewer>
+      </Grid>
+
+      <!-- assembler (never executed) -->
+      <Grid x:Name="AsmView" controls:PageTabs.Title="Assembler"
+            controls:PageTabs.TabTag="asm" RowSpacing="8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBox x:Name="AsmInput" AcceptsReturn="True" Height="110"
+                 PlaceholderText="x86-64 assembly…" TextWrapping="NoWrap"
+                 FontFamily="Cascadia Code, Consolas" />
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
+          <Button x:Name="AsmGo" Click="AsmGo_Click" />
+          <TextBlock x:Name="AsmBytes" VerticalAlignment="Center" Opacity="0.7"
+                     FontFamily="Cascadia Code, Consolas" FontSize="12" />
+        </StackPanel>
+        <controls:CodeView Grid.Row="2" x:Name="AsmCode" />
+      </Grid>
+    </controls:PageTabs>
+  </Grid>
+</Page>
