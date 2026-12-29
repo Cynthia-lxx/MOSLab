@@ -6,10 +6,10 @@ memory, handles, USER/GDI objects, threads and sprayed processes all die
 with the child, so "stop" is always a process kill. Counts and totals
 come from the child's BOOK stdout protocol.
 
-Hard caps live here and in the API layer (belt and suspenders): this page
-deliberately exhausts system resources, so nothing may run without an
-explicit user action and nothing may exceed its cap (the
-incident-nmf-leak guardrail applied on the user-mode side).
+The per-vector caps are WARNING thresholds, not hard blocks: params
+beyond them are accepted after an explicit confirm (cap_exceeded ->
+confirm=true), so the tool keeps its real giant-operation capability.
+Only meaningless values (garbage ranges) are rejected outright.
 """
 from __future__ import annotations
 
@@ -117,10 +117,12 @@ def _procs_reader(run: dict[str, Any]) -> None:
 
 
 def _validate(vector: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Reject only values that cannot be meaningful; stress caps are NOT
+    enforced here (they surface as a warning + explicit confirm instead,
+    so the tool keeps its real giant-operation capability)."""
     if vector not in VECTORS:
         raise MoslabError("bad_vector", f"unknown vector, expected one of {sorted(VECTORS)}",
                           {"vector": vector})
-    meta = VECTORS[vector]
     p: dict[str, Any] = {}
 
     def _num(key: str, default: int, lo: int, hi: int) -> int:
@@ -129,31 +131,43 @@ def _validate(vector: str, params: dict[str, Any]) -> dict[str, Any]:
             raise MoslabError("bad_params", f"{key} out of range [{lo}, {hi}]", {key: v})
         return v
 
-    p["interval"] = min(float(params.get("interval", 0) or 0), INTERVAL_MAX_S)
+    p["interval"] = min(float(params.get("interval", 0) or 0), 60.0)
     if vector == "procs":
-        p["count"] = _num("count", 10, 1, PROCS_MAX)
+        p["count"] = _num("count", 10, 1, 1000000)
         return p
     if vector == "wsmax":
         return p
     if vector == "threads":
-        p["count"] = _num("count", 100, 1, THREADS_MAX)
-        p["size"] = _num("size", 64, 64, STACK_MAX_KB)   # stack reserve KB
+        p["count"] = _num("count", 100, 1, 1000000)
+        p["size"] = _num("size", 64, 64, 1048576)     # stack reserve KB (<= 1 GB)
         return p
     if vector == "gdi":
-        p["count"] = _num("count", 5000, 1, GDI_MAX)
-        p["size"] = _num("size", 0, 0, 1024)             # 0 = exhaustion mode
+        p["count"] = _num("count", 5000, 1, 1000000)
+        p["size"] = _num("size", 0, 0, 65536)         # 0 = exhaustion mode
         return p
     if vector in ("handles", "userobj", "deskheap"):
-        p["count"] = _num("count", 1000, 1, meta["cap"])
+        p["count"] = _num("count", 1000, 1, 1000000)
         return p
     # memory family
-    p["count"] = _num("count", 10, 1, 4096)
-    p["chunk_mb"] = _num("chunk_mb", 1, 1, CHUNK_MAX_MB)
-    if meta.get("cap_mb") and p["count"] * p["chunk_mb"] > meta["cap_mb"]:
-        raise MoslabError("bad_params",
-                          f"total exceeds the {meta['cap_mb']} MB cap for {vector}",
-                          {"total_mb": p["count"] * p["chunk_mb"]})
+    p["count"] = _num("count", 10, 1, 1000000)
+    p["chunk_mb"] = _num("chunk_mb", 1, 1, 65536)
     return p
+
+
+def _warn_detail(vector: str, p: dict[str, Any]) -> dict[str, Any] | None:
+    """Params beyond the demo cap are allowed but must be confirmed: returns
+    the detail for the cap_exceeded error, or None when within cap."""
+    meta = VECTORS.get(vector, {})
+    if vector == "threads" and p.get("size", 0) > STACK_MAX_KB:
+        return {"kind": "stack_kb", "value": p["size"], "cap": STACK_MAX_KB}
+    count = p.get("count", 0)
+    if meta.get("cap") and count > meta["cap"]:
+        return {"kind": "count", "value": count, "cap": meta["cap"]}
+    if meta.get("cap_mb"):
+        total = count * p.get("chunk_mb", 1)
+        if total > meta["cap_mb"]:
+            return {"kind": "total_mb", "value": total, "cap": meta["cap_mb"]}
+    return None
 
 
 def _state(run: dict[str, Any]) -> dict[str, Any]:
@@ -173,7 +187,8 @@ def _state(run: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def start(vector: str, params: dict[str, Any], *, elevated: bool) -> dict[str, Any]:
+def start(vector: str, params: dict[str, Any], *, elevated: bool,
+          confirm: bool = False) -> dict[str, Any]:
     meta = VECTORS.get(vector)
     if meta is None:
         raise MoslabError("bad_vector", f"unknown vector, expected one of {sorted(VECTORS)}",
@@ -181,6 +196,10 @@ def start(vector: str, params: dict[str, Any], *, elevated: bool) -> dict[str, A
     if meta.get("admin") and not elevated:
         raise MoslabError("not_elevated", f"{vector} needs an elevated server")
     p = _validate(vector, params)
+    warn = _warn_detail(vector, p)
+    if warn and not confirm:
+        raise MoslabError("cap_exceeded", "params exceed the demo cap, confirm to proceed",
+                          {"vector": vector, **warn})
     rid = uuid.uuid4().hex[:12]
     spec = json.dumps({"vector": vector, **p})
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

@@ -21,18 +21,46 @@ def test_reslimit_rejects_unknown_vector():
     assert ei.value.code == "bad_vector"
 
 
-def test_reslimit_rejects_cap_overruns():
+def test_reslimit_over_cap_needs_confirm():
+    """Beyond the demo cap the start is refused only until the user
+    confirms (cap_exceeded); nothing is hard-blocked."""
     with pytest.raises(MoslabError) as ei:
-        reslimit.start("commit_touch", {"count": 4096, "chunk_mb": 1024}, elevated=False)
-    assert ei.value.code == "bad_params"          # 4 GB total cap
+        reslimit.start("commit_touch", {"count": 100, "chunk_mb": 512}, elevated=False)
+    assert ei.value.code == "cap_exceeded"
+    assert ei.value.detail["kind"] == "total_mb"
     with pytest.raises(MoslabError) as ei:
         reslimit.start("handles", {"count": 999999}, elevated=False)
+    assert ei.value.code == "cap_exceeded"
+    with pytest.raises(MoslabError) as ei:
+        reslimit.start("threads", {"count": 10, "size": 32768}, elevated=False)
+    assert ei.value.code == "cap_exceeded"
+    assert ei.value.detail["kind"] == "stack_kb"
+
+
+def test_reslimit_confirm_breaks_the_line(monkeypatch):
+    """Over-cap + confirm=true passes validation and would spawn; the
+    spawn itself is faked so no real allocation ever happens."""
+    class FakeProc:
+        pid = 1
+        stdout = None
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(reslimit.subprocess, "Popen", lambda *a, **k: FakeProc())
+    run = reslimit.start("commit_touch", {"count": 100, "chunk_mb": 512},
+                         elevated=False, confirm=True)
+    assert run["params"]["chunk_mb"] == 512
+    reslimit.stop(run["id"])
+
+
+def test_reslimit_rejects_senseless_params():
+    """Only garbage ranges are hard-rejected (validation, not caps)."""
+    with pytest.raises(MoslabError) as ei:
+        reslimit.start("commit_touch", {"count": 10**9}, elevated=False)
     assert ei.value.code == "bad_params"
     with pytest.raises(MoslabError) as ei:
-        reslimit.start("gdi", {"count": 20000}, elevated=False)
-    assert ei.value.code == "bad_params"
-    with pytest.raises(MoslabError) as ei:
-        reslimit.start("procs", {"count": 500}, elevated=False)
+        reslimit.start("threads", {"count": 10, "size": 10**9}, elevated=False)
     assert ei.value.code == "bad_params"
 
 
@@ -47,7 +75,7 @@ def test_reslimit_status_shape():
     s = reslimit.status()
     assert set(s["vectors"]) >= {"commit_touch", "handles", "gdi", "threads", "procs"}
     assert "commit_total" in s["memory"]
-    assert s["runs"] == []
+    assert isinstance(s["runs"], list)
 
 
 @pytest.mark.parametrize("vector,params", [

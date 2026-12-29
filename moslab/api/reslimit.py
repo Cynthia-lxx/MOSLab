@@ -20,6 +20,7 @@ router = APIRouter()
 class StartBody(BaseModel):
     vector: str
     params: dict = {}
+    confirm: bool = False
 
 
 class StopBody(BaseModel):
@@ -33,7 +34,8 @@ def reslimit_status() -> dict:
 
 @router.post("/start")
 def reslimit_start(body: StartBody) -> dict:
-    return reslimit.start(body.vector, body.params, elevated=is_admin())
+    return reslimit.start(body.vector, body.params, elevated=is_admin(),
+                          confirm=body.confirm)
 
 
 @router.post("/stop")

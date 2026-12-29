@@ -210,21 +210,49 @@ export async function mount(el) {
 
   cards.querySelectorAll(".rl-vector").forEach((card) => {
     const btn = card.querySelector(".rl-start");
+    const msg = card.querySelector(".rl-vmsg");
+
+    function warnText(detail) {
+      const cap = detail.cap;
+      const kind = detail.kind;
+      if (kind === "total_mb") {
+        const gb = detail.value >= 1024 ? `${(detail.value / 1024).toFixed(1)} GB` : `${detail.value} MB`;
+        const capTxt = cap >= 1024 ? `${(cap / 1024).toFixed(1)} GB` : `${cap} MB`;
+        return translate("rl.warn.mem", { value: gb, cap: capTxt });
+      }
+      if (kind === "stack_kb") {
+        return translate("rl.warn.stack", { value: detail.value, cap: cap });
+      }
+      const keyByVector = { deskheap: "rl.warn.deskheap", threads: "rl.warn.threads", procs: "rl.warn.procs" };
+      return translate(keyByVector[detail.vector] || "rl.warn.count",
+        { value: detail.value, cap: cap });
+    }
+
+    async function launch(vid, params, confirm) {
+      try {
+        await apiPost("/api/reslimit/start", { vector: vid, params, confirm });
+        msg.innerHTML = "";
+        refresh();
+        return;
+      } catch (e) {
+        if (e.code !== "cap_exceeded") { msg.textContent = errText(e); return; }
+        msg.innerHTML = `
+          <div class="rl-warnbox">
+            <span>${esc(warnText(e.detail))}</span>
+            <button type="button" class="as-btn crl-danger rl-break">${translate("确认破线")}</button>
+          </div>`;
+        msg.querySelector(".rl-break").addEventListener("click", () => launch(vid, params, true));
+      }
+    }
+
     btn.addEventListener("click", (ev) => {
-      armConfirm(ev.currentTarget, async () => {
+      armConfirm(ev.currentTarget, () => {
         const vid = btn.dataset.vid;
         const params = {};
         card.querySelectorAll(".rl-p").forEach((inp) => {
           params[inp.dataset.k] = Number(inp.value);
         });
-        const msg = card.querySelector(".rl-vmsg");
-        try {
-          await apiPost("/api/reslimit/start", { vector: vid, params });
-          msg.textContent = "";
-          refresh();
-        } catch (e) {
-          msg.textContent = errText(e);
-        }
+        launch(vid, params, false);
       });
     });
   });
