@@ -63,21 +63,34 @@
           </ScrollViewer>
         </Grid>
 
-        <!-- assembler (never executed) -->
+        <!-- assembler (never executed, two-way synced with the canvas) -->
         <Grid x:Name="AsmView" controls:PageTabs.TabTag="asm" RowSpacing="8">
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button x:Name="AsmGo" Click="AsmGo_Click" />
+            <Button x:Name="AsmCheck" Click="AsmCheck_Click" />
             <TextBlock x:Name="AsmChip" VerticalAlignment="Center" Opacity="0.7" FontSize="12" />
           </StackPanel>
           <TextBox x:Name="AsmInput" Grid.Row="1" AcceptsReturn="True" Height="140"
                    PlaceholderText="x86-64 assembly…" TextWrapping="NoWrap"
                    FontFamily="Cascadia Code, Consolas" />
-          <controls:CodeView Grid.Row="2" x:Name="AsmCode" />
+          <TextBlock x:Name="AsmBanner" Grid.Row="2" Visibility="Collapsed" FontSize="12"
+                     TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+          <ScrollViewer x:Name="AsmHlHost" Grid.Row="3" MaxHeight="220" Visibility="Collapsed"
+                        VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto"
+                        Padding="8,4" BorderThickness="1" CornerRadius="6"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <TextBlock x:Name="AsmHl" FontFamily="Cascadia Code, Consolas" FontSize="12"
+                       IsTextSelectionEnabled="True" TextWrapping="NoWrap" />
+          </ScrollViewer>
+          <controls:CodeView Grid.Row="4" x:Name="AsmCode" />
         </Grid>
       </controls:PageTabs>
     </Grid>

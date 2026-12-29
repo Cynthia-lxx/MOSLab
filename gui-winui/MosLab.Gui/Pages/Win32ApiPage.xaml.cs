@@ -1,9 +1,11 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 using MosLab.Gui.Controls;
 using MosLab.Gui.Helpers;
@@ -54,11 +56,30 @@ public sealed partial class Win32ApiPage : Page
 
     private StackPanel? _resultHost;
 
+    // assembly two-way sync state (web asmText / asmDirty / asmErr parity)
+    private bool _asmDirty;               // asm edited beyond the canonical subset (unhooked)
+    private AsmSync.AsmErr? _asmErr;
+    private bool _asmGuard;               // suppress TextChanged during programmatic writes
+    private bool _asmFromParse;           // program replaced by an asm parse-back (keep user text)
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _asmDebounce;
+
     public Win32ApiPage()
     {
         InitializeComponent();
 
         AsmGo.Content = I18n.T("ui.assemble");
+        AsmCheck.Content = I18n.T("win.asm.check");
+        AsmInput.PlaceholderText = I18n.T("win.asm.ph");
+        ToolTipService.SetToolTip(AsmInput, I18n.T("win.asm.hint"));
+        _asmDebounce = DispatcherQueue.CreateTimer();
+        _asmDebounce.Interval = TimeSpan.FromMilliseconds(400);
+        _asmDebounce.IsRepeating = false;
+        _asmDebounce.Tick += (_, _) => TryAsmNow();
+        AsmInput.TextChanged += AsmInput_TextChanged;
+        _asmGuard = true;
+        AsmInput.Text = AsmSync.ProgramToAsm(_program, (_, _) => null, nd => nd.Api);
+        _asmGuard = false;
+        UpdateAsmStatus();
         CatSearch.PlaceholderText = I18n.T("win.search.ph");
         CatSearch.TextChanged += (_, _) =>
         {
@@ -931,10 +952,13 @@ public sealed partial class Win32ApiPage : Page
                 Opacity = 0.6,
                 TextWrapping = TextWrapping.Wrap,
             });
+            _programSessionHost.Children.Clear();
+            ProgramChanged();
             return;
         }
         RenderNodes(_program, _program, 0, ProgramHost);
         ProgramHost.Children.Add(_programSessionHost);
+        ProgramChanged();
     }
 
     private void RenderNodes(List<ProgNode> nodes, List<ProgNode> owner, int depth, StackPanel host)
@@ -1196,6 +1220,228 @@ public sealed partial class Win32ApiPage : Page
         }
         (owner[idx], owner[j]) = (owner[j], owner[idx]);
         RefreshProgram();
+    }
+
+    // ---------------------------------------------------------------- orchestration ⇄ assembly sync
+
+    /* Two forms of one program (web programChanged / tryAsm / updateAsmStatus parity).
+     * Block-side edits regenerate the text and re-link; asm-side edits are parsed back
+     * on a 400ms debounce — success replaces the blocks wholesale, failure unhooks
+     * (chip + banner) until the text is parseable again. */
+
+    private WinApiItem? SpecForName(string api, string? module)
+        => _apis.FirstOrDefault(a => a.Name == api)
+           ?? (module is not null ? DynSpec(api, module) : null);
+
+    /// <summary>WinUI TextBox stores line breaks as lone \r — normalize to \n
+    /// before any parsing.</summary>
+    private static string AsmNorm(string s)
+        => s.Replace("\r\n", "\n").Replace("\r", "\n");
+
+    /// <summary>Block side changed: regenerate the assembly text and re-link.</summary>
+    private void ProgramChanged()
+    {
+        if (!_asmFromParse)
+        {
+            _asmGuard = true;
+            AsmInput.Text = AsmSync.ProgramToAsm(_program, SpecForName, SigOf);
+            _asmGuard = false;
+            _asmDirty = false;
+            _asmErr = null;
+        }
+        _asmFromParse = false;
+        UpdateAsmStatus();
+        UpdateAsmHl();
+    }
+
+    private void AsmInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_asmGuard)
+        {
+            return;
+        }
+        UpdateAsmHl();
+        _asmDebounce.Stop();
+        _asmDebounce.Start();
+    }
+
+    /// <summary>Assembly side edited: parse back to blocks; success replaces the
+    /// program wholesale and re-links, failure unhooks.</summary>
+    private void TryAsmNow()
+    {
+        var r = AsmSync.AsmToProgram(AsmNorm(AsmInput.Text), SpecForName);
+        if (r.Ok)
+        {
+            _asmDirty = false;
+            _asmErr = null;
+            _asmFromParse = true;
+            _program.Clear();
+            foreach (var nd in r.Program)
+            {
+                _program.Add(nd);
+            }
+            RefreshProgram();
+        }
+        else
+        {
+            _asmDirty = true;
+            _asmErr = r.Err;
+            UpdateAsmStatus();
+        }
+    }
+
+    private void UpdateAsmStatus()
+    {
+        if (_asmDirty && _asmErr is not null)
+        {
+            AsmChip.Text = I18n.T("win.asm.unsync");
+            ToolTipService.SetToolTip(AsmChip, I18n.T("win.asm.err.line", new Dictionary<string, string>
+            {
+                ["ln"] = _asmErr.Ln.ToString(),
+                ["msg"] = _asmErr.Msg,
+            }));
+            var d = I18n.T("win.asm.desync.detail", new Dictionary<string, string>
+            {
+                ["ln"] = _asmErr.Ln.ToString(),
+                ["msg"] = _asmErr.Msg,
+            });
+            AsmBanner.Text = I18n.T("win.asm.desync", new Dictionary<string, string> { ["detail"] = d });
+            ToolTipService.SetToolTip(AsmBanner, I18n.T("win.asm.hint"));
+            AsmBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            AsmChip.Text = I18n.T(_asmDirty ? "win.asm.unsync" : "win.asm.sync");
+            ToolTipService.SetToolTip(AsmChip, I18n.T(_asmDirty ? "win.asm.hint" : "win.asm.sync.tip"));
+            AsmBanner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    // ---- syntax highlight preview (web highlightAsm parity, flat colored runs)
+
+    private static readonly Regex AsmToken = new(
+        "\"(?:[^\"\\\\]|\\\\.)*\""
+        + "|\\b(BITS|default|section|global|align|db|dw|du|times)\\b"
+        + "|\\b(mov|lea|call|xor|cmp|test|jmp|j[a-z]{1,3}|push|pop|sub|add|imul|neg|cqo|idiv|dec|ret|nop)\\b"
+        + "|\\b(0x[0-9A-Fa-f]+|\\d+)\\b"
+        + "|\\b((?:slot|buf|str|mod|modp)_\\d+\\w*)\\b"
+        + "|\\b(r[a-z0-9]{1,3}|e[a-z]{2})\\b"
+        + "|(\\.[\\w$]+:|[\\w$]+:)"
+        + "|(\\.[\\w$]+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static Windows.UI.Color Col(int r, int g, int b)
+        => Windows.UI.Color.FromArgb(255, (byte)r, (byte)g, (byte)b);
+
+    private static IEnumerable<(string Text, Windows.UI.Color? C)> AsmSpans(string src)
+    {
+        foreach (var line in AsmNorm(src).Split('\n'))
+        {
+            var ci = line.IndexOf(';');
+            var code = ci >= 0 ? line[..ci] : line;
+            var cmt = ci >= 0 ? line[ci..] : null;
+            var last = 0;
+            foreach (Match m in AsmToken.Matches(code))
+            {
+                if (m.Index > last)
+                {
+                    yield return (code[last..m.Index], null);
+                }
+                Windows.UI.Color? c = null;
+                for (int gi = 1; gi < m.Groups.Count; gi++)
+                {
+                    if (!m.Groups[gi].Success)
+                    {
+                        continue;
+                    }
+                    c = gi switch
+                    {
+                        1 => Col(152, 195, 121),          // string literal
+                        2 => Col(198, 120, 221),          // directive
+                        3 => Col(97, 175, 239),           // mnemonic
+                        4 => Col(86, 182, 194),           // immediate
+                        5 or 8 => Col(229, 192, 123),     // slot/buf/str ref, jump target
+                        6 => Col(209, 154, 102),          // register
+                        7 => Col(103, 205, 190),          // label definition
+                        _ => null,
+                    };
+                    break;
+                }
+                yield return (m.Value, c);
+                last = m.Index + m.Length;
+            }
+            if (last < code.Length)
+            {
+                yield return (code[last..], null);
+            }
+            if (cmt is not null)
+            {
+                yield return (cmt, Col(120, 120, 120));
+            }
+            yield return ("\n", null);
+        }
+    }
+
+    private void UpdateAsmHl()
+    {
+        var text = AsmInput.Text;
+        AsmHlHost.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        AsmHl.Inlines.Clear();
+        foreach (var (t, c) in AsmSpans(text))
+        {
+            var run = new Run { Text = t };
+            if (c is not null)
+            {
+                run.Foreground = new SolidColorBrush(c.Value);
+            }
+            AsmHl.Inlines.Add(run);
+        }
+    }
+
+    /// <summary>Assemble check on placeholder addresses (web asmCheckBtn parity):
+    /// data / labels / directives are skipped, calls and jump targets become 0,
+    /// memory refs become [rip] — the backend then verifies every line.</summary>
+    private async void AsmCheck_Click(object sender, RoutedEventArgs e)
+    {
+        var body = AsmNorm(AsmInput.Text).Split('\n')
+            .Select(l => Regex.Replace(l, ";.*$", "").Trim())
+            .Where(l => l.Length > 0 && !l.StartsWith(".L")
+                && !Regex.IsMatch(l, "^(entry:|ret|BITS|default|section|align|global)")
+                && !Regex.IsMatch(l, @"\b(dq|du|dw|times)\b"))
+            .Select(l => Regex.Replace(
+                Regex.Replace(l, @"^(j\w+|call)\s+\S+$", "$1 0"),
+                @"\[(slot|buf|str)[^\]]*\]", "[rip]"))
+            .ToList();
+        if (body.Count == 0)
+        {
+            AsmChip.Text = I18n.T("win.asm.check.none");
+            return;
+        }
+        AsmCheck.IsEnabled = false;
+        try
+        {
+            var json = JsonSerializer.Serialize(new { text = string.Join("\n", body) });
+            var resp = await WithLoaderAsync(I18n.T("ui.loading"), async () =>
+                await MosLabApi.Instance.PostJsonAsync("api/winapi/asm", json));
+            using var doc = JsonDocument.Parse(resp);
+            var root = doc.RootElement;
+            var n = root.GetProperty("roundtrip").GetArrayLength();
+            var size = root.GetProperty("size").GetInt32();
+            AsmChip.Text = I18n.T("win.asm.check.ok", new Dictionary<string, string>
+            {
+                ["n"] = n.ToString(),
+                ["size"] = size.ToString(),
+            });
+            ToolTipService.SetToolTip(AsmChip, I18n.T("win.asm.check.tip"));
+        }
+        catch (Exception ex)
+        {
+            AsmChip.Text = I18n.T("sys.invoke.failed") + ": " + Kit.ErrText(ex);
+        }
+        finally
+        {
+            AsmCheck.IsEnabled = true;
+        }
     }
 
     // program → backend JSON (kind contract in core/winapi.py run_program)
