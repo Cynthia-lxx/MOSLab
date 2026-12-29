@@ -244,7 +244,8 @@ def status(elevated: bool = False) -> dict[str, Any]:
             if _state(r)["done"] and now - r["started"] > 600:
                 _runs.pop(rid, None)
     return {"runs": items,
-            "vectors": {k: {"cap_mb": v.get("cap_mb"), "cap": v.get("cap"), "admin": v["admin"]}
+            "vectors": {k: {"cap_mb": v.get("cap_mb"), "cap": v.get("cap"), "admin": v["admin"],
+                            "stack_kb": STACK_MAX_KB if k == "threads" else None}
                         for k, v in VECTORS.items()},
             "memory": _memory_readout(), "elevated": elevated}
 

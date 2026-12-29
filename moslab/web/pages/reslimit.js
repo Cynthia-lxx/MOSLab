@@ -180,58 +180,43 @@ export async function mount(el) {
     ["section", "页面文件共享内存"], ["vlock", "VirtualLock 锁定"],
   ];
   sectionBodies.mem.innerHTML = memFam.map(([vid]) => vectorCard(vid, `
-    <label>${translate("每块 MB")} <input class="dbg-input mono rl-p" data-k="chunk_mb" type="number" value="64" min="1" max="1024"></label>
-    <label>${translate("块数")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="8" min="1" max="4096"></label>
-    <label>${translate("间隔 s")} <input class="dbg-input mono rl-p" data-k="interval" type="number" value="0" min="0" max="10" step="0.5"></label>`)).join("");
+    <label>${translate("每块 MB")} <input class="dbg-input mono rl-p" data-k="chunk_mb" type="number" value="64" min="1"></label>
+    <label>${translate("块数")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="8" min="1"></label>
+    <label>${translate("间隔 s")} <input class="dbg-input mono rl-p" data-k="interval" type="number" value="0" min="0" step="0.5"></label>`)).join("");
 
   sectionBodies.phys.innerHTML = vectorCard("awe", `
-    <label>${translate("每块 MB")} <input class="dbg-input mono rl-p" data-k="chunk_mb" type="number" value="64" min="1" max="1024"></label>
-    <label>${translate("块数")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="4" min="1" max="4096"></label>`)
+    <label>${translate("每块 MB")} <input class="dbg-input mono rl-p" data-k="chunk_mb" type="number" value="64" min="1"></label>
+    <label>${translate("块数")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="4" min="1"></label>`)
     + vectorCard("largepages", `
-    <label>${translate("每块 MB")} <input class="dbg-input mono rl-p" data-k="chunk_mb" type="number" value="256" min="2" max="1024"></label>
-    <label>${translate("块数")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="2" min="1" max="4096"></label>`)
+    <label>${translate("每块 MB")} <input class="dbg-input mono rl-p" data-k="chunk_mb" type="number" value="256" min="2"></label>
+    <label>${translate("块数")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="2" min="1"></label>`)
     + vectorCard("wsmax", `<span class="fa-dim">${translate("单次动作，工作集上限 512 MB 封顶")}</span>`);
 
   sectionBodies.obj.innerHTML = vectorCard("handles", `
-    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="10000" min="1" max="100000"></label>`)
+    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="10000" min="1"></label>`)
     + vectorCard("userobj", `
-    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="5000" min="1" max="10000"></label>`)
+    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="5000" min="1"></label>`)
     + vectorCard("deskheap", `
-    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="100" min="1" max="200"></label>`)
+    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="100" min="1"></label>`)
     + vectorCard("gdi", `
-    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="5000" min="1" max="10000"></label>
-    <label>${translate("位图字节")} <input class="dbg-input mono rl-p" data-k="size" type="number" value="0" min="0" max="1024"></label>`);
+    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="5000" min="1"></label>
+    <label>${translate("位图字节")} <input class="dbg-input mono rl-p" data-k="size" type="number" value="0" min="0"></label>`);
 
   sectionBodies.thr.innerHTML = vectorCard("threads", `
-    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="500" min="1" max="5000"></label>
-    <label>${translate("栈保留 KB")} <input class="dbg-input mono rl-p" data-k="size" type="number" value="1024" min="64" max="16384"></label>`)
+    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="500" min="1"></label>
+    <label>${translate("栈保留 KB")} <input class="dbg-input mono rl-p" data-k="size" type="number" value="1024" min="64"></label>`)
     + vectorCard("procs", `
-    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="50" min="1" max="200"></label>`);
+    <label>${translate("数量")} <input class="dbg-input mono rl-p" data-k="count" type="number" value="50" min="1"></label>`);
 
   cards.querySelectorAll(".rl-vector").forEach((card) => {
     const btn = card.querySelector(".rl-start");
     const msg = card.querySelector(".rl-vmsg");
 
-    function warnText(detail) {
-      const cap = detail.cap;
-      const kind = detail.kind;
-      if (kind === "total_mb") {
-        const gb = detail.value >= 1024 ? `${(detail.value / 1024).toFixed(1)} GB` : `${detail.value} MB`;
-        const capTxt = cap >= 1024 ? `${(cap / 1024).toFixed(1)} GB` : `${cap} MB`;
-        return translate("rl.warn.mem", { value: gb, cap: capTxt });
-      }
-      if (kind === "stack_kb") {
-        return translate("rl.warn.stack", { value: detail.value, cap: cap });
-      }
-      const keyByVector = { deskheap: "rl.warn.deskheap", threads: "rl.warn.threads", procs: "rl.warn.procs" };
-      return translate(keyByVector[detail.vector] || "rl.warn.count",
-        { value: detail.value, cap: cap });
-    }
-
     async function launch(vid, params, confirm) {
       try {
         await apiPost("/api/reslimit/start", { vector: vid, params, confirm });
         msg.innerHTML = "";
+        msg.classList.remove("rl-dimwarn");
         refresh();
         return;
       } catch (e) {
@@ -244,6 +229,21 @@ export async function mount(el) {
         msg.querySelector(".rl-break").addEventListener("click", () => launch(vid, params, true));
       }
     }
+
+    function liveNote(vid) {
+      if (msg.querySelector(".rl-warnbox")) return;   // pending break-line box wins
+      const params = {};
+      card.querySelectorAll(".rl-p").forEach((inp) => {
+        params[inp.dataset.k] = Number(inp.value);
+      });
+      const d = computeWarn(vid, params);
+      msg.classList.toggle("rl-dimwarn", !!d);
+      msg.textContent = d ? `${warnText(d)} ${translate("rl.warn.live")}` : "";
+    }
+
+    card.querySelectorAll(".rl-p").forEach((inp) => {
+      inp.addEventListener("input", () => liveNote(btn.dataset.vid));
+    });
 
     btn.addEventListener("click", (ev) => {
       armConfirm(ev.currentTarget, () => {
@@ -258,12 +258,46 @@ export async function mount(el) {
   });
 
   /* ============================================================ poll loop */
+  let capsCache = {};
+
+  function computeWarn(vid, p) {
+    const meta = capsCache[vid];
+    if (!meta) return null;
+    if (meta.stack_kb && (p.size || 0) > meta.stack_kb) {
+      return { kind: "stack_kb", value: p.size, cap: meta.stack_kb, vector: vid };
+    }
+    if (meta.cap && (p.count || 0) > meta.cap) {
+      return { kind: "count", value: p.count, cap: meta.cap, vector: vid };
+    }
+    if (meta.cap_mb && (p.count || 0) * (p.chunk_mb || 1) > meta.cap_mb) {
+      return { kind: "total_mb", value: (p.count || 0) * (p.chunk_mb || 1), cap: meta.cap_mb, vector: vid };
+    }
+    return null;
+  }
+
+  function warnText(detail) {
+    const cap = detail.cap;
+    const kind = detail.kind;
+    if (kind === "total_mb") {
+      const gb = detail.value >= 1024 ? `${(detail.value / 1024).toFixed(1)} GB` : `${detail.value} MB`;
+      const capTxt = cap >= 1024 ? `${(cap / 1024).toFixed(1)} GB` : `${cap} MB`;
+      return translate("rl.warn.mem", { value: gb, cap: capTxt });
+    }
+    if (kind === "stack_kb") {
+      return translate("rl.warn.stack", { value: detail.value, cap: cap });
+    }
+    const keyByVector = { deskheap: "rl.warn.deskheap", threads: "rl.warn.threads", procs: "rl.warn.procs" };
+    return translate(keyByVector[detail.vector] || "rl.warn.count",
+      { value: detail.value, cap: cap });
+  }
+
   let timer = 0;
   async function refresh() {
     let data;
     try {
       data = await apiGet("/api/reslimit");
     } catch { return; }
+    capsCache = data.vectors || {};
     renderMem(data.memory);
     renderRuns(data.runs);
     const anyRunning = data.runs.some((r) => r.running);
