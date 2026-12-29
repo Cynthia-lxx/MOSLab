@@ -109,6 +109,7 @@ export const NAV_TREE = [
     labelKey: "nav.tools",
     children: [
       { route: "crashlab", ico: "alert-triangle", labelKey: "nav.tools.crashlab" },
+      { route: "reslimit", ico: "gauge", labelKey: "nav.tools.reslimit" },
     ],
   },
   {

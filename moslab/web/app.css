@@ -5330,6 +5330,26 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .crl-cli-entry { margin-top: 5px; animation: mos-fade-in 150ms ease both; }
 .crl-cli-line { color: var(--ui-dim, #9aa); white-space: pre-wrap; margin-left: 12px; }
 
+/* ---- reslimit: resource-exhaustion lab ---- */
+.rl-mem-line { margin-bottom: 10px; padding: 4px 8px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--ui-accent-weak, rgba(120,160,255,.18)) var(--rl-pct, 0%), transparent var(--rl-pct, 0%));
+  transition: background 150ms ease; }
+.rl-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.rl-table { display: flex; flex-direction: column; gap: 6px; }
+.rl-run { display: grid; grid-template-columns: minmax(110px, 1fr) 70px 90px 70px minmax(140px, 2fr) auto;
+  gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--ui-border, #3338);
+  border-radius: 8px; transition: opacity 150ms ease, border-color 150ms ease; }
+.rl-run[data-done="1"] { opacity: 0.55; }
+.rl-vlabel { font-weight: 600; }
+.rl-state { color: var(--ui-dim, #9aa); }
+.rl-state.err { color: #d05050; }
+.rl-vector { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--ui-border, #3338); border-radius: 10px; }
+.rl-vhead { display: flex; gap: 10px; align-items: center; }
+.rl-vname { font-weight: 600; flex: 1; }
+.rl-vparams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.rl-vparams label { display: inline-flex; gap: 6px; align-items: center; color: var(--ui-dim, #9aa); }
+.rl-vmsg { display: block; margin-top: 6px; color: #d05050; min-height: 1em; }
+
 /* ---- settings: driver environment (mosfault per-machine setup) ---- */
 .page--settings { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
 .msf-detail-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
