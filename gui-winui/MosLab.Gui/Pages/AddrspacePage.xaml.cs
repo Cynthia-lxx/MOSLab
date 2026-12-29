@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -8,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 using MosLab.Gui.Controls;
+using MosLab.Gui.Helpers;
 using MosLab.Gui.Models;
 using MosLab.Gui.Services;
 
@@ -17,7 +17,6 @@ public sealed partial class AddrspacePage : Page
 {
     private const int RegionLimit = 400;
 
-    private readonly ObservableCollection<ProcessRow> _processes = new();
     private readonly List<RegionRow> _regions = new();
     private readonly Dictionary<TableRow, RegionRow> _regionMap = new();
 
@@ -29,34 +28,96 @@ public sealed partial class AddrspacePage : Page
     {
         InitializeComponent();
 
+        PageTitle.Text = I18n.T("as.title");
+        RefreshBtn.Content = I18n.T("ui.refresh");
+        AutoRefresh.Content = I18n.T("ui.auto.refresh");
+        ToolTipService.SetToolTip(RefreshBtn, I18n.T("ui.refresh.tip"));
+        ToolTipService.SetToolTip(AutoRefresh, I18n.T("ui.auto.tip"));
+        RegionEmpty.Text = I18n.T("as.empty.regions");
+        HexText.Text = I18n.T("as.hex.hint");
+        DisasmBytesLabel.Text = I18n.T("as.sampling");
+        StringsMinLenLabel.Text = I18n.T("as.minlen");
+        DisasmGo.Content = I18n.T("ui.disassemble");
+        StringsGo.Content = I18n.T("ui.scan");
+        MarksEmpty.Text = I18n.T("as.marks.empty");
+        // pane titles via the PageTabs attached property, read at Loaded adoption
+        PageTabs.SetTitle(HexPane, I18n.T("as.tab.preview"));
+        PageTabs.SetTitle(DisasmPane, I18n.T("as.tab.disasm"));
+        PageTabs.SetTitle(StringsPane, I18n.T("as.tab.strings"));
+        PageTabs.SetTitle(MarksPane, I18n.T("as.tab.marks"));
+
         RegionTable.SetColumns(new[]
         {
-            new TableColumn { Header = "Base", Width = "105", Mono = true },
-            new TableColumn { Header = "Size", Width = "62" },
-            new TableColumn { Header = "State", Width = "62", Pill = true },
-            new TableColumn { Header = "Protect", Width = "92", Pill = true },
-            new TableColumn { Header = "Type", Width = "52" },
-            new TableColumn { Header = "Mapping", Width = "*", Mono = true },
+            new TableColumn { Header = I18n.T("as.col.base"), Width = "105", Mono = true },
+            new TableColumn { Header = I18n.T("as.col.size"), Width = "62" },
+            new TableColumn { Header = I18n.T("as.col.state"), Width = "62", Pill = true },
+            new TableColumn { Header = I18n.T("as.col.protect"), Width = "92", Pill = true },
+            new TableColumn { Header = I18n.T("as.col.type"), Width = "52" },
+            new TableColumn { Header = I18n.T("as.col.mapping"), Width = "*", Mono = true },
         }, clickEnabled: true);
         RegionTable.RowClick += RegionRow_Click;
 
-        DisasmTable.SetColumns(new[]
-        {
-            new TableColumn { Header = "Address", Width = "110", Mono = true },
-            new TableColumn { Header = "Bytes", Width = "110", Mono = true },
-            new TableColumn { Header = "Mnemonic", Width = "90", Mono = true },
-            new TableColumn { Header = "Operands", Width = "*", Mono = true },
-        });
-
         StringsTable.SetColumns(new[]
         {
-            new TableColumn { Header = "Offset", Width = "70", Mono = true },
-            new TableColumn { Header = "Length", Width = "50", Mono = true },
-            new TableColumn { Header = "Encoding", Width = "70", Mono = true },
-            new TableColumn { Header = "Content", Width = "*", Mono = true },
+            new TableColumn { Header = I18n.T("as.col.offset"), Width = "70", Mono = true },
+            new TableColumn { Header = I18n.T("as.col.length"), Width = "50", Mono = true },
+            new TableColumn { Header = I18n.T("as.col.encoding"), Width = "70", Mono = true },
+            new TableColumn { Header = I18n.T("as.col.content"), Width = "*", Mono = true },
         });
 
-        Loaded += async (_, _) => await LoadProcessesAsync();
+        Picker.Picked += async (pid, name) =>
+        {
+            _current = new ProcessRow { Pid = pid, Name = name, Label = $"{pid}  {name}" };
+            await LoadTargetAsync();
+        };
+        Picker.Mount();
+
+        RegisterInspectorHook();
+
+        Loaded += async (_, _) =>
+        {
+            // handoff claim: a process sent from another feature preselects the target
+            var item = Handoff.Claim("addressspace");
+            if (item?.Type == "process" && item.Payload.TryGetProperty("pid", out var pv))
+            {
+                var pid = pv.GetInt32();
+                var name = item.Payload.TryGetProperty("name", out var nv) ? nv.GetString() ?? "" : "";
+                _current = new ProcessRow { Pid = pid, Name = name, Label = $"{pid}  {name}" };
+                Picker.SetTargetExternal(pid, name);
+            }
+            await LoadTargetAsync();
+        };
+    }
+
+    /// <summary>Inspector a: hook — locate the address in the loaded region list
+    /// (region bounds + owning module), mirroring the web registerAddressLocator.</summary>
+    private void RegisterInspectorHook()
+    {
+        Inspector.AddressLocator = addr =>
+        {
+            var rows = new List<(string, string)>();
+            foreach (var r in _regions)
+            {
+                if (!TryParseHex(r.Base, out var lo)) continue;
+                if (!TryParseHex(r.SizeH, out var size)) continue;
+                if (addr >= lo && addr < lo + size)
+                {
+                    rows.Add(("region", r.State + " " + r.Protect + " " + r.Type));
+                    if (r.Module.Length > 0) rows.Add(("module", r.Module));
+                    break;
+                }
+            }
+            return Task.FromResult<IReadOnlyList<(string, string)>>(rows);
+        };
+    }
+
+    private static bool TryParseHex(string s, out long v)
+    {
+        v = 0;
+        if (string.IsNullOrEmpty(s)) return false;
+        var body = s.StartsWith("0x") || s.StartsWith("0X") ? s[2..] : s;
+        return long.TryParse(body, System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture, out v);
     }
 
     private static async Task<JsonDocument> FetchAsync(string path)
@@ -69,46 +130,7 @@ public sealed partial class AddrspacePage : Page
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        await LoadProcessesAsync();
-    }
-
-    private async Task LoadProcessesAsync()
-    {
-        Busy.IsActive = true;
-        try
-        {
-            using var doc = await FetchAsync("api/addrspace/processes");
-            _processes.Clear();
-            var root = doc.RootElement;
-            var items = root.TryGetProperty("items", out var it) ? it : root;
-            foreach (var p in items.EnumerateArray())
-            {
-                var pid = p.GetProperty("pid").GetInt32();
-                var name = p.GetProperty("name").GetString() ?? "";
-                var desc = p.TryGetProperty("desc", out var d) ? d.GetString() ?? "" : "";
-                _processes.Add(new ProcessRow
-                {
-                    Pid = pid,
-                    Name = name,
-                    Label = $"{pid,6}  {name}" + (string.IsNullOrEmpty(desc) ? "" : $"  —  {desc}"),
-                });
-            }
-            var selectedPid = _current?.Pid;
-            ProcessCombo.ItemsSource = _processes;
-            if (selectedPid is int wantPid)
-            {
-                _current = _processes.FirstOrDefault(x => x.Pid == wantPid);
-                ProcessCombo.SelectedItem = _current;
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowEmpty("processes failed: " + ex.Message);
-        }
-        finally
-        {
-            Busy.IsActive = false;
-        }
+        await LoadTargetAsync();
     }
 
     private void ShowEmpty(string message)
@@ -118,15 +140,6 @@ public sealed partial class AddrspacePage : Page
         RegionTable.Rows.Clear();
         SummaryPanel.Children.Clear();
         SummaryPanel.Children.Add(new TextBlock { Text = message, Opacity = 0.7 });
-    }
-
-    private async void ProcessCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ProcessCombo.SelectedItem is ProcessRow proc)
-        {
-            _current = proc;
-            await LoadTargetAsync();
-        }
     }
 
     // ---------------- auto refresh ----------------
@@ -206,30 +219,40 @@ public sealed partial class AddrspacePage : Page
             var sysCard = new KvCard();
             sysCard.AddRows(new[]
             {
-                ("Memory load", $"{(s.TryGetProperty("memory_load", out var ml) ? ml.GetInt32() : 0)}%"),
-                ("Available physical", $"{(s.TryGetProperty("avail_phys", out var ap) ? ap.GetString() ?? "" : "")} / " +
+                (I18n.T("as.kv.memload"), $"{(s.TryGetProperty("memory_load", out var ml) ? ml.GetInt32() : 0)}%"),
+                (I18n.T("as.kv.freephys"), $"{(s.TryGetProperty("avail_phys", out var ap) ? ap.GetString() ?? "" : "")} / " +
                                 $"{(s.TryGetProperty("total_phys", out var tp) ? tp.GetString() ?? "" : "")}"),
             });
             SummaryPanel.Children.Add(sysCard);
 
             var targetCard = new KvCard(
                 s.GetProperty("name").GetString() ?? "",
-                s.TryGetProperty("self", out var sf) && sf.GetBoolean() ? "self" : $"PID {s.GetProperty("pid").GetInt32()}");
+                s.TryGetProperty("self", out var sf) && sf.GetBoolean()
+                    ? I18n.T("as.badge.self")
+                    : I18n.T("as.badge.pid", new Dictionary<string, string>
+                    {
+                        ["pid"] = s.GetProperty("pid").GetInt32().ToString(),
+                    }));
             var ws = s.TryGetProperty("working_set_mb", out var wse) && wse.ValueKind == JsonValueKind.Number
                 ? wse.GetDouble() : (double?)null;
             targetCard.AddRows(new[]
             {
-                ("Working set", ws is null ? "—" : $"{ws:0.#} MB"),
-                ("Modules", s.TryGetProperty("modules", out var mo) ? mo.GetInt32().ToString() : "0"),
-                ("Regions", s.TryGetProperty("regions_total", out var rt) ? rt.GetInt32().ToString() : "0"),
+                (I18n.T("as.kv.workingset"), ws is null ? "\u2014" : $"{ws:0.#} MB"),
+                (I18n.T("as.kv.modules"), s.TryGetProperty("modules", out var mo) ? mo.GetInt32().ToString() : "0"),
+                (I18n.T("as.kv.regions"), s.TryGetProperty("regions_total", out var rt) ? rt.GetInt32().ToString() : "0"),
             });
-            targetCard.AddTwinRows("By state", DictToRows("by_state"), "By type", DictToRows("by_type"));
+            targetCard.AddTwinRows(I18n.T("as.kv.bystate"), DictToRows("by_state"),
+                I18n.T("as.kv.bytype"), DictToRows("by_type"));
             SummaryPanel.Children.Add(targetCard);
         }
         catch (Exception ex)
         {
             SummaryPanel.Children.Clear();
-            SummaryPanel.Children.Add(new TextBlock { Text = "summary failed: " + ex.Message, Opacity = 0.7 });
+            SummaryPanel.Children.Add(new TextBlock
+            {
+                Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex),
+                Opacity = 0.7,
+            });
         }
     }
 
@@ -273,7 +296,7 @@ public sealed partial class AddrspacePage : Page
             _regionMap.Clear();
             RegionTable.Rows.Clear();
             RegionEmpty.Visibility = Visibility.Visible;
-            HexText.Text = "regions failed: " + ex.Message;
+            HexText.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
         }
     }
 
@@ -309,7 +332,7 @@ public sealed partial class AddrspacePage : Page
         }
         catch (Exception ex)
         {
-            HexText.Text = "hex failed: " + ex.Message;
+            HexText.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
         }
     }
 
@@ -350,25 +373,23 @@ public sealed partial class AddrspacePage : Page
             return;
         }
         DisasmGo.IsEnabled = false;
-        DisasmTable.Rows.Clear();
+        DisasmCode.Rows.Clear();
         try
         {
             var bytes = (int)DisasmBytes.Value;
             using var doc = await FetchAsync(
                 $"api/addrspace/disasm?pid={_current.Pid}&addr={Uri.EscapeDataString(source)}&max_bytes={bytes}");
             var root = doc.RootElement;
-            foreach (var it in root.GetProperty("instructions").EnumerateArray())
-            {
-                DisasmTable.Rows.Add(new TableRow(
-                    $"0x{it.GetProperty("address").GetInt64():X}",
+            DisasmCode.SetRows(root.GetProperty("instructions").EnumerateArray()
+                .Select(it => new CodeRow(
+                    Kit.HexAddr(it.GetProperty("address").GetInt64(), 12),
                     it.GetProperty("bytes").GetString() ?? "",
                     it.GetProperty("mnemonic").GetString() ?? "",
-                    it.GetProperty("operators").GetString() ?? ""));
-            }
+                    it.GetProperty("operators").GetString() ?? "")));
         }
         catch (Exception ex)
         {
-            HexText.Text = "disasm failed: " + ex.Message;
+            HexText.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
         }
         finally
         {
@@ -410,7 +431,7 @@ public sealed partial class AddrspacePage : Page
         }
         catch (Exception ex)
         {
-            HexText.Text = "strings failed: " + ex.Message;
+            HexText.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
         }
         finally
         {

@@ -3,6 +3,8 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
+using MosLab.Gui.Services;
+
 using Windows.Graphics;
 
 namespace MosLab.Gui;
@@ -22,6 +24,44 @@ public sealed partial class MainWindow : Window
             presenter.PreferredMinimumWidth = 1100;
             presenter.PreferredMinimumHeight = 640;
         }
+
+        // handoff jump routing: feature keys -> nav tags (unimplemented features
+        // persist without jumping, consumed at their future mount)
+        Handoff.NavigateRequested += feature =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                var item = FindNavItem(feature);
+                if (item is not null)
+                {
+                    Nav.SelectedItem = item;
+                }
+            });
+        };
+    }
+
+    private NavigationViewItem? FindNavItem(string feature)
+    {
+        // feature keys that map 1:1 onto implemented nav tags
+        string? tag = feature switch
+        {
+            "addressspace" => "addrspace",
+            _ => null,
+        };
+        return tag is null
+            ? null
+            : FindNavItemByTag(Nav.MenuItems, tag);
+    }
+
+    private static NavigationViewItem? FindNavItemByTag(IEnumerable<object> items, string tag)
+    {
+        foreach (var i in items.OfType<NavigationViewItem>())
+        {
+            if ((i.Tag as string) == tag) return i;
+            var deep = FindNavItemByTag(i.MenuItems, tag);
+            if (deep is not null) return deep;
+        }
+        return null;
     }
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

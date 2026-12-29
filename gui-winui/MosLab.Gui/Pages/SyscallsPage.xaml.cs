@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
 using MosLab.Gui.Controls;
+using MosLab.Gui.Helpers;
 using MosLab.Gui.Models;
 using MosLab.Gui.Services;
 
@@ -18,16 +19,10 @@ public sealed partial class SyscallsPage : Page
 {
     private const int PageSize = 400;
 
-    private static readonly Dictionary<string, string> CategoryLabels = new()
-    {
-        ["process"] = "Process", ["memory"] = "Memory", ["file"] = "File",
-        ["system"] = "System", ["misc"] = "Misc",
-    };
-
     private static readonly (string Key, string Label)[] ChipOrder =
     {
-        ("", "All"), ("nt", "Nt*"), ("zw", "Zw*"), ("win32k", "NtUser/Gdi"),
-        ("rtl", "Rtl*"), ("ldr", "Ldr*"), ("other", "Other"),
+        ("", "cat.all"), ("nt", "Nt*"), ("zw", "Zw*"), ("win32k", "NtUser/Gdi"),
+        ("rtl", "Rtl*"), ("ldr", "Ldr*"), ("other", "cat.other"),
     };
 
     private static readonly MappingRow[] Mapping =
@@ -70,19 +65,19 @@ public sealed partial class SyscallsPage : Page
 
         ExportTable.SetColumns(new[]
         {
-            new TableColumn { Header = "Symbol", Width = "3*", Mono = true },
-            new TableColumn { Header = "Category", Width = "110" },
-            new TableColumn { Header = "Ordinal", Width = "80" },
-            new TableColumn { Header = "RVA", Width = "110", Mono = true },
-            new TableColumn { Header = "Forwarder", Width = "3*", Mono = true },
+            new TableColumn { Header = I18n.T("sys.col.symbol"), Width = "3*", Mono = true },
+            new TableColumn { Header = I18n.T("sys.col.category"), Width = "110" },
+            new TableColumn { Header = I18n.T("sys.col.ordinal"), Width = "80" },
+            new TableColumn { Header = I18n.T("sys.col.rva"), Width = "110", Mono = true },
+            new TableColumn { Header = I18n.T("sys.col.forwarder"), Width = "3*", Mono = true },
         }, clickEnabled: true);
         ExportTable.RowClick += ExportRow_Click;
 
         MappingTable.SetColumns(new[]
         {
-            new TableColumn { Header = "UNIX", Width = "*", Mono = true },
-            new TableColumn { Header = "Win32 API", Width = "*", Mono = true },
-            new TableColumn { Header = "Native API (ntdll)", Width = "*", Mono = true },
+            new TableColumn { Header = I18n.T("sys.kv.unix"), Width = "*", Mono = true },
+            new TableColumn { Header = I18n.T("sys.col.win32"), Width = "*", Mono = true },
+            new TableColumn { Header = I18n.T("sys.col.native"), Width = "*", Mono = true },
         });
         foreach (var r in Mapping)
         {
@@ -95,6 +90,11 @@ public sealed partial class SyscallsPage : Page
             await LoadExportsAsync();
         };
         SearchBox.TextChanged += SearchBox_TextChanged;
+        SearchBox.PlaceholderText = I18n.T("sys.filter.ph");
+        // tab titles via the PageTabs attached property, read at Loaded adoption
+        PageTabs.SetTitle(InvokeView, I18n.T("sys.tab.invoke"));
+        PageTabs.SetTitle(ExportsView, I18n.T("sys.tab.exports"));
+        PageTabs.SetTitle(MappingView, I18n.T("sys.tab.mapping"));
 
         Loaded += async (_, _) => await Task.WhenAll(LoadCatalogAsync(), LoadExportsAsync());
     }
@@ -141,7 +141,7 @@ public sealed partial class SyscallsPage : Page
             {
                 CatalogList.Children.Add(new TextBlock
                 {
-                    Text = CategoryLabels.TryGetValue(g.Key, out var label) ? label : g.Key,
+                    Text = I18n.T("cat." + g.Key) == "cat." + g.Key ? g.Key : I18n.T("cat." + g.Key),
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     Opacity = 0.7,
                     Margin = new Thickness(4, 4, 0, 2),
@@ -169,7 +169,7 @@ public sealed partial class SyscallsPage : Page
         }
         catch (Exception ex)
         {
-            CatalogList.Children.Add(new TextBlock { Text = "catalog failed: " + ex.Message });
+            CatalogList.Children.Add(new TextBlock { Text = I18n.T("ui.load.failed") + ": " + ex.Message });
         }
     }
 
@@ -277,7 +277,7 @@ public sealed partial class SyscallsPage : Page
         _argBoxes.Clear();
         if (_selected is null)
         {
-            InvokeDetail.Children.Add(new TextBlock { Text = "Select a call on the left.", Opacity = 0.6 });
+            InvokeDetail.Children.Add(new TextBlock { Text = I18n.T("sys.pick.call"), Opacity = 0.6 });
             return;
         }
         var c = _selected;
@@ -292,10 +292,10 @@ public sealed partial class SyscallsPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         });
         head.Children.Add(Badge(
-            c.Layer == "nt" ? "Native API (ntdll)" : "Win32 API (kernel32)",
+            c.Layer == "nt" ? I18n.T("sys.layer.native") : I18n.T("sys.layer.win32"),
             accent: false));
         head.Children.Add(Badge(
-            c.Risk == "effect" ? "Effect" : "Read-only",
+            c.Risk == "effect" ? I18n.T("sys.risk.effect") : I18n.T("sys.risk.readonly"),
             accent: c.Risk == "effect"));
         InvokeDetail.Children.Add(head);
 
@@ -308,10 +308,10 @@ public sealed partial class SyscallsPage : Page
 
         if (!string.IsNullOrEmpty(c.InfoClass) && c.InfoClass != "-")
         {
-            InvokeDetail.Children.Add(KvRow("Info class", c.InfoClass));
+            InvokeDetail.Children.Add(KvRow(I18n.T("sys.kv.infoclass"), c.InfoClass));
         }
-        InvokeDetail.Children.Add(KvRow("Equiv", c.Equiv));
-        InvokeDetail.Children.Add(KvRow("UNIX", c.Unix));
+        InvokeDetail.Children.Add(KvRow(I18n.T("sys.kv.equiv"), c.Equiv));
+        InvokeDetail.Children.Add(KvRow(I18n.T("sys.kv.unix"), c.Unix));
 
         if (c.Args.Length > 0)
         {
@@ -338,7 +338,7 @@ public sealed partial class SyscallsPage : Page
         }
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        var runBtn = new Button { Content = "Invoke" };
+        var runBtn = new Button { Content = I18n.T("ui.invoke") };
         runBtn.Click += Run_Click;
         actions.Children.Add(runBtn);
         actions.Children.Add(new TextBlock
@@ -353,7 +353,7 @@ public sealed partial class SyscallsPage : Page
 
         InvokeDetail.Children.Add(new TextBlock
         {
-            Text = "No result yet.",
+            Text = I18n.T("sys.result.empty"),
             Opacity = 0.6,
             FontFamily = new FontFamily("Cascadia Code, Consolas"),
             FontSize = 12,
@@ -415,7 +415,7 @@ public sealed partial class SyscallsPage : Page
             if (resultText is not null)
             {
                 resultText.Opacity = 1;
-                resultText.Text = "invoke failed: " + ex.Message;
+                resultText.Text = I18n.T("sys.invoke.failed") + ": " + ex.Message;
             }
         }
     }
@@ -437,7 +437,8 @@ public sealed partial class SyscallsPage : Page
                 var category = it.GetProperty("category").GetString() ?? "";
                 ExportTable.Rows.Add(new TableRow(
                     it.GetProperty("name").GetString() ?? "",
-                    ChipOrder.Where(c => c.Key == category).Select(c => c.Label).FirstOrDefault() ?? "Other",
+                    ChipOrder.Where(c => c.Key == category).Select(c => c.Label)
+                        .Select(I18n.T).FirstOrDefault() ?? I18n.T("cat.other"),
                     it.GetProperty("ordinal").GetInt32().ToString(),
                     it.GetProperty("rva").GetString() ?? "",
                     it.TryGetProperty("forwarder", out var f) && f.ValueKind == JsonValueKind.String
@@ -447,17 +448,21 @@ public sealed partial class SyscallsPage : Page
             var total = root.GetProperty("total_exports").GetInt32();
             var matched = root.GetProperty("matched").GetInt32();
             Chips.SetChips(
-                ChipOrder.Select(c => (c.Key, c.Label,
+                ChipOrder.Select(c => (c.Key, I18n.T(c.Label),
                     c.Key == "" ? total : root.GetProperty("counts").EnumerateObject()
                         .Where(p => p.Name == c.Key).Select(p => p.Value.GetInt32()).FirstOrDefault()))
                     .ToList(),
                 selectedKey: _category);
-            CensusMeta.Text = $"{total} exports · {matched} matched · showing first {ExportTable.Rows.Count}";
+            CensusMeta.Text = I18n.T("sys.census", new Dictionary<string, string>
+            {
+                ["total"] = Kit.FmtInt(total),
+                ["matched"] = Kit.FmtInt(matched),
+                ["shown"] = Kit.FmtInt(ExportTable.Rows.Count),
+            });
         }
         catch (Exception ex)
         {
-            CensusMeta.Text = "load failed: " + ex.Message;
-            SearchBox.PlaceholderText = "API failed: " + ex.Message;
+            CensusMeta.Text = I18n.T("ui.load.failed") + ": " + ex.Message;
         }
     }
 

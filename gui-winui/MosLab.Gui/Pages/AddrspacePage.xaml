@@ -18,23 +18,14 @@
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
       <StackPanel Spacing="2">
-        <TextBlock Text="Address Space" FontSize="24" FontWeight="Bold" />
+        <TextBlock x:Name="PageTitle" Text="Address Space" FontSize="24" FontWeight="Bold" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                   HorizontalAlignment="Right" VerticalAlignment="Top">
-        <ComboBox x:Name="ProcessCombo" Width="260" DisplayMemberPath="Label"
-                  SelectionChanged="ProcessCombo_SelectionChanged" />
-        <Button Content="Refresh" Click="Refresh_Click">
-          <ToolTipService.ToolTip>
-            <ToolTip Content="Reload the process list and the current process regions" />
-          </ToolTipService.ToolTip>
-        </Button>
+        <controls:ProcPicker x:Name="Picker" />
+        <Button x:Name="RefreshBtn" Content="Refresh" Click="Refresh_Click" />
         <ToggleButton x:Name="AutoRefresh" Content="Auto refresh" Checked="AutoRefresh_Changed"
-                      Unchecked="AutoRefresh_Changed">
-          <ToolTipService.ToolTip>
-            <ToolTip Content="Refresh summary and region table every 3 seconds" />
-          </ToolTipService.ToolTip>
-        </ToggleButton>
+                      Unchecked="AutoRefresh_Changed" />
         <ProgressRing x:Name="Busy" Width="22" Height="22" IsActive="False" />
       </StackPanel>
     </Grid>
@@ -63,7 +54,7 @@
       </Grid>
 
       <!-- right: inspector (panes adopted by PageTabs on Loaded) -->
-      <controls:PageTabs Grid.Column="1" x:Name="Inspector">
+      <controls:PageTabs Grid.Column="1" x:Name="InspectorTabs">
 
         <!-- hex -->
         <Grid x:Name="HexPane" controls:PageTabs.Title="Preview"
@@ -89,12 +80,12 @@
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="Bytes" VerticalAlignment="Center" Opacity="0.7" />
+            <TextBlock x:Name="DisasmBytesLabel" Text="Sample bytes" VerticalAlignment="Center" Opacity="0.7" />
             <NumberBox x:Name="DisasmBytes" Value="256" Minimum="16" Maximum="65536"
                        SpinButtonPlacementMode="Compact" Width="120" />
             <Button x:Name="DisasmGo" Content="Disassemble" Click="DisasmGo_Click" />
           </StackPanel>
-          <controls:StringTable Grid.Row="1" x:Name="DisasmTable" />
+          <controls:CodeView Grid.Row="1" x:Name="DisasmCode" />
         </Grid>
 
         <!-- strings -->
@@ -105,7 +96,7 @@
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="Min length" VerticalAlignment="Center" Opacity="0.7" />
+            <TextBlock x:Name="StringsMinLenLabel" Text="Min length" VerticalAlignment="Center" Opacity="0.7" />
             <NumberBox x:Name="StringsMinLen" Value="5" Minimum="2" Maximum="256"
                        SpinButtonPlacementMode="Compact" Width="100" />
             <CheckBox x:Name="EncAscii" Content="ASCII" IsChecked="True" />
@@ -119,7 +110,7 @@
         <!-- marks -->
         <StackPanel x:Name="MarksPane" controls:PageTabs.Title="Bookmarks"
                     controls:PageTabs.TabTag="marks">
-          <TextBlock Text="No bookmarks yet." Opacity="0.6" />
+          <TextBlock x:Name="MarksEmpty" Text="No bookmarks yet." Opacity="0.6" />
         </StackPanel>
       </controls:PageTabs>
     </Grid>
