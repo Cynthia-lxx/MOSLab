@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using MosLab.Gui.Helpers;
 
 namespace MosLab.Gui.Controls;
 
@@ -108,7 +109,16 @@ public sealed class PageTabs : Grid
         var tag = SelectedTag;
         foreach (var (item, pane) in _panes)
         {
-            pane.Visibility = item == sender.SelectedItem ? Visibility.Visible : Visibility.Collapsed;
+            if (item == sender.SelectedItem)
+            {
+                pane.Visibility = Visibility.Visible;
+                // in-page tab swap: quick fade-in entrance on the activated pane
+                Motion.Enter(pane, 150, 4);
+            }
+            else
+            {
+                pane.Visibility = Visibility.Collapsed;
+            }
         }
         if (tag is not null)
         {

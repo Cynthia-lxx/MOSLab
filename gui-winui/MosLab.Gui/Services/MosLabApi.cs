@@ -1,5 +1,7 @@
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
+using MosLab.Gui.Helpers;
 
 namespace MosLab.Gui.Services;
 
@@ -23,9 +25,34 @@ public sealed class MosLabApi
         return await EnsureBodyAsync(resp);
     }
 
+    /// <summary>JSON GET with read progress (web/progress.js apiGetProgress):
+    /// reports loaded/total through the progress callback (total 0 when unknown),
+    /// throws MoslabError with the backend error code for kind-map resolution.</summary>
+    public async Task<JsonDocument> GetJsonWithProgressAsync(string path, IProgress<double>? progress = null)
+    {
+        using var resp = await _http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var errBody = await resp.Content.ReadAsStringAsync();
+            throw ParseError(errBody, resp.StatusCode);
+        }
+        var total = resp.Content.Headers.ContentLength ?? 0;
+        using var stream = await resp.Content.ReadAsStreamAsync();
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer)) > 0)
+        {
+            await ms.WriteAsync(buffer.AsMemory(0, read));
+            progress?.Report(total > 0 ? ms.Length / total : 0);
+        }
+        progress?.Report(1);
+        return JsonDocument.Parse(Encoding.UTF8.GetString(ms.ToArray()));
+    }
+
     public async Task<string> PostJsonAsync(string path, string json)
     {
-        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
         using var resp = await _http.PostAsync(path, content);
         return await EnsureBodyAsync(resp);
     }
@@ -37,22 +64,26 @@ public sealed class MosLabApi
         {
             return body;
         }
-        // FastAPI MoslabError shape: {"error": {"code": ..., "message": ...}}
-        string msg = body;
+        throw ParseError(body, resp.StatusCode);
+    }
+
+    /// <summary>FastAPI MoslabError shape: {"error": {"code": ..., "message": ...}}.</summary>
+    private static MoslabError ParseError(string body, System.Net.HttpStatusCode status)
+    {
         try
         {
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.TryGetProperty("error", out var err))
             {
-                var code = err.TryGetProperty("code", out var c) ? c.GetString() : null;
-                var message = err.TryGetProperty("message", out var m) ? m.GetString() : null;
-                msg = $"{code}: {message}";
+                var code = err.TryGetProperty("code", out var c) ? c.GetString() ?? "http_error" : "http_error";
+                var message = err.TryGetProperty("message", out var m) ? m.GetString() ?? body : body;
+                return new MoslabError(code, message);
             }
         }
         catch
         {
             // keep raw body
         }
-        throw new HttpRequestException($"HTTP {(int)resp.StatusCode} — {msg}");
+        return new MoslabError("http_error", $"HTTP {(int)status} — {body}");
     }
 }
