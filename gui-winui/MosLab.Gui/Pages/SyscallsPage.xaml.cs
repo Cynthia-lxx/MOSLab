@@ -50,6 +50,7 @@ public sealed partial class SyscallsPage : Page
     };
 
     private readonly Dictionary<string, NumberBox> _argBoxes = new();
+    private StackPanel? _resultHost;
 
     private List<CatalogItem> _catalog = new();
     private CatalogItem? _selected;
@@ -62,6 +63,10 @@ public sealed partial class SyscallsPage : Page
     public SyscallsPage()
     {
         InitializeComponent();
+
+        // no address context here: a: cards show pure conversions (the locator
+        // belongs to whichever AddrspacePage instance is alive)
+        Inspector.AddressLocator = null;
 
         ExportTable.SetColumns(new[]
         {
@@ -358,6 +363,10 @@ public sealed partial class SyscallsPage : Page
             FontFamily = new FontFamily("Cascadia Code, Consolas"),
             FontSize = 12,
         });
+
+        // invoke results land here, one tappable line per value
+        _resultHost = new StackPanel { Spacing = 2 };
+        InvokeDetail.Children.Add(_resultHost);
     }
 
     private async void Run_Click(object sender, RoutedEventArgs e)
@@ -372,7 +381,7 @@ public sealed partial class SyscallsPage : Page
             args[key] = (int)box.Value;
         }
 
-        var resultText = InvokeDetail.Children.OfType<TextBlock>().LastOrDefault();
+        var resultHost = _resultHost;
         try
         {
             var body = await MosLabApi.Instance.PostJsonAsync(
@@ -381,9 +390,9 @@ public sealed partial class SyscallsPage : Page
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
 
-            if (resultText is not null)
+            if (resultHost is not null)
             {
-                resultText.Opacity = 1;
+                resultHost.Children.Clear();
                 var entries = root.GetProperty("result").EnumerateObject().ToList();
                 var simple = entries.Count > 0 && entries.All(p =>
                     p.Value.ValueKind is JsonValueKind.String
@@ -393,7 +402,7 @@ public sealed partial class SyscallsPage : Page
                         or JsonValueKind.Null);
                 if (simple)
                 {
-                    resultText.Text = string.Join("\n", entries.Select(p =>
+                    foreach (var p in entries)
                     {
                         var v = p.Value.ValueKind switch
                         {
@@ -401,21 +410,47 @@ public sealed partial class SyscallsPage : Page
                             JsonValueKind.Null => "null",
                             _ => p.Value.GetRawText(),
                         };
-                        return $"{p.Name,-30} {v}";
-                    }));
+                        // every result value is tappable data: numbers → n:, hex → a:
+                        string? spec = v.Length > 0 && v.All(char.IsDigit) ? "n:" + v
+                            : v.StartsWith("0x") && v.Length > 2 && v[2..].All(Uri.IsHexDigit) ? "a:" + v
+                            : null;
+                        var line = new TextBlock
+                        {
+                            Text = $"{p.Name,-30} {v}",
+                            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                            FontSize = 12,
+                        };
+                        if (spec is not null)
+                        {
+                            DataLink.Inspect(line, spec);
+                        }
+                        resultHost.Children.Add(line);
+                    }
                 }
                 else
                 {
-                    resultText.Text = root.GetProperty("result").GetRawText();
+                    resultHost.Children.Add(new TextBlock
+                    {
+                        Text = root.GetProperty("result").GetRawText(),
+                        FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                    });
                 }
             }
         }
         catch (Exception ex)
         {
-            if (resultText is not null)
+            if (resultHost is not null)
             {
-                resultText.Opacity = 1;
-                resultText.Text = I18n.T("sys.invoke.failed") + ": " + ex.Message;
+                resultHost.Children.Clear();
+                resultHost.Children.Add(new TextBlock
+                {
+                    Text = I18n.T("sys.invoke.failed") + ": " + ex.Message,
+                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                    FontSize = 12,
+                });
             }
         }
     }
@@ -435,14 +470,20 @@ public sealed partial class SyscallsPage : Page
             foreach (var it in root.GetProperty("items").EnumerateArray())
             {
                 var category = it.GetProperty("category").GetString() ?? "";
+                var ordinal = it.GetProperty("ordinal").GetInt32();
+                var rva = it.GetProperty("rva").GetString() ?? "";
                 ExportTable.Rows.Add(new TableRow(
                     it.GetProperty("name").GetString() ?? "",
                     ChipOrder.Where(c => c.Key == category).Select(c => c.Label)
                         .Select(I18n.T).FirstOrDefault() ?? I18n.T("cat.other"),
-                    it.GetProperty("ordinal").GetInt32().ToString(),
-                    it.GetProperty("rva").GetString() ?? "",
+                    ordinal.ToString(),
+                    rva,
                     it.TryGetProperty("forwarder", out var f) && f.ValueKind == JsonValueKind.String
-                        ? f.GetString() ?? "" : ""));
+                        ? f.GetString() ?? "" : "")
+                {
+                    // ordinals and RVAs are tappable data (n: / a: cards)
+                    Specs = new string?[] { null, null, "n:" + ordinal, rva.Length > 0 ? "a:" + rva : null, null },
+                });
             }
 
             var total = root.GetProperty("total_exports").GetInt32();

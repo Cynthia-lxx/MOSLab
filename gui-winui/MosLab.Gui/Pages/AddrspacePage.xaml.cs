@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 using MosLab.Gui.Controls;
 using MosLab.Gui.Helpers;
@@ -72,18 +73,32 @@ public sealed partial class AddrspacePage : Page
         };
         Picker.Mount();
 
+        // ui-code-jump: clicking a disasm row re-disassembles from that address
+        DisasmCode.Jump += async addr => await RunDisasmAsync(addr);
+
         RegisterInspectorHook();
 
         Loaded += async (_, _) =>
         {
-            // handoff claim: a process sent from another feature preselects the target
+            // handoff claim: a process or module sent from another feature preselects
+            // the owning target (same consumption as web addressspace.js claim)
             var item = Handoff.Claim("addressspace");
+            int? pid = null;
+            var name = "";
             if (item?.Type == "process" && item.Payload.TryGetProperty("pid", out var pv))
             {
-                var pid = pv.GetInt32();
-                var name = item.Payload.TryGetProperty("name", out var nv) ? nv.GetString() ?? "" : "";
-                _current = new ProcessRow { Pid = pid, Name = name, Label = $"{pid}  {name}" };
-                Picker.SetTargetExternal(pid, name);
+                pid = pv.GetInt32();
+                name = item.Payload.TryGetProperty("name", out var nv) ? nv.GetString() ?? "" : "";
+            }
+            else if (item?.Type == "module" && item.Payload.TryGetProperty("pid", out var mp))
+            {
+                pid = mp.GetInt32();
+                name = item.Payload.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
+            }
+            if (pid is not null)
+            {
+                _current = new ProcessRow { Pid = pid.Value, Name = name, Label = $"{pid}  {name}" };
+                Picker.SetTargetExternal(pid.Value, name);
             }
             await LoadTargetAsync();
         };
@@ -202,26 +217,44 @@ public sealed partial class AddrspacePage : Page
             using var doc = await FetchAsync($"api/addrspace/summary?pid={_current.Pid}");
             var s = doc.RootElement;
 
-            (string, string)[] DictToRows(string prop)
+            (string, string, string?)[] DictToRows(string prop, string rawProp)
             {
+                var raw = s.TryGetProperty(rawProp, out var rd) && rd.ValueKind == JsonValueKind.Object
+                    ? rd : default;
                 if (!s.TryGetProperty(prop, out var d) || d.ValueKind != JsonValueKind.Object)
                 {
-                    return System.Array.Empty<(string, string)>();
+                    return System.Array.Empty<(string, string, string?)>();
                 }
                 return d.EnumerateObject()
-                    .Select(p => (p.Name,
-                        p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.GetRawText()))
+                    .Select(p =>
+                    {
+                        string? spec = null;
+                        if (raw.ValueKind == JsonValueKind.Object
+                            && raw.TryGetProperty(p.Name, out var rv)
+                            && rv.ValueKind == JsonValueKind.Number)
+                        {
+                            spec = "s:" + rv.GetInt64();
+                        }
+                        return (p.Name,
+                            p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.GetRawText(),
+                            spec);
+                    })
                     .ToArray();
             }
 
             SummaryPanel.Children.Clear();
 
             var sysCard = new KvCard();
-            sysCard.AddRows(new[]
+            var mlRaw = s.TryGetProperty("memory_load", out var ml) ? ml.GetInt32() : 0;
+            var availRaw = s.TryGetProperty("avail_phys_raw", out var ar) && ar.ValueKind == JsonValueKind.Number
+                ? ar.GetInt64() : 0;
+            sysCard.AddRows(new (string, string, string?)[]
             {
-                (I18n.T("as.kv.memload"), $"{(s.TryGetProperty("memory_load", out var ml) ? ml.GetInt32() : 0)}%"),
-                (I18n.T("as.kv.freephys"), $"{(s.TryGetProperty("avail_phys", out var ap) ? ap.GetString() ?? "" : "")} / " +
-                                $"{(s.TryGetProperty("total_phys", out var tp) ? tp.GetString() ?? "" : "")}"),
+                (I18n.T("as.kv.memload"), $"{mlRaw}%", "n:" + mlRaw),
+                (I18n.T("as.kv.freephys"),
+                    $"{(s.TryGetProperty("avail_phys", out var ap) ? ap.GetString() ?? "" : "")} / " +
+                    $"{(s.TryGetProperty("total_phys", out var tp) ? tp.GetString() ?? "" : "")}",
+                    availRaw > 0 ? "s:" + availRaw : null),
             });
             SummaryPanel.Children.Add(sysCard);
 
@@ -233,16 +266,22 @@ public sealed partial class AddrspacePage : Page
                     {
                         ["pid"] = s.GetProperty("pid").GetInt32().ToString(),
                     }));
+            targetCard.AddTitleExtra(DataLink.SendButton("process",
+                new { pid = _current.Pid, name = _current.Name }));
             var ws = s.TryGetProperty("working_set_mb", out var wse) && wse.ValueKind == JsonValueKind.Number
                 ? wse.GetDouble() : (double?)null;
-            targetCard.AddRows(new[]
+            var modulesRaw = s.TryGetProperty("modules", out var mo) ? mo.GetInt32() : 0;
+            var regionsRaw = s.TryGetProperty("regions_total", out var rt) ? rt.GetInt32() : 0;
+            targetCard.AddRows(new (string, string, string?)[]
             {
-                (I18n.T("as.kv.workingset"), ws is null ? "\u2014" : $"{ws:0.#} MB"),
-                (I18n.T("as.kv.modules"), s.TryGetProperty("modules", out var mo) ? mo.GetInt32().ToString() : "0"),
-                (I18n.T("as.kv.regions"), s.TryGetProperty("regions_total", out var rt) ? rt.GetInt32().ToString() : "0"),
+                (I18n.T("as.kv.workingset"),
+                    ws is null ? "\u2014" : $"{ws:0.#} MB",
+                    ws is null ? null : "s:" + (long)(ws * 1048576)),
+                (I18n.T("as.kv.modules"), modulesRaw.ToString(), "n:" + modulesRaw),
+                (I18n.T("as.kv.regions"), regionsRaw.ToString(), "n:" + regionsRaw),
             });
-            targetCard.AddTwinRows(I18n.T("as.kv.bystate"), DictToRows("by_state"),
-                I18n.T("as.kv.bytype"), DictToRows("by_type"));
+            targetCard.AddTwinRows(I18n.T("as.kv.bystate"), DictToRows("by_state", "by_state_raw"),
+                I18n.T("as.kv.bytype"), DictToRows("by_type", "by_type_raw"));
             SummaryPanel.Children.Add(targetCard);
         }
         catch (Exception ex)
@@ -276,6 +315,10 @@ public sealed partial class AddrspacePage : Page
                 var row = new RegionRow
                 {
                     Base = it.GetProperty("base").GetString() ?? "",
+                    SizeBytes = it.TryGetProperty("size", out var sz) && sz.ValueKind == JsonValueKind.Number
+                        ? sz.GetInt64() : 0,
+                    BaseNum = it.TryGetProperty("_base", out var bn) && bn.ValueKind == JsonValueKind.Number
+                        ? bn.GetInt64() : 0,
                     SizeH = it.GetProperty("size_h").GetString() ?? "",
                     State = it.GetProperty("state").GetString() ?? "",
                     Protect = it.GetProperty("protect").GetString() ?? "",
@@ -284,7 +327,28 @@ public sealed partial class AddrspacePage : Page
                     Readable = it.TryGetProperty("readable", out var rd) && rd.GetBoolean(),
                 };
                 _regions.Add(row);
-                var tableRow = new TableRow(row.Base, row.SizeH, row.State, row.Protect, row.Type, row.Module);
+                // every data cell is tappable (base → a:, size → s:); rows carry a
+                // right-tap handoff object (module rows send the module, others the vaddr)
+                var tableRow = new TableRow(row.Base, row.SizeH, row.State, row.Protect, row.Type, row.Module)
+                {
+                    Specs = new string?[]
+                    {
+                        "a:" + row.Base,
+                        row.SizeBytes > 0 ? "s:" + row.SizeBytes : null,
+                        null, null, null, null,
+                    },
+                    Handoff = new Handoff.Item(
+                        row.Module.Length > 0 ? "module" : "vaddr",
+                        row.Module.Length > 0
+                            ? JsonSerializer.SerializeToElement(new
+                            {
+                                pid = _current.Pid,
+                                name = ModuleBase(row.Module),
+                                path = row.Module,
+                            })
+                            : JsonSerializer.SerializeToElement(new { addr = row.Base }),
+                        0),
+                };
                 _regionMap[tableRow] = row;
                 RegionTable.Rows.Add(tableRow);
             }
@@ -315,6 +379,8 @@ public sealed partial class AddrspacePage : Page
         _selectedRegion = region;
         if (!region.Readable)
         {
+            HexText.Visibility = Visibility.Visible;
+            HexLines.Children.Clear();
             HexText.Opacity = 0.7;
             HexText.Text = "(region not readable)";
             return;
@@ -324,51 +390,105 @@ public sealed partial class AddrspacePage : Page
             using var doc = await FetchAsync(
                 $"api/addrspace/hex?pid={_current.Pid}&addr={Uri.EscapeDataString(region.Base)}&length=128");
             var root = doc.RootElement;
-            HexText.Opacity = 1;
-            HexText.Text = FormatHexDump(root);
-            HexMeta.Text =
-                $"{root.GetProperty("addr").GetString()}  ·  {root.GetProperty("len").GetInt32()} bytes  ·  " +
-                $"printable {root.GetProperty("printable_ratio").GetDouble()}";
+            RenderHexLines(root);
+            var addr = root.GetProperty("addr").GetString() ?? region.Base;
+            HexMetaAddr.Text = addr;
+            DataLink.Inspect(HexMetaAddr, "a:" + addr);
+            HexMetaInfo.Text = $"{root.GetProperty("len").GetInt32()} bytes · printable {root.GetProperty("printable_ratio").GetDouble()}";
         }
         catch (Exception ex)
         {
+            HexText.Visibility = Visibility.Visible;
+            HexLines.Children.Clear();
             HexText.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
         }
     }
 
-    // Web as-hexline layout: 12-digit offset, 8 bytes per row, hex column
-    // (23 chars) then ascii column, non-printables as dots.
-    private static string FormatHexDump(JsonElement root)
+    /// <summary>Clickable hex dump (web as-hexline parity): per line the offset is an
+    /// a: card, the hex run an x: card, and each ascii character a c: card.</summary>
+    private void RenderHexLines(JsonElement root)
     {
+        HexText.Visibility = Visibility.Collapsed;
+        HexLines.Visibility = Visibility.Visible;
+        HexLines.Children.Clear();
+
         var bytes = (root.GetProperty("hex").GetString() ?? "")
             .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var addr = root.GetProperty("addr").GetString() ?? "0";
-        long.TryParse(addr.StartsWith("0x") ? addr[2..] : addr,
-            System.Globalization.NumberStyles.HexNumber, null, out var baseAddr);
+        var addrText = root.GetProperty("addr").GetString() ?? "0x0";
+        TryParseHex(addrText, out var baseAddr);
 
-        var sb = new System.Text.StringBuilder();
         for (var i = 0; i < bytes.Length; i += 8)
         {
-            var line = new string[Math.Min(8, bytes.Length - i)];
-            Array.Copy(bytes, i, line, 0, line.Length);
-            var asc = string.Concat(line.Select(h =>
+            var count = Math.Min(8, bytes.Length - i);
+            var line = new string[count];
+            Array.Copy(bytes, i, line, 0, count);
+            var lineAddr = baseAddr + i;
+
+            var grid = new Grid { ColumnSpacing = 10 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var off = new TextBlock
+            {
+                Text = $"{lineAddr:x12}",
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            DataLink.Inspect(off, "a:0x" + lineAddr.ToString("x12"));
+            grid.Children.Add(off);
+
+            var hx = new TextBlock
+            {
+                Text = string.Join(" ", line),
+                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontSize = 12,
+            };
+            DataLink.Inspect(hx, "x:" + string.Concat(line));
+            grid.Children.Add(hx);
+            Grid.SetColumn(hx, 1);
+
+            var asc = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var h in line)
             {
                 var b = byte.Parse(h, System.Globalization.NumberStyles.HexNumber);
-                return b >= 32 && b < 127 ? (char)b : '.';
-            }));
-            sb.AppendLine($"{baseAddr + i:x12}  {string.Join(" ", line),-23}  {asc}");
+                var ch = b >= 32 && b < 127 ? (char)b : '\u00b7';
+                var c = new TextBlock
+                {
+                    Text = ch.ToString(),
+                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                    FontSize = 12,
+                    MinWidth = 9,
+                };
+                DataLink.Inspect(c, "c:" + b);
+                asc.Children.Add(c);
+            }
+            grid.Children.Add(asc);
+            Grid.SetColumn(asc, 2);
+            HexLines.Children.Add(grid);
         }
-        return sb.ToString();
+    }
+
+    /// <summary>Image base name of a module path (web modBase).</summary>
+    private static string ModuleBase(string path)
+    {
+        var idx = path.Replace('/', '\\').LastIndexOf('\\');
+        return idx >= 0 ? path[(idx + 1)..] : path;
     }
 
     private async void DisasmGo_Click(object sender, RoutedEventArgs e)
     {
-        if (_current is null)
-        {
-            return;
-        }
         var source = _selectedRegion?.Base ?? _regions.FirstOrDefault(r => r.Readable)?.Base;
-        if (source is null)
+        if (source is not null)
+        {
+            await RunDisasmAsync(source);
+        }
+    }
+
+    private async Task RunDisasmAsync(string source)
+    {
+        if (_current is null)
         {
             return;
         }
@@ -389,6 +509,7 @@ public sealed partial class AddrspacePage : Page
         }
         catch (Exception ex)
         {
+            HexText.Visibility = Visibility.Visible;
             HexText.Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex);
         }
         finally
@@ -420,13 +541,26 @@ public sealed partial class AddrspacePage : Page
                     "&utf16be=false";
             using var doc = await FetchAsync(q);
             var root = doc.RootElement;
+            TryParseHex(source, out var sourceNum);
             foreach (var it in root.GetProperty("items").EnumerateArray())
             {
+                var off = it.GetProperty("off").GetInt32();
+                var text = it.GetProperty("text").GetString() ?? "";
                 StringsTable.Rows.Add(new TableRow(
-                    it.GetProperty("off").GetInt32().ToString(),
+                    off.ToString(),
                     it.GetProperty("len").GetInt32().ToString(),
                     it.GetProperty("enc").GetString() ?? "",
-                    it.GetProperty("text").GetString() ?? ""));
+                    text)
+                {
+                    // offsets resolve against the sampled address; contents are b: cards
+                    Specs = new string?[]
+                    {
+                        sourceNum > 0 ? "a:0x" + (sourceNum + off).ToString("x12") : null,
+                        null,
+                        null,
+                        text.Length > 0 ? "b:" + text : null,
+                    },
+                });
             }
         }
         catch (Exception ex)
