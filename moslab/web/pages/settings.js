@@ -60,7 +60,7 @@ export async function mount(el) {
   const frag = document.createElement("div");
   frag.innerHTML = `
     <div class="page-head">
-      <h1>${t("set.title")}<span class="page-hint" title="${esc(HINT)}">?</span></h1>
+      <h1>${t("set.title")}<span class="page-hint" title="${esc(t(HINT))}">?</span></h1>
       <p>${t("set.sub")}</p>
     </div>
     <div class="panel dbg-panel">
