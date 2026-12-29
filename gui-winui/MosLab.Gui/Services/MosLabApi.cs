@@ -57,6 +57,12 @@ public sealed class MosLabApi
         return await EnsureBodyAsync(resp);
     }
 
+    public async Task<string> DeleteAsync(string path)
+    {
+        using var resp = await _http.DeleteAsync(path);
+        return await EnsureBodyAsync(resp);
+    }
+
     private static async Task<string> EnsureBodyAsync(HttpResponseMessage resp)
     {
         var body = await resp.Content.ReadAsStringAsync();

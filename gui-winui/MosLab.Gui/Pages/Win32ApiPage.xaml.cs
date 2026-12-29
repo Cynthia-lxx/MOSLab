@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
@@ -103,9 +104,27 @@ public sealed partial class Win32ApiPage : Page
         };
         var histBtn = new Button { Content = I18n.T("win.hist") };
         histBtn.Click += HistToggle_Click;
+        var nameBox = new TextBox
+        {
+            PlaceholderText = I18n.T("win.prg.name.ph"),
+            Width = 180,
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+        };
+        nameBox.SetValue(AutomationProperties.AutomationIdProperty, "NameBox");
+        var saveBtn = new Button { Content = I18n.T("ui.save") };
+        saveBtn.SetValue(AutomationProperties.AutomationIdProperty, "SaveBtn");
+        saveBtn.Click += SaveProgram_Click;
+        var myBtn = new Button { Content = I18n.T("win.my") };
+        myBtn.SetValue(AutomationProperties.AutomationIdProperty, "MyBtn");
+        myBtn.Click += MyToggle_Click;
         ProgramActions.Children.Add(runPrgBtn);
         ProgramActions.Children.Add(clrPrgBtn);
         ProgramActions.Children.Add(histBtn);
+        ProgramActions.Children.Add(nameBox);
+        ProgramActions.Children.Add(saveBtn);
+        ProgramActions.Children.Add(myBtn);
+        _nameBox = nameBox;
+        _saveBtn = saveBtn;
 
         Loaded += async (_, _) =>
         {
@@ -871,6 +890,8 @@ public sealed partial class Win32ApiPage : Page
     private readonly List<ProgNode> _program = new();
     private readonly StackPanel _programSessionHost = new() { Spacing = 4 };
     private int _uidSeq;
+    private TextBox? _nameBox;
+    private Button? _saveBtn;
 
     private ProgNode MakeCall(WinApiItem spec)
     {
@@ -1582,6 +1603,248 @@ public sealed partial class Win32ApiPage : Page
                 TextWrapping = TextWrapping.Wrap,
             });
         }
+    }
+
+    // ---------------------------------------------------------------- my programs (SQLite persisted)
+
+    private async void SaveProgram_Click(object sender, RoutedEventArgs e)
+    {
+        if (_program.Count == 0 || _saveBtn is null)
+        {
+            return;
+        }
+        var name = _nameBox?.Text.Trim() ?? "";
+        if (name.Length == 0)
+        {
+            name = I18n.T("win.prg.auto.name", new Dictionary<string, string>
+            {
+                ["time"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+            });
+        }
+        var btn = _saveBtn;
+        try
+        {
+            var json = new JsonObject
+            {
+                ["name"] = name,
+                ["program"] = NodesJson(_program),
+                ["asm_text"] = AsmInput.Text,
+            }.ToJsonString();
+            await WithLoaderAsync(I18n.T("ui.loading"), async () =>
+                await MosLabApi.Instance.PostJsonAsync("api/winapi/programs", json));
+            if (_nameBox is not null)
+            {
+                _nameBox.Text = name;
+            }
+            btn.Content = I18n.T("ui.saved");
+        }
+        catch
+        {
+            btn.Content = I18n.T("ui.save.failed");
+        }
+        await Task.Delay(1600);
+        btn.Content = I18n.T("ui.save");
+    }
+
+    private async void MyToggle_Click(object sender, RoutedEventArgs e)
+    {
+        MyPanel.Visibility = MyPanel.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
+        if (MyPanel.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+        await RenderMyPanelAsync();
+    }
+
+    private async Task RenderMyPanelAsync()
+    {
+        MyPanel.Children.Clear();
+        MyPanel.Children.Add(new TextBlock
+        {
+            Text = I18n.T("win.my.loading"),
+            Opacity = 0.6,
+            FontSize = 12,
+        });
+        try
+        {
+            using var doc = await FetchAsync("api/winapi/programs");
+            var list = doc.RootElement.GetProperty("programs").EnumerateArray().ToList();
+            MyPanel.Children.Clear();
+            if (list.Count == 0)
+            {
+                MyPanel.Children.Add(new TextBlock
+                {
+                    Text = I18n.T("win.my.empty"),
+                    Opacity = 0.6,
+                    FontSize = 12,
+                });
+                return;
+            }
+            MyPanel.Children.Add(new TextBlock
+            {
+                Text = I18n.T("win.my.count", N(list.Count)),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            });
+            foreach (var p in list)
+            {
+                MyPanel.Children.Add(MyProgramRow(p));
+            }
+        }
+        catch (Exception ex)
+        {
+            MyPanel.Children.Clear();
+            MyPanel.Children.Add(new TextBlock
+            {
+                Text = I18n.T("ui.load.failed") + ": " + Kit.ErrText(ex),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+    }
+
+    private FrameworkElement MyProgramRow(JsonElement p)
+    {
+        var id = p.TryGetProperty("id", out var iv) ? iv.GetInt64() : 0;
+        var name = p.TryGetProperty("name", out var nv) ? nv.GetString() ?? "" : "";
+        var blocks = p.TryGetProperty("program", out var pv) && pv.ValueKind == JsonValueKind.Array
+            ? pv.GetArrayLength() : 0;
+        // snapshot now: the source JsonDocument is disposed when the panel render ends
+        var progJson = p.TryGetProperty("program", out var pj) && pj.ValueKind == JsonValueKind.Array
+            ? pj.GetRawText() : "[]";
+        var hasAsm = p.TryGetProperty("asm_text", out var av) && av.ValueKind == JsonValueKind.String
+            && (av.GetString() ?? "").Length > 0;
+        var updated = p.TryGetProperty("updated_at", out var uv) && uv.ValueKind == JsonValueKind.Number
+            ? DateTimeOffset.FromUnixTimeMilliseconds((long)(uv.GetDouble() * 1000)).LocalDateTime
+            : DateTimeOffset.MinValue;
+
+        var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 2, 0, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var nameCol = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        nameCol.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            FontSize = 12,
+        });
+        nameCol.Children.Add(new TextBlock
+        {
+            Text = I18n.T("win.my.blocks", N(blocks)) + " · " + updated.ToString("yyyy-MM-dd HH:mm:ss"),
+            FontSize = 11,
+            Opacity = 0.55,
+        });
+        row.Children.Add(nameCol);
+
+        async void DelClick(object s, RoutedEventArgs e)
+        {
+            try
+            {
+                await MosLabApi.Instance.DeleteAsync($"api/winapi/programs/{id}");
+                await RenderMyPanelAsync();
+            }
+            catch (Exception ex)
+            {
+                MyPanel.Children.Add(new TextBlock
+                {
+                    Text = I18n.T("sys.invoke.failed") + ": " + Kit.ErrText(ex),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+        }
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var loadBtn = new Button { Content = new TextBlock { Text = I18n.T("win.my.load"), FontSize = 12 } };
+        loadBtn.Click += (_, _) => LoadProgram(progJson);
+        var delBtn = new Button
+        {
+            Content = new TextBlock { Text = I18n.T("win.prg.delete"), FontSize = 12 },
+        };
+        delBtn.Click += DelClick;
+        btns.Children.Add(loadBtn);
+        btns.Children.Add(delBtn);
+        Grid.SetColumn(btns, 2);
+        row.Children.Add(btns);
+        return row;
+    }
+
+    /// <summary>Load a saved orchestration: deep-copy the block tree into the
+    /// canvas and switch to the program view (web loadBtn parity).</summary>
+    private void LoadProgram(string progJson)
+    {
+        _program.Clear();
+        using var doc = JsonDocument.Parse(progJson);
+        foreach (var nd in NodesFromJson(doc.RootElement))
+        {
+            _program.Add(nd);
+        }
+        MyPanel.Visibility = Visibility.Collapsed;
+        RefreshProgram();
+        Tabs.Select("program");
+    }
+
+    private ProgNode? NodeFromJson(JsonElement n)
+    {
+        var kind = n.TryGetProperty("kind", out var kv) ? kv.GetString() ?? "" : "";
+        ProgNode nd;
+        switch (kind)
+        {
+            case "call":
+                nd = new ProgNode
+                {
+                    Kind = "call",
+                    Api = n.TryGetProperty("api", out var av) ? av.GetString() ?? "" : "",
+                    Module = n.TryGetProperty("module", out var mv) && mv.ValueKind == JsonValueKind.String
+                        ? mv.GetString() : null,
+                };
+                if (n.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var a in args.EnumerateObject())
+                    {
+                        nd.Args[a.Name] = a.Value.ValueKind == JsonValueKind.String
+                            ? a.Value.GetString() ?? "" : a.Value.GetRawText();
+                    }
+                }
+                break;
+            case "repeat":
+                nd = new ProgNode { Kind = "repeat" };
+                nd.Times = n.TryGetProperty("times", out var tv)
+                    ? (tv.ValueKind == JsonValueKind.String ? tv.GetString() ?? "" : tv.GetRawText()) : "3";
+                nd.Body.AddRange(NodesFromJson(n.GetProperty("body")));
+                break;
+            case "if":
+                nd = new ProgNode { Kind = "if" };
+                nd.Cond = n.TryGetProperty("cond", out var cv)
+                    ? (cv.ValueKind == JsonValueKind.String ? cv.GetString() ?? "" : cv.GetRawText()) : "";
+                nd.Body.AddRange(NodesFromJson(n.GetProperty("then")));
+                nd.Else.AddRange(NodesFromJson(n.GetProperty("else")));
+                break;
+            case "break":
+            case "continue":
+                nd = new ProgNode { Kind = kind };
+                break;
+            default:
+                return null;
+        }
+        nd.Uid = ++_uidSeq;
+        return nd;
+    }
+
+    private List<ProgNode> NodesFromJson(JsonElement arr)
+    {
+        var nodes = new List<ProgNode>();
+        foreach (var n in arr.EnumerateArray())
+        {
+            var nd = NodeFromJson(n);
+            if (nd is not null)
+            {
+                nodes.Add(nd);
+            }
+        }
+        return nodes;
     }
 
     // ---------------------------------------------------------------- assembler

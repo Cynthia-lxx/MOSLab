@@ -53,12 +53,15 @@
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <StackPanel x:Name="ProgramActions" Orientation="Horizontal" Spacing="10" />
           <StackPanel x:Name="HistPanel" Grid.Row="1" Visibility="Collapsed" Spacing="6"
                       Padding="12,8,12,10" BorderThickness="1" CornerRadius="8" />
-          <ScrollViewer Grid.Row="2" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="MyPanel" Grid.Row="2" Visibility="Collapsed" Spacing="6"
+                      Padding="12,8,12,10" BorderThickness="1" CornerRadius="8" />
+          <ScrollViewer Grid.Row="3" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="ProgramHost" Spacing="6" />
           </ScrollViewer>
         </Grid>
