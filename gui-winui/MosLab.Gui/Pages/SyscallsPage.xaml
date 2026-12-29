@@ -8,14 +8,18 @@
   <Grid RowSpacing="4" Padding="24,16,24,16">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
     <!-- page head -->
     <TextBlock Text="Syscalls" FontSize="24" FontWeight="Bold" />
 
+    <!-- loading sentinels: every awaiting fetch shows a visible bar (B/S parity) -->
+    <StackPanel x:Name="LoadHost" Grid.Row="1" Spacing="4" />
+
     <!-- tab strip + panes (panes are registered in code-behind) -->
-    <controls:PageTabs Grid.Row="1" x:Name="Tabs">
+    <controls:PageTabs Grid.Row="2" x:Name="Tabs">
 
       <!-- ================= invoke console ================= -->
       <Grid x:Name="InvokeView" controls:PageTabs.Title="Invoke"

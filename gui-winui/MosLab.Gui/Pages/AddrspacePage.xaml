@@ -41,12 +41,15 @@
       <Grid RowSpacing="10">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel x:Name="SummaryPanel" Spacing="10" />
+        <!-- loading sentinels: every awaiting fetch shows a visible bar (B/S parity) -->
+        <StackPanel x:Name="LoadHost" Spacing="4" />
+        <StackPanel x:Name="SummaryPanel" Grid.Row="1" Spacing="10" />
 
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
           <controls:StringTable x:Name="RegionTable" />
           <TextBlock x:Name="RegionEmpty" Text="Select a target process to list regions"
                      Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center" />

@@ -110,13 +110,30 @@ public sealed partial class SyscallsPage : Page
         return JsonDocument.Parse(body);
     }
 
+    /// <summary>Loading sentinel (B/S parity): a visible bar for every await.</summary>
+    private async Task<T> WithLoaderAsync<T>(string label, Func<Task<T>> work)
+    {
+        var bar = new LoadBar(label);
+        LoadHost.Children.Add(bar);
+        bar.Indeterminate();
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            bar.Finish();
+        }
+    }
+
     // ---------------- invoke console ----------------
 
     private async Task LoadCatalogAsync()
     {
         try
         {
-            using var doc = await FetchAsync("api/syscalls/catalog");
+            using var doc = await WithLoaderAsync(I18n.T("ui.loading"),
+                () => FetchAsync("api/syscalls/catalog"));
             _catalog = doc.RootElement.GetProperty("items").EnumerateArray()
                 .Select(i => new CatalogItem
                 {
@@ -465,7 +482,7 @@ public sealed partial class SyscallsPage : Page
                 (string.IsNullOrEmpty(_category) ? "" : $"&category={Uri.EscapeDataString(_category)}");
         try
         {
-            using var doc = await FetchAsync(q);
+            using var doc = await WithLoaderAsync(I18n.T("ui.loading"), () => FetchAsync(q));
             var root = doc.RootElement;
             foreach (var it in root.GetProperty("items").EnumerateArray())
             {

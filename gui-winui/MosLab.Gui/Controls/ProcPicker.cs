@@ -117,8 +117,10 @@ public sealed class ProcPicker : Grid
     {
         var tb = new TextBlock { Text = text, FontSize = 11 };
         var g = new Grid();
+        // Convert.ToDouble (not a direct unbox): callers pass int literals, and
+        // unboxing a boxed int to double throws InvalidCastException
         if (width is GridLength gl) g.ColumnDefinitions.Add(new ColumnDefinition { Width = gl });
-        else g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((double)width) });
+        else g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(System.Convert.ToDouble(width)) });
         g.ColumnDefinitions.Add(new ColumnDefinition());
         Grid.SetColumn(tb, col);
         g.Children.Add(tb);
@@ -322,6 +324,9 @@ public sealed class ProcPicker : Grid
             {
                 var pid = DefaultPid ?? _selfPid;
                 SetTarget(pid, NameOf(pid));
+                // the auto-default is a real selection: the host page must load it
+                // (web procPicker preselects the self process and pages mount with it)
+                Picked?.Invoke(pid, NameOf(pid));
             }
             ListLoaded?.Invoke();
             RenderList(_search.Text);

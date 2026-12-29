@@ -141,6 +141,23 @@ public sealed partial class AddrspacePage : Page
         return JsonDocument.Parse(body);
     }
 
+    /// <summary>Loading sentinel (B/S parity): a visible indeterminate bar while an
+    /// await is in flight; finish() fills, fades and removes itself.</summary>
+    private async Task<T> WithLoaderAsync<T>(string label, Func<Task<T>> work)
+    {
+        var bar = new LoadBar(label);
+        LoadHost.Children.Add(bar);
+        bar.Indeterminate();
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            bar.Finish();
+        }
+    }
+
     // ---------------- processes ----------------
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
@@ -197,8 +214,12 @@ public sealed partial class AddrspacePage : Page
         Busy.IsActive = true;
         try
         {
-            await LoadSummaryAsync();
-            await LoadRegionsAsync();
+            await WithLoaderAsync(I18n.T("ui.loading"), async () =>
+            {
+                await LoadSummaryAsync();
+                await LoadRegionsAsync();
+                return true;
+            });
         }
         finally
         {
@@ -497,15 +518,19 @@ public sealed partial class AddrspacePage : Page
         try
         {
             var bytes = (int)DisasmBytes.Value;
-            using var doc = await FetchAsync(
-                $"api/addrspace/disasm?pid={_current.Pid}&addr={Uri.EscapeDataString(source)}&max_bytes={bytes}");
-            var root = doc.RootElement;
-            DisasmCode.SetRows(root.GetProperty("instructions").EnumerateArray()
-                .Select(it => new CodeRow(
-                    Kit.HexAddr(it.GetProperty("address").GetInt64(), 12),
-                    it.GetProperty("bytes").GetString() ?? "",
-                    it.GetProperty("mnemonic").GetString() ?? "",
-                    it.GetProperty("operators").GetString() ?? "")));
+            var rows = await WithLoaderAsync(I18n.T("ui.loading"), async () =>
+            {
+                using var doc = await FetchAsync(
+                    $"api/addrspace/disasm?pid={_current.Pid}&addr={Uri.EscapeDataString(source)}&max_bytes={bytes}");
+                return doc.RootElement.GetProperty("instructions").EnumerateArray()
+                    .Select(it => new CodeRow(
+                        Kit.HexAddr(it.GetProperty("address").GetInt64(), 12),
+                        it.GetProperty("bytes").GetString() ?? "",
+                        it.GetProperty("mnemonic").GetString() ?? "",
+                        it.GetProperty("operators").GetString() ?? ""))
+                    .ToList();
+            });
+            DisasmCode.SetRows(rows);
         }
         catch (Exception ex)
         {
@@ -539,23 +564,33 @@ public sealed partial class AddrspacePage : Page
                     $"&utf8={(EncUtf8.IsChecked == true).ToString().ToLowerInvariant()}" +
                     $"&utf16le={(EncUtf16Le.IsChecked == true).ToString().ToLowerInvariant()}" +
                     "&utf16be=false";
-            using var doc = await FetchAsync(q);
-            var root = doc.RootElement;
             TryParseHex(source, out var sourceNum);
-            foreach (var it in root.GetProperty("items").EnumerateArray())
+            var items = await WithLoaderAsync(I18n.T("ui.loading"), async () =>
             {
-                var off = it.GetProperty("off").GetInt32();
-                var text = it.GetProperty("text").GetString() ?? "";
+                using var doc = await FetchAsync(q);
+                return doc.RootElement.GetProperty("items").EnumerateArray()
+                    .Select(it => new
+                    {
+                        Off = it.GetProperty("off").GetInt32(),
+                        Len = it.GetProperty("len").GetInt32(),
+                        Enc = it.GetProperty("enc").GetString() ?? "",
+                        Text = it.GetProperty("text").GetString() ?? "",
+                    })
+                    .ToList();
+            });
+            foreach (var it in items)
+            {
+                var text = it.Text;
                 StringsTable.Rows.Add(new TableRow(
-                    off.ToString(),
-                    it.GetProperty("len").GetInt32().ToString(),
-                    it.GetProperty("enc").GetString() ?? "",
+                    it.Off.ToString(),
+                    it.Len.ToString(),
+                    it.Enc,
                     text)
                 {
                     // offsets resolve against the sampled address; contents are b: cards
                     Specs = new string?[]
                     {
-                        sourceNum > 0 ? "a:0x" + (sourceNum + off).ToString("x12") : null,
+                        sourceNum > 0 ? "a:0x" + ((sourceNum + it.Off) & 0xFFFFFFFFFFFF).ToString("x12") : null,
                         null,
                         null,
                         text.Length > 0 ? "b:" + text : null,
