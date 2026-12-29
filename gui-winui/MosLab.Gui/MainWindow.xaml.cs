@@ -7,6 +7,8 @@ using MosLab.Gui.Services;
 
 using Windows.Graphics;
 
+using System.Runtime.InteropServices;
+
 namespace MosLab.Gui;
 
 public sealed partial class MainWindow : Window
@@ -16,13 +18,37 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ContentFrame.Navigate(typeof(Pages.SyscallsPage));
 
-        // default 1280x840, hard minimum 1100x640: keeps the fixed-width page
-        // regions (inspector column, fixed table columns) from being squeezed
-        AppWindow.Resize(new SizeInt32(1280, 840));
+        // default 1280x840 logical, hard minimum 1100x640 logical: keeps the
+        // fixed-width page regions (inspector column, fixed table columns) from
+        // being squeezed. AppWindow sizes are PHYSICAL pixels, so scale by the
+        // window's DPI (1280 physical on a 200% display = 640 logical, crushed).
+        var scale = DpiScale();
+        AppWindow.Resize(new SizeInt32((int)(1280 * scale), (int)(840 * scale)));
+        // clamp into the work area and center: a DPI-scaled window positioned by
+        // the shell can overhang the right edge, pushing values off-screen.
+        // GetDisplayArea is unavailable in the projected surface here, so read the
+        // monitor work area (physical px, same space as AppWindow.Size) via Win32.
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var mi = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi))
+            {
+                int w = AppWindow.Size.Width, h = AppWindow.Size.Height;
+                int cw = mi.rcWork.Right - mi.rcWork.Left, ch = mi.rcWork.Bottom - mi.rcWork.Top;
+                AppWindow.Move(new PointInt32(
+                    Math.Max(mi.rcWork.Left, mi.rcWork.Left + (cw - w) / 2),
+                    Math.Max(mi.rcWork.Top, mi.rcWork.Top + (ch - h) / 2)));
+            }
+        }
+        catch
+        {
+            // positioning is cosmetic
+        }
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            presenter.PreferredMinimumWidth = 1100;
-            presenter.PreferredMinimumHeight = 640;
+            presenter.PreferredMinimumWidth = (int)(1100 * scale);
+            presenter.PreferredMinimumHeight = (int)(640 * scale);
         }
 
         // handoff jump routing: feature keys -> nav tags (unimplemented features
@@ -39,6 +65,43 @@ public sealed partial class MainWindow : Window
             });
         };
     }
+
+    private double DpiScale()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            return DpiInterop.GetDpiForWindow(hwnd) / 96.0;
+        }
+        catch
+        {
+            return 1.0;
+        }
+    }
+
+    private static class DpiInterop
+    {
+        [DllImport("user32.dll")]
+        public static extern uint GetDpiForWindow(IntPtr hwnd);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int cbSize;
+        public Rect rcMonitor;
+        public Rect rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo info);
 
     private NavigationViewItem? FindNavItem(string feature)
     {
@@ -71,6 +134,8 @@ public sealed partial class MainWindow : Window
             var pageType = tag switch
             {
                 "addrspace" => typeof(Pages.AddrspacePage),
+                "win32api" => typeof(Pages.Win32ApiPage),
+                "storage" => typeof(Pages.StoragePage),
                 _ => typeof(Pages.SyscallsPage),
             };
             if (ContentFrame.CurrentSourcePageType != pageType)

@@ -36,6 +36,12 @@ public sealed class Graph : UserControl
         Height = 80;
     }
 
+    /// <summary>Effective render size: when Height/Width are set explicitly they are
+    /// authoritative even before layout (ActualHeight reads 0 pre-arrange, which
+    /// made every bar animate to its 1.5px floor).</summary>
+    private double PH => Height > 2 ? Height : Math.Max(2, ActualHeight);
+    private double PW => Width > 2 ? Width : Math.Max(2, ActualWidth);
+
     private double[] Normalize(double[] values)
     {
         double max = Max > 0 ? Max : (values.Length > 0 ? Math.Max(0, values.Max()) : 0);
@@ -59,7 +65,7 @@ public sealed class Graph : UserControl
     private void RenderBars(double[] values)
     {
         int n = Math.Max(1, values.Length);
-        double slot = ActualWidth > 0 ? ActualWidth / n : 6;
+        double slot = PW > 2 ? PW / n : 6;
         double barW = Math.Max(1.5, slot - 2);
         var rects = new Rectangle[n];
         for (int i = 0; i < n; i++)
@@ -82,8 +88,11 @@ public sealed class Graph : UserControl
         var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
         for (int i = 0; i < n; i++)
         {
-            var target = Math.Max(1.5, values[i] * ActualHeight);
-            var anim = new DoubleAnimation { To = target, Duration = Motion.Dur(250), EasingFunction = ease };
+            var target = Math.Max(1.5, values[i] * PH);
+            // Height is a dependent property for WinUI animations; without
+            // EnableDependentAnimation the storyboard is silently skipped and
+            // every bar stays at its 1.5px starting height
+            var anim = new DoubleAnimation { To = target, Duration = Motion.Dur(250), EasingFunction = ease, EnableDependentAnimation = true };
             Storyboard.SetTarget(anim, rects[i]);
             Storyboard.SetTargetProperty(anim, "Height");
             sb.Children.Add(anim);
@@ -94,7 +103,7 @@ public sealed class Graph : UserControl
     private void RenderLine(double[] values)
     {
         if (values.Length == 0) return;
-        double w = Math.Max(1, ActualWidth), h = Math.Max(1, ActualHeight);
+        double w = Math.Max(1, PW), h = Math.Max(1, PH);
         double min = 0, max = Math.Max(values.Max(), min + 1e-9);
         var pts = new PointCollection();
         for (int i = 0; i < values.Length; i++)
@@ -114,6 +123,7 @@ public sealed class Graph : UserControl
             To = w,
             Duration = Motion.Dur(600),
             EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut },
+            EnableDependentAnimation = true,
         };
         Storyboard.SetTarget(reveal, clip);
         Storyboard.SetTargetProperty(reveal, "(RectangleGeometry.Rect).(Rect.Width)");
@@ -124,7 +134,7 @@ public sealed class Graph : UserControl
     private void RenderSegments(double[] values)
     {
         int tiers = Math.Max(1, Tiers);
-        double w = Math.Max(1, ActualWidth), h = Math.Max(1, ActualHeight);
+        double w = Math.Max(1, PW), h = Math.Max(1, PH);
         int currentTier = -1, startIndex = 0;
         var segs = new List<(int Tier, int Start, int End)>();
         for (int i = 0; i < values.Length; i++)
@@ -156,6 +166,7 @@ public sealed class Graph : UserControl
 
     private void RenderStars(double[] fills)
     {
+        double ph = PH, pw = PW > 2 ? PW : Stars * 20;
         double total = Math.Max(1, Stars);
         for (int i = 0; i < Stars; i++)
         {
@@ -165,11 +176,11 @@ public sealed class Graph : UserControl
             {
                 Text = "\u2605",
                 Foreground = Accent,
-                FontSize = Math.Max(10, ActualHeight - 4),
+                FontSize = Math.Max(10, ph - 4),
                 Opacity = display,
                 RenderTransform = new ScaleTransform { ScaleX = display, ScaleY = display, CenterX = 0, CenterY = 0 },
             };
-            Canvas.SetLeft(star, i / total * ActualWidth);
+            Canvas.SetLeft(star, i / total * pw);
             Canvas.SetTop(star, 0);
             _canvas.Children.Add(star);
             var sb = new Storyboard();
