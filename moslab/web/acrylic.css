@@ -54,16 +54,23 @@ body::before {
     linear-gradient(160deg, #232329, #17171a);
   background-size: cover, auto, auto, auto;
   background-position: center, center, center, center;
-  filter: blur(90px) saturate(1.3) brightness(.92);
+  /* Windows-sampled calibration: DesktopAcrylic dark reads ~rgb(38,30,27) over
+     a bright wallpaper — the backdrop is darkened hard, only its large-scale
+     luminance and hue survive the tint */
+  filter: blur(90px) saturate(1.1) brightness(.5);
 }
 
 /* ---------- window base: official acrylic tint over the blurred backdrop --
-   ONE translucent step (62% official #2C2C2C) over a strongly-varied
-   blurred wallpaper reads as acrylic; the source variation survives */
+   one translucent step, 82% #202020: strong enough to keep the surface dark
+   like the system title bar, loose enough for wallpaper hue to bleed through */
 
 #app {
-  background-color: color-mix(in srgb, var(--acrylic-tint) 62%, transparent);
+  background-color: color-mix(in srgb, #202020 82%, transparent);
   background-image: var(--acrylic-noise);
+}
+
+[data-theme-mode="light"] #app {
+  background-color: color-mix(in srgb, #f3f3f3 82%, transparent);
 }
 
 /* ---------- in-app acrylic: transient surfaces overlapping content ---------- */
