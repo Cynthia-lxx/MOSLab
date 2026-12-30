@@ -2192,7 +2192,7 @@ html, body {
   border: 0; border-radius: 8px;
   background: var(--ui-accent, #66ccff);
   color: #101418;
-  font-size: 13px; font-weight: 700;
+  font-size: 13px; font-weight: 600;
   cursor: pointer;
   transition: transform calc(var(--duration-fast, 120ms) * var(--motion-scale, 1)) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
               filter calc(var(--duration-fast, 120ms) * var(--motion-scale, 1)) ease-out;
@@ -3742,6 +3742,19 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   transition: height calc(160ms * var(--motion-scale, 1)) ease-out var(--d);
 }
 .wsv-hist-bars.empty .wsv-hfill { background: color-mix(in srgb, var(--ui-border, #333) 60%, transparent); }
+
+/* Quick-panel loading skeleton: shimmer placeholders that the real rows
+   replace on arrival (no empty strip that suddenly expands) */
+.wsv-sk {
+  display: inline-block; height: 12px; border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.11), rgba(255,255,255,.05));
+  background-size: 200% 100%;
+  animation: wsv-sk-shimmer calc(900ms * var(--motion-scale, 1)) linear infinite;
+}
+.wsv-quick .k.wsv-sk { width: 88px; }
+.wsv-sk-val { width: 72px; }
+.wsv-quick .wsv-split-bar.wsv-sk { width: 100%; height: 10px; border-radius: 3px; }
+@keyframes wsv-sk-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .wsv-hbar b { font-size: 10.5px; color: var(--ui-text-muted, #999); font-weight: 600; }
 .wsv-hbar i { font-style: normal; font-size: 10.5px; color: var(--ui-text-muted, #888); }
 .wsv-deep-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
@@ -4518,6 +4531,18 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   border-radius: 8px;
 }
 .fb-hb { cursor: default; transition: background-color 140ms var(--ease-out, ease-out); }
+/* same-field byte runs connect into one tint band: corner rounding only at
+   the segment ends, the join spaces canceled by -1ch margins (monospace) */
+.ft-hexb.fb-seg-s { border-radius: 3px 0 0 3px; margin-right: -1ch; }
+.ft-hexb.fb-seg-m { border-radius: 0; margin-left: -1ch; margin-right: -1ch; }
+.ft-hexb.fb-seg-e { border-radius: 0 3px 3px 0; margin-left: -1ch; }
+/* hover lights the whole segment, click flashes the field row below */
+.fb-hb:hover, .ft-hexb.fb-seg-hl { filter: brightness(1.55) saturate(1.15); }
+.fb-field.fb-row-flash { animation: fb-row-flash calc(900ms * var(--motion-scale, 1)) ease-out; }
+@keyframes fb-row-flash {
+  0% { background: color-mix(in srgb, var(--ui-accent, #66ccff) 22%, transparent); }
+  100% { background: transparent; }
+}
 .fb-hl {
   background: color-mix(in srgb, var(--ui-accent, #66ccff) 45%, transparent) !important;
   color: #fff;
@@ -5381,8 +5406,22 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .crl-radio { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .crl-radiogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 18px; margin-top: 8px; }
 .crl-warn { color: #d8a03d; margin-top: 12px; }
-.crl-danger { color: #d05050; border-color: #d05050; }
-.crl-danger.armed { color: #fff; background: #d05050; }
+/* Danger buttons (crash/hang triggers, resource-exhaustion starts): the
+   hazard-stripe treatment from the risk rating system, red palette */
+.crl-danger {
+  color: #e5534b;
+  border-color: color-mix(in srgb, #e5534b 60%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 5px,
+    color-mix(in srgb, #e5534b 13%, transparent) 5px 10px);
+}
+.crl-danger:hover {
+  color: #ef7169;
+  border-color: #e5534b;
+  background-color: color-mix(in srgb, #e5534b 14%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 5px,
+    color-mix(in srgb, #e5534b 19%, transparent) 5px 10px);
+}
+.crl-danger.armed { color: #fff; background: #d05050; background-image: none; }
 .crl-leak-hot { color: var(--ui-accent); font-weight: 600; }
 .crl-leak-status { margin-top: 8px; min-height: 1.2em; }
 .crl-cli-log { margin-top: 12px; font-size: 12px; }
@@ -5404,12 +5443,12 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .rl-vlabel { font-weight: 600; }
 .rl-state { color: var(--ui-dim, #9aa); }
 .rl-state.err { color: #d05050; }
-.rl-vector { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--ui-border, #3338); border-radius: 10px; }
+.rl-vector { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--ui-border, #3338); border-radius: 10px; }
 .rl-vhead { display: flex; gap: 10px; align-items: center; }
 .rl-vname { font-weight: 600; flex: 1; }
-.rl-vparams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.rl-vparams { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
 .rl-vparams label { display: inline-flex; gap: 6px; align-items: center; color: var(--ui-dim, #9aa); }
-.rl-vmsg { display: block; margin-top: 6px; color: #d05050; min-height: 1em; }
+.rl-vmsg { display: block; margin-top: 2px; color: #d05050; min-height: 1em; }
 .rl-vmsg.rl-dimwarn { color: var(--ui-dim, #9aa); }
 .rl-warnbox { display: flex; gap: 10px; align-items: center; margin-top: 4px;
   padding: 8px 10px; border: 1px solid #d05050; border-radius: 8px;
@@ -5438,15 +5477,23 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
   gap: 8px; align-items: center; padding: 4px 10px; }
 .pt-head { color: var(--ui-dim, #9aa); font-size: 12px; }
 .pt-row { border: 1px solid var(--ui-border, #3338); border-radius: 6px;
-  transition: border-color 150ms ease; }
+  transition: border-color 150ms ease, background-color 120ms ease-out; }
+.pt-row:hover { background: var(--wui-control-fill-secondary, rgba(255,255,255,.08));
+  border-color: color-mix(in srgb, var(--ui-accent, #66ccff) 40%, var(--ui-border, #3338)); }
 .pt-row[data-leak="1"] { border-color: #d05050; }
+.pt-row[data-leak="1"]:hover { border-color: #d05050;
+  background: color-mix(in srgb, #d05050 10%, transparent); }
 .pt-delta.up { color: #d05050; }
 .pt-delta.down { color: #3fa663; }
 
 /* ---- section pivot tabs (WinUI pivot replacing accordion groups) ---- */
 .sec-tabbar { margin: 2px 0 14px; border-bottom: 1px solid var(--wui-card-stroke, rgba(255,255,255,.07)); }
 .sec-tabbar button { font-size: 14px; font-weight: 600; padding: 8px 16px; }
-.sec-tab .sync-sec-head { display: none; }
+/* Heads kept alive by sectionTabs (they carry buttons or live readouts):
+   the toggle title is redundant with the pivot tab, the rest stays.
+   Empty heads are hidden inline by kit.js. */
+.sync-sec-head.sec-head-kept { cursor: default; margin-bottom: 10px; }
+.sec-head-kept .sync-chevron, .sec-head-kept h2 { display: none; }
 /* body stays .open for expansion, but the accordion 180ms expand transition
    is suppressed so the tab swap reads as one motion (fade-up below) */
 .sec-tab .sync-sec-body { transition: none; opacity: 1; }

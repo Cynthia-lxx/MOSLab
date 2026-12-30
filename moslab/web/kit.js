@@ -226,7 +226,14 @@ export function sectionTabs(root, { afterSwitch = null, mount = null, mountMode 
     b._sec = sec;
     b.addEventListener("click", () => show(sec));
     bar.appendChild(b);
-    sec.querySelector(".sync-sec-head").style.display = "none";
+    /* Pivot mode hides the toggle title, but a head that carries live
+       controls or readouts (buttons, JS-updated spans) must stay visible —
+       hiding it wholesale used to orphan actions like the scheduling
+       Sample button after the accordion-to-pivot conversion */
+    const head = sec.querySelector(".sync-sec-head");
+    const hasLive = [...head.children].some((c) => c.tagName === "BUTTON" || c.id);
+    if (hasLive) head.classList.add("sec-head-kept");
+    else head.style.display = "none";
     sec.classList.add("sec-tab");
   });
   const host = mount ? root.querySelector(mount) : root;

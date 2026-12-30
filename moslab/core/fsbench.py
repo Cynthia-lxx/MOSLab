@@ -463,6 +463,15 @@ IO_PROFILES = {
 }
 
 _IO_SESSIONS: dict = {}
+_IO_PROGRESS: dict = {}   # session -> {done,total,profile,direction,warmup,round}
+
+
+def io_progress(session: str) -> dict:
+    """Live progress of the running measurement phase (done/total ops).
+    An absent entry means no phase is in flight right now."""
+    p = _IO_PROGRESS.get(session)
+    return {"session": session, **p} if p else {"session": session,
+                                                "done": 0, "total": 0}
 
 
 class _OVERLAPPED(ctypes.Structure):
@@ -544,7 +553,8 @@ def _io_offsets(pattern: str, filesize: int, block: int, threads: int,
 
 
 def _io_phase(handle: int, offsets: list, block: int, queue: int, write: bool,
-              random_data: bool, buffer_base: int, t0: float) -> dict:
+              random_data: bool, buffer_base: int, t0: float,
+              progress: dict | None = None) -> dict:
     """One thread's pass over its offset list with `queue` requests in flight.
     Latency = per-request submit-to-completion QPC delta (queue wait included,
     the same accounting diskspd reports)."""
@@ -587,6 +597,10 @@ def _io_phase(handle: int, offsets: list, block: int, queue: int, write: bool,
                     raise MoslabError("io_failed", "The scratch file operation failed",
                                       {"win32": _win_err(), "offset": off, "write": write})
                 lat_us.append((perf() - submits[j]) * 1_000_000)
+            if progress is not None:
+                progress["done"] += len(batch)   # GIL-atomic int bump, pollable
+        if progress is not None:
+            progress["done"] = progress["total"]
     finally:
         for ev in events:
             kernel32.CloseHandle(ev)
@@ -703,15 +717,27 @@ def io_run(session: str, profile: str = "seq1m-q1t1", direction: str = "read",
     per_thread = _io_offsets(pattern, filesize, block, threads, seed)
     random_data = sess["write_mode"] == "random"
 
-    slab_base = _iok32.VirtualAlloc(None, queue * block, MEM_COMMIT_RESERVE, PAGE_READWRITE)
-    if not slab_base:
-        raise MoslabError("io_failed", "The scratch buffer cannot be allocated", {})
     t0 = time.perf_counter()
     results: list = []
 
+    # pollable per-phase progress (done/total ops) so multi-minute phases on
+    # slow devices (4K random on a HDD) report x/x instead of hanging silently
+    progress = {"done": 0, "total": sum(len(o) for o in per_thread),
+                "profile": profile, "direction": direction,
+                "warmup": bool(warmup), "round": round_index}
+    _IO_PROGRESS[session] = progress
+
     def worker(handle: int, offs: list) -> None:
-        results.append(_io_phase(handle, offs, block, queue, direction == "write",
-                                 random_data, slab_base, t0))
+        slab = _iok32.VirtualAlloc(None, queue * block, MEM_COMMIT_RESERVE,
+                                   PAGE_READWRITE)
+        if not slab:
+            raise MoslabError("io_failed", "The scratch buffer cannot be allocated", {})
+        try:
+            results.append(_io_phase(handle, offs, block, queue,
+                                     direction == "write", random_data, slab, t0,
+                                     progress))
+        finally:
+            _iok32.VirtualFree(wt.HANDLE(slab), 0, MEM_RELEASE)
 
     handles = []
     try:
@@ -727,7 +753,7 @@ def io_run(session: str, profile: str = "seq1m-q1t1", direction: str = "read",
     finally:
         for h in handles:
             kernel32.CloseHandle(wt.HANDLE(h))
-        _iok32.VirtualFree(wt.HANDLE(slab_base), 0, MEM_RELEASE)
+        _IO_PROGRESS.pop(session, None)
 
     wall_ms = max((r["wall_ms"] for r in results), default=0.0)
     lat = [v for r in results for v in r["lat_us"]]

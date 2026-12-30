@@ -18,6 +18,7 @@ import { installInspector } from "../inspector.js";
 import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
+import { appear } from "../kit.js";
 import "../vendor/components/ui-spinner/ui-spinner.js";
 import { esc, modBase } from "../kit.js";
 
@@ -314,13 +315,28 @@ export async function mount(el) {
   }
 
   /* ---- Data loading ---- */
+  let wrapRevealed = false;
+  /* Skeleton placeholder: the quick panel paints at its near-final height
+     immediately, so the real rows fading in replace a shimmer instead of
+     an empty strip suddenly expanding */
+  function showQuickSkeleton() {
+    statsEl.innerHTML = Array.from({ length: 6 }, () =>
+      `<div class="kv-row"><span class="k wsv-sk"></span><span class="v"><b class="wsv-sk wsv-sk-val"></b></span></div>`).join("");
+    splitEl.innerHTML = `<div class="wsv-split-bar wsv-sk"></div>`;
+    histEl.innerHTML = "";
+  }
   function loadOverview(reset = true) {
     if (!targetPid) return;
-    wrapEl.style.display = "";
+    if (!wrapRevealed || reset) showQuickSkeleton();
+    if (!wrapRevealed) {
+      wrapEl.style.display = "";
+      wrapRevealed = true;
+    }
     loadingEl.style.display = "none";
     if (reset) assembleOnce(wrapEl, ":scope > *");
     apiGet(`/api/mm/wsview/overview?pid=${targetPid}`).then((o) => {
       renderOverview(o);
+      appear(statsEl);
       if (!deepData) {
         apiGet(`/api/mm/wsview/status?pid=${targetPid}`).then((st) => {
           if (st.cached) {

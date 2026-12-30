@@ -319,6 +319,13 @@ def post_bench_io_run(body: _BenchRunBody):
                           round_index=body.round_index)
 
 
+@router.get("/bench/io/progress")
+def get_bench_io_progress(session: str = Query(...)):
+    """Live phase progress (done/total ops); polled while a run call is
+    in flight so multi-minute phases on slow devices report x/x."""
+    return fsbench.io_progress(session)
+
+
 @router.post("/bench/io/cleanup")
 def post_bench_io_cleanup(body: _BenchCleanupBody):
     return fsbench.io_cleanup(body.session)

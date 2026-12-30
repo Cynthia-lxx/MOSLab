@@ -292,9 +292,16 @@ export async function mount(el) {
       for (let i = 0; i < 16; i++) {
         const off = r * 16 + i;
         if (off >= b.length) break;
-        const fld = fields.find((f) => off >= f.off && off < f.off + f.len);
+        const fldIdx = fields.findIndex((f) => off >= f.off && off < f.off + f.len);
+        const fld = fldIdx >= 0 ? fields[fldIdx] : null;
         const dim = b[off] === 0 ? " z" : "";
-        hexCells.push(`<span class="ft-hexb fb-hb${dim} ${fld ? "f-" + clsOf(fld.name) : ""}" data-o="${off}" data-inspect="n:${b[off]}"
+        /* contiguous same-field bytes connect into one tint band:
+           no rounded corners / canceled spaces inside a segment */
+        const segCls = fldIdx >= 0
+          ? (off === fld.off ? " fb-seg-s"
+            : off === fld.off + fld.len - 1 ? " fb-seg-e" : " fb-seg-m")
+          : "";
+        hexCells.push(`<span class="ft-hexb fb-hb${dim} ${fld ? "f-" + clsOf(fld.name) : ""}${segCls}" data-o="${off}"${fldIdx >= 0 ? ` data-fi="${fldIdx}"` : ""} data-inspect="n:${b[off]}"
           title="${fld ? esc(translate(fld.name)) + " = " + esc(String(fld.value)) : ""}">${b[off].toString(16).toUpperCase().padStart(2, "0")}</span>`);
         if (i === 7) hexCells.push(" ");
         const ch = b[off] >= 32 && b[off] < 127 ? String.fromCharCode(b[off]) : ".";
@@ -336,6 +343,33 @@ export async function mount(el) {
           out.querySelector(`.fb-hb[data-o="${o}"]`)?.classList.add("fb-hl");
         }
       });
+    });
+    /* reverse direction: hovering a byte lights up its whole tint segment,
+       clicking it jumps to the field row below (value + note live there) */
+    const hexWrap = out.querySelector(".fb-hexwrap");
+    if (!hexWrap) return;
+    const segBytes = (fi) => hexWrap.querySelectorAll(`.fb-hb[data-fi="${fi}"]`);
+    hexWrap.addEventListener("mouseover", (e) => {
+      const t = e.target.closest(".fb-hb[data-fi]");
+      hexWrap.querySelectorAll(".fb-seg-hl").forEach((n) => n.classList.remove("fb-seg-hl"));
+      if (t) segBytes(t.dataset.fi).forEach((n) => n.classList.add("fb-seg-hl"));
+    });
+    hexWrap.addEventListener("mouseout", (e) => {
+      if (e.target.closest(".fb-hb[data-fi]")) {
+        hexWrap.querySelectorAll(".fb-seg-hl").forEach((n) => n.classList.remove("fb-seg-hl"));
+      }
+    });
+    hexWrap.addEventListener("click", (e) => {
+      const t = e.target.closest(".fb-hb[data-fi]");
+      if (!t) return;
+      e.stopPropagation();   /* the number inspector would otherwise take this click */
+      const f = fields[Number(t.dataset.fi)];
+      const row = out.querySelector(`.fb-field[data-off="${f.off}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: "center", behavior: "smooth" });
+      row.classList.remove("fb-row-flash");
+      void row.offsetWidth;
+      row.classList.add("fb-row-flash");
     });
   }
   $("fb-boot-go").addEventListener("click", async () => {
@@ -468,16 +502,32 @@ export async function mount(el) {
           const dWord = d === "read" ? translate("读") : translate("写");
           const key = `${pid}:${d}`;
           const row = mkRow(key, `${meta.label} ${dWord}`);
+          const tx = row.querySelector(".tx");
+          const label = `${meta.label} ${dWord}`;
+          let roundNow = 0;
+          /* live x/x ops progress while the blocking run call is in flight
+             (multi-minute phases on slow devices no longer hang silently) */
+          const poll = setInterval(async () => {
+            try {
+              const pr = await apiGet(
+                `/api/fs/bench/io/progress?session=${encodeURIComponent(session)}`);
+              if (!pr || !pr.total) return;
+              const rTxt = roundNow ? `${roundNow}/${rounds} · ` : "";
+              tx.textContent = `${label} ${rTxt}${pr.done}/${pr.total}`;
+            } catch { /* transient poll failure, retry on the next tick */ }
+          }, 700);
           try {
             await apiPost("/api/fs/bench/io/run",
               { session, profile: pid, direction: d, warmup: true, round_index: 0 });
             let last = null;
             for (let r = 1; r <= rounds; r++) {
               if (ioAbort) throw new Error("aborted");
-              row.querySelector(".tx").textContent = `${meta.label} ${dWord} ${r}/${rounds}`;
+              roundNow = r;
+              tx.textContent = `${label} ${r}/${rounds}`;
               last = await apiPost("/api/fs/bench/io/run",
                 { session, profile: pid, direction: d, warmup: false, round_index: r });
               results.push(last);
+              roundNow = 0;
               if (r < rounds && gapS > 0) await sleep(gapS * 1000);
             }
             finishRow(row, "✓", `${meta.label} ${dWord} · ${fmtMbps(last.mbps)}`
@@ -486,6 +536,8 @@ export async function mount(el) {
             finishRow(row, ioAbort ? "‖" : "✕",
               ioAbort ? `${meta.label} ${dWord} · ${translate("已中止")}` : `${meta.label} ${dWord} · ${errText(e, errKindText)}`);
             if (ioAbort) throw e;
+          } finally {
+            clearInterval(poll);
           }
         }
       }
