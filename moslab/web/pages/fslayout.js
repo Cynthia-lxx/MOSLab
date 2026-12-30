@@ -21,7 +21,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { icon } from "../icons.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { esc, mulberry32, wireExclusive } from "../kit.js";
+import { esc, mulberry32, sectionTabs } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 const MAX_OPS = 100000;
@@ -1317,9 +1317,9 @@ export async function mount(el) {
   offIn.addEventListener("keydown", (e) => { if (e.key === "Enter") doWalk(); });
   renderMaxFile();
 
-  /* ---- exclusive accordion ---- */
+  /* ---- section pivot tabs (exclusive accordion replaced by WinUI pivot) ---- */
   const sections = { five: $("#fl-sec-five"), lfs: $("#fl-sec-lfs"), inode: $("#fl-sec-inode") };
-  wireExclusive(el, sections);
+  sectionTabs(el, { mount: ".wlb-wrap" });
 
   /* ---- mount ---- */
   wrapEl.style.display = "";

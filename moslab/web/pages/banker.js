@@ -14,7 +14,7 @@
  *   deadlocked set afterwards.
  */
 import { t as translate } from "../i18n.js";
-import { esc, wireToggle } from "../kit.js";
+import { esc, sectionTabs } from "../kit.js";
 
 const CELL = 26;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -460,9 +460,7 @@ export async function mount(el) {
     </div>`;
   const cards = el.querySelector("#bk-cards");
 
-  function registerSection(sec) {
-    wireToggle(sec);
-  }
+  function registerSection(sec) { /* pivot tabs handled once after all sections exist */ }
   function makeSection(id, name, title, open) {
     const sec = document.createElement("section");
     sec.className = "sync-sec" + (open ? " open" : "");
@@ -485,4 +483,5 @@ export async function mount(el) {
   region1(makeSection("bk-sec-traj", "traj", translate("资源轨迹图"), true));
   region2(makeSection("bk-sec-single", "single", translate("单资源银行家"), true));
   region3(makeSection("bk-sec-multi", "multi", translate("多资源银行家与检测对照"), true));
+  sectionTabs(cards);   /* WinUI pivot: accordion sections become tabs */
 }

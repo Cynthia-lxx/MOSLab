@@ -19,7 +19,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { createProcPicker } from "../procPicker.js";
-import { errText, esc, wireToggle } from "../kit.js";
+import { errText, esc, sectionTabs } from "../kit.js";
 
 const SCENES = [
   { key: "mutex", label: "互斥体", desc: "两线程两把命名互斥体" },
@@ -76,9 +76,7 @@ export async function mount(el) {
   const cards = el.querySelector("#dl-cards");
   const sel = { scene: "mutex", order: "reverse", delay: 300 };
 
-  function registerSection(sec) {
-    wireToggle(sec);
-  }
+  function registerSection(sec) { /* pivot tabs handled once after all sections exist */ }
 
   function makeSection(id, name, title, meta, open) {
     const sec = document.createElement("section");
@@ -677,6 +675,7 @@ export async function mount(el) {
     <div id="dl-wer" class="dl-fade"></div>`;
   const werBox = body6.querySelector("#dl-wer");
   const werCount = body6.querySelector("#dl-wer-count");
+  sectionTabs(cards);   /* WinUI pivot: accordion sections become tabs */
 
   const WER_TYPE_BADGE = {
     hang: ["iv-k-port", "挂起"],
