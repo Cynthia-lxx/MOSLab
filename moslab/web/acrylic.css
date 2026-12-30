@@ -54,18 +54,17 @@ body::before {
     linear-gradient(160deg, #232329, #17171a);
   background-size: cover, auto, auto, auto;
   background-position: center, center, center, center;
-  /* Windows-sampled calibration v2: system acrylic reads as a clean neutral
-     dark (rgb(32,32,32) flat when inactive) — level the wallpaper hard
-     (desaturate + lift blacks + compress contrast) so no muddy streaks
-     survive, only a faint breathing of light */
-  filter: blur(90px) saturate(.55) brightness(.62) contrast(.8);
+  /* teacher-calibrated v5: keep the wallpaper structure and chroma (no
+     contrast/saturation leveling — v4 erased it) and go DARKER overall:
+     pass-through luminance lands ~10 points below the v3 sample */
+  filter: blur(90px) saturate(1.05) brightness(.5);
 }
 
 /* ---------- window base: official acrylic tint over the blurred backdrop --
-   88% #202020: one percent of wallpaper breathing, system-title-bar clean */
+   84% #1b1b1b: wallpaper stays visible as structure, surface sits darker */
 
 #app {
-  background-color: color-mix(in srgb, #202020 88%, transparent);
+  background-color: color-mix(in srgb, #1b1b1b 84%, transparent);
   background-image: var(--acrylic-noise);
 }
 

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from moslab import __version__
+from moslab.core import userdb
 from moslab.core.elevate import is_admin, spawn_elevated
 from moslab.core.errors import MoslabError
 
@@ -96,3 +97,20 @@ def wallpaper(request: "Request"):
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
     return FileResponse(path, headers={"ETag": etag, "Cache-Control": "no-cache"})
+
+
+class _UsageBody(BaseModel):
+    route: str
+
+
+@router.post("/usage")
+def post_usage(body: _UsageBody) -> dict:
+    """Record one page navigation (quick-start tile frequency source)."""
+    return userdb.record_page_usage(body.route)
+
+
+@router.get("/usage/top")
+def get_usage_top(limit: int = 8) -> dict:
+    """Most-visited pages; the home screen turns this into frequency-ordered
+    tiles once the total crosses its familiarity threshold."""
+    return userdb.top_page_usage(limit)

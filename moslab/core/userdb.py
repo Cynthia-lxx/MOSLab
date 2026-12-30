@@ -247,3 +247,48 @@ def delete_archive(aid: int) -> None:
         c.commit()
         if cur.rowcount == 0:
             raise MoslabError("not_found", f"archive {aid} does not exist")
+
+# ---------------------------------------------------------------- page usage
+# Quick-start tile personalization: count page navigations, and once enough
+# usage has accumulated the home screen reorders its tiles by frequency.
+
+def _usage_conn() -> None:
+    _conn().execute(
+        """
+        CREATE TABLE IF NOT EXISTS page_usage (
+            route TEXT PRIMARY KEY,
+            count INTEGER NOT NULL,
+            last_at REAL NOT NULL
+        );
+        """
+    )
+
+
+def record_page_usage(route: str) -> dict:
+    """Bump the navigation counter of one page (fire-and-forget from the SPA)."""
+    route = (route or "").strip().lower()
+    if not route or not route.replace("-", "").replace("_", "").isalnum():
+        return {"ok": False}
+    now = time.time()
+    with _LOCK:
+        _usage_conn()
+        _conn().execute(
+            "INSERT INTO page_usage(route, count, last_at) VALUES(?, 1, ?) "
+            "ON CONFLICT(route) DO UPDATE SET count = count + 1, last_at = excluded.last_at",
+            (route, now))
+        _conn().commit()
+    return {"ok": True}
+
+
+def top_page_usage(limit: int = 8) -> dict:
+    """Most-visited pages plus the grand total (the frontend switches its
+    initial tile set to frequency order only after enough usage accumulated)."""
+    limit = max(1, min(int(limit), 32))
+    with _LOCK:
+        _usage_conn()
+        rows = _conn().execute(
+            "SELECT route, count FROM page_usage ORDER BY count DESC LIMIT ?",
+            (limit,)).fetchall()
+        total = _conn().execute("SELECT COALESCE(SUM(count), 0) FROM page_usage").fetchone()[0]
+    return {"routes": [{"route": r["route"], "count": r["count"]} for r in rows],
+            "total": int(total)}

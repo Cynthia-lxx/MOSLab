@@ -11,7 +11,7 @@
  *   registered under the same convention once implemented.
  */
 
-import { apiGet } from "./api.js";
+import { apiGet, apiPost } from "./api.js";
 import { boot } from "./boot.js";
 import { register, render, start } from "./router.js";
 import { applyDom, getLang, setLang } from "./i18n.js";
@@ -127,6 +127,17 @@ applyTheme(document.documentElement.dataset.theme || "blue");  // seed accent la
 document.documentElement.dataset.windowActive = "1";
 window.addEventListener("focus", () => { document.documentElement.dataset.windowActive = "1"; });
 window.addEventListener("blur", () => { document.documentElement.dataset.windowActive = "0"; });
+
+/* Page usage recording: one bump per actual route change (consecutive visits
+   to the same page and the start screen don't count), feeding the home
+   screen's frequency-ordered quick-start tiles */
+let lastUsageRoute = "home";
+window.addEventListener("hashchange", () => {
+  const route = location.hash.replace(/^#\/?/, "").split("/")[0].split("?")[0].toLowerCase() || "home";
+  if (route === lastUsageRoute || route === "home") return;
+  lastUsageRoute = route;
+  apiPost("/api/system/usage", { route }).catch(() => { /* usage is best-effort */ });
+});
 initSidebarControls();
 initAdminButton();   // sidebar 管理员 chip (UAC restart), hidden when already admin
 boot.stage();        // (2) UI skeleton ready
