@@ -30,24 +30,40 @@
   --acrylic-fallback: #f9f9f9;
 }
 
-/* ---------- window base: Mica-like, painted straight on #app ----------
-   Glow lobes echo the accent hue, brightest toward the top-right brand
-   corner, fading to neutral toward the center/bottom (the Win11 wallpaper
-   handFeel without a real wallpaper). Opaque base keeps text contrast. */
+/* body must be transparent or its own opaque background paints ABOVE the
+   negative-z-index backdrop pseudo-element (CSS paint order step 3 > step 2) */
+body { background: transparent; }
 
-#app {
-  background-color: var(--wui-bg-base, #202020);
+/* ---------- wallpaper backdrop: the real desktop wallpaper ----------
+   Served by GET /api/system/wallpaper (SPI_GETDESKWALLPAPER, ETag-cached),
+   blurred hard like the OS compositor does for acrylic; scale(1.12) hides
+   the blur edge bleed. If the endpoint is unavailable the accent lobes
+   painted underneath still carry the base. */
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: -40px;                 /* bleed margin for the scaled blur layer */
+  z-index: -1;
   background-image:
-    var(--acrylic-noise),
+    var(--acrylic-wallpaper, url("/api/system/wallpaper")),
     radial-gradient(1400px 900px at 84% -14%,
       color-mix(in srgb, var(--wui-accent, #60cdff) 19%, transparent), transparent 66%),
     radial-gradient(1200px 850px at -10% 108%,
       color-mix(in srgb, var(--wui-accent, #60cdff) 13%, transparent), transparent 60%),
-    radial-gradient(900px 700px at 6% -10%,
-      color-mix(in srgb, var(--wui-accent, #60cdff) 9%, transparent), transparent 55%),
-    radial-gradient(1500px 950px at 55% 132%,
-      color-mix(in srgb, var(--wui-accent, #60cdff) 7%, transparent), transparent 60%);
-  background-size: 160px 160px, auto, auto, auto, auto, auto;
+    linear-gradient(160deg, #232329, #17171a);
+  background-size: cover, auto, auto, auto;
+  background-position: center, center, center, center;
+  filter: blur(90px) saturate(1.3) brightness(.92);
+}
+
+/* ---------- window base: official acrylic tint over the blurred backdrop --
+   ONE translucent step (62% official #2C2C2C) over a strongly-varied
+   blurred wallpaper reads as acrylic; the source variation survives */
+
+#app {
+  background-color: color-mix(in srgb, var(--acrylic-tint) 62%, transparent);
+  background-image: var(--acrylic-noise);
 }
 
 /* ---------- in-app acrylic: transient surfaces overlapping content ---------- */
@@ -78,6 +94,8 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  body::before { content: none; }
+  #app { background-color: var(--wui-bg-base, #202020); background-image: none; }
   .app-tip, .handoff-menu, .insp-pop, .as-pepanel,
   .search-panel, .fl-logpop, .nav-bulk {
     background-color: var(--acrylic-fallback);
@@ -87,6 +105,8 @@
   }
 }
 
+html[data-transparency="off"] body::before { content: none; }
+html[data-transparency="off"] #app { background-color: var(--wui-bg-base, #202020); background-image: none; }
 html[data-transparency="off"] .app-tip,
 html[data-transparency="off"] .handoff-menu,
 html[data-transparency="off"] .insp-pop,

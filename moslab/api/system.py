@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from moslab import __version__
@@ -67,3 +67,32 @@ def explore(body: ExploreBody) -> dict:
         raise MoslabError("sys_path_missing", "The file does not exist")
     subprocess.Popen(["explorer", f"/select,{path}"])
     return {"ok": True, "path": path}
+
+
+def _wallpaper_path() -> str | None:
+    """Active desktop wallpaper file (SPI_GETDESKWALLPAPER; usually the
+    transcoded copy Windows keeps in %APPDATA%)."""
+    import ctypes
+
+    SPI_GETDESKWALLPAPER = 0x0073
+    buf = ctypes.create_unicode_buffer(520)
+    if not ctypes.windll.user32.SystemParametersInfoW(SPI_GETDESKWALLPAPER, 520, buf, 0):
+        return None
+    return buf.value or None
+
+
+@router.get("/wallpaper")
+def wallpaper(request: "Request"):
+    """Current desktop wallpaper image. The web acrylic layer blurs this as
+    its backdrop, the same source the OS compositor samples. ETag is derived
+    from path+mtime so the browser re-fetches only when the user changes it."""
+    from fastapi.responses import FileResponse
+
+    path = _wallpaper_path()
+    if not path or not os.path.isfile(path):
+        return Response(status_code=404)
+    st = os.stat(path)
+    etag = f'"wp-{st.st_size:x}-{st.st_mtime_ns:x}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+    return FileResponse(path, headers={"ETag": etag, "Cache-Control": "no-cache"})
