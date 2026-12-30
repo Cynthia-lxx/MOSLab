@@ -199,20 +199,10 @@ html, body {
   color: var(--wui-text-primary, #fff);
 }
 
-/* WinUI NavigationView selection indicator: 3x20px accent pill on the item's left edge */
-#nav a.active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 20px;
-  border-radius: 2px;
-  background: var(--wui-accent);
-  transform: translateY(-50%);
-  animation: nav-pill-in calc(160ms * var(--motion-scale, 1)) ease-out;
-}
-@keyframes nav-pill-in { from { height: 0; } }
+/* Active item's selection indicator: owned by motion.css (scaleY spring bar,
+   left-flush, vertically centered). No duplicate pill here — a second rule
+   half-merging with it left the bar floating (top:50% without its centering
+   transform, hanging below the row). */
 
 #nav a.active .ico { color: var(--ui-accent); }
 
@@ -2424,14 +2414,14 @@ html, body {
   transition: grid-template-rows 240ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
 }
 #nav .nav-item.open .nav-sub { grid-template-rows: 1fr; }
-#nav .nav-sub-inner { overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding-left: 14px; }
+#nav .nav-sub-inner { overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
 
 /* Child items: left vertical rail + indent */
-#nav .nav-sub a { position: relative; padding-left: 10px; font-weight: 500; font-size: 13px; }
+#nav .nav-sub a { position: relative; padding-left: 24px; font-weight: 500; font-size: 13px; }
 #nav .nav-sub a::after {
   content: '';
   position: absolute;
-  left: -7px; top: 22%; bottom: 22%;
+  left: 7px; top: 22%; bottom: 22%;
   width: 1px;
   background: var(--ui-border, #222);
 }
@@ -5463,6 +5453,6 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sec-tab .sync-sec-inner { padding-top: 0; }
 .sec-swap-in { animation: sec-swap-in calc(160ms * var(--motion-scale, 1)) ease-out; }
 @keyframes sec-swap-in { from { opacity: 0; transform: translateY(5px); } }
-/* sub items sit 14px in (nav-sub-inner indent): pull their pill back to the
-   pane edge so the selection indicator aligns across all nav levels */
-#nav .nav-sub a.active::before { left: -14px; }
+/* sub rows are full-bleed now (highlight + indicator snap to the pane edge
+   like top-level items; text keeps its indent via padding-left) — the old
+   duplicate pill system and its pull-back override are gone */
