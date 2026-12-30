@@ -54,23 +54,33 @@ body::before {
     linear-gradient(160deg, #232329, #17171a);
   background-size: cover, auto, auto, auto;
   background-position: center, center, center, center;
-  /* Windows-sampled calibration: DesktopAcrylic dark reads ~rgb(38,30,27) over
-     a bright wallpaper — the backdrop is darkened hard, only its large-scale
-     luminance and hue survive the tint */
-  filter: blur(90px) saturate(1.1) brightness(.5);
+  /* Windows-sampled calibration v2: system acrylic reads as a clean neutral
+     dark (rgb(32,32,32) flat when inactive) — level the wallpaper hard
+     (desaturate + lift blacks + compress contrast) so no muddy streaks
+     survive, only a faint breathing of light */
+  filter: blur(90px) saturate(.55) brightness(.62) contrast(.8);
 }
 
 /* ---------- window base: official acrylic tint over the blurred backdrop --
-   one translucent step, 82% #202020: strong enough to keep the surface dark
-   like the system title bar, loose enough for wallpaper hue to bleed through */
+   88% #202020: one percent of wallpaper breathing, system-title-bar clean */
 
 #app {
-  background-color: color-mix(in srgb, #202020 82%, transparent);
+  background-color: color-mix(in srgb, #202020 88%, transparent);
   background-image: var(--acrylic-noise);
 }
 
 [data-theme-mode="light"] #app {
-  background-color: color-mix(in srgb, #f3f3f3 82%, transparent);
+  background-color: color-mix(in srgb, #f3f3f3 88%, transparent);
+}
+
+/* system behavior: an inactive window falls back to the solid color
+   (background acrylic loses translucency on deactivation) — follow focus */
+body::before { transition: opacity calc(180ms * var(--motion-scale, 1)) ease; }
+html[data-window-active="0"] body::before { opacity: 0; }
+html[data-window-active="0"] #app {
+  background-color: var(--wui-bg-base, #202020);
+  background-image: none;
+  transition: background-color calc(180ms * var(--motion-scale, 1)) ease-out;
 }
 
 /* ---------- in-app acrylic: transient surfaces overlapping content ---------- */

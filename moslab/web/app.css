@@ -2032,8 +2032,31 @@ html, body {
   position: absolute; inset: -30%; pointer-events: none;
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--ui-accent) 10%, transparent), transparent 55%);
 }
-.home-slogan { font-size: 46px; font-weight: 800; letter-spacing: 0.01em; color: var(--ui-text, #eee); }
-.home-sub { font-size: 14px; color: var(--ui-text-muted, #888); }
+.home-brand {
+  font-size: 22px; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--wui-text-primary, #fff);
+}
+.home-quick {
+  display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: 10px; margin-top: 12px; max-width: 680px;
+}
+.home-tile {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border-radius: 6px;
+  background: var(--wui-card-bg, rgba(255,255,255,.0512));
+  border: 1px solid var(--wui-card-stroke, rgba(255,255,255,.0698));
+  color: var(--ui-text, #ddd); text-decoration: none; font-size: 13px;
+  transition: background calc(120ms * var(--motion-scale, 1)) ease-out,
+              border-color calc(120ms * var(--motion-scale, 1)) ease-out,
+              transform calc(120ms * var(--motion-scale, 1)) ease-out;
+}
+.home-tile .ico { display: inline-flex; color: var(--ui-accent, #66ccff); }
+.home-tile .ico svg { width: 17px; height: 17px; display: block; }
+.home-tile:hover {
+  background: var(--wui-control-fill-secondary, rgba(255,255,255,.08));
+  border-color: color-mix(in srgb, var(--ui-accent, #66ccff) 45%, transparent);
+  transform: translateY(-1px);
+}
 
 /* ---------- home ---------- */
 

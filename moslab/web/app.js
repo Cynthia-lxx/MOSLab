@@ -121,6 +121,12 @@ installSearch();
 
 applyDom();
 applyTheme(document.documentElement.dataset.theme || "blue");  // seed accent ladder for the restored hue
+
+/* Window activation mirror: system acrylic falls back to the solid color when
+   the window deactivates (title-bar behavior the web base must follow) */
+document.documentElement.dataset.windowActive = "1";
+window.addEventListener("focus", () => { document.documentElement.dataset.windowActive = "1"; });
+window.addEventListener("blur", () => { document.documentElement.dataset.windowActive = "0"; });
 initSidebarControls();
 initAdminButton();   // sidebar 管理员 chip (UAC restart), hidden when already admin
 boot.stage();        // (2) UI skeleton ready
