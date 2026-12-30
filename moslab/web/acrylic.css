@@ -1,17 +1,16 @@
 /*!
  * MOSLab acrylic material layer
  * ------------------------------------------------------------------
- * Recreates the WinUI 3 material hierarchy over the wall-clock of the
- * vendored winui3 token set (loaded after app.css / motion.css).
+ * Recreates the WinUI 3 material hierarchy on top of the vendored
+ * winui3 token set (loaded after app.css / motion.css).
  *
- *   wallpaper   body::before  accent-tinted soft gradients + grain
- *               (gradients are already smooth, so the base never
- *               needs a full-viewport backdrop-filter)
- *   base        #app          Mica-like: high-alpha tint + grain,
- *               NavigationView pane stays transparent on top of it
+ *   base        #app          Mica-like: base color painted with
+ *               accent-tinted glow lobes + grain, straight (no
+ *               translucency chain — every percent of glow alpha is
+ *               exactly what renders, nothing is lost to transmission)
  *   acrylic     transient surfaces that overlap real content:
  *               backdrop-filter blur + saturate, official tint
- *               #2C2C2C @ 55% (dark) / #FCFCFC @ 55% (light), grain
+ *               #2C2C2C @ 45% (dark) / #FCFCFC (light), grain
  *
  * Fallbacks (official fallback colors): prefers-reduced-transparency,
  * html[data-transparency="off"], or no backdrop-filter support.
@@ -21,7 +20,7 @@
 :root {
   /* desaturated fractal noise, alpha baked into the rect (usable as a
      plain background-image layer above background-color, below content) */
-  --acrylic-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  --acrylic-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
   --acrylic-tint: #2c2c2c;        /* official dark in-app acrylic tint */
   --acrylic-fallback: #2c2c2c;    /* official dark fallback color */
 }
@@ -31,45 +30,24 @@
   --acrylic-fallback: #f9f9f9;
 }
 
-/* body background must be transparent so the wallpaper shows through;
-   html keeps the solid base color as a deep fallback */
-body { background: transparent; }
-
-/* ---------- wallpaper layer (body::before) ---------- */
-
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background:
-    var(--acrylic-noise),
-    radial-gradient(1100px 700px at 82% -12%,
-      color-mix(in srgb, var(--wui-accent, #60cdff) 15%, transparent), transparent 62%),
-    radial-gradient(900px 650px at -8% 105%,
-      color-mix(in srgb, var(--wui-accent, #60cdff) 9%, transparent), transparent 58%),
-    radial-gradient(1400px 900px at 50% 130%,
-      color-mix(in srgb, var(--wui-accent, #60cdff) 6%, transparent), transparent 60%),
-    linear-gradient(160deg, #1c1c1f, #151517);
-  background-size: 160px 160px, auto, auto, auto, auto;
-}
-
-[data-theme-mode="light"] body::before {
-  background:
-    var(--acrylic-noise),
-    radial-gradient(1100px 700px at 82% -12%,
-      color-mix(in srgb, var(--wui-accent, #005fb8) 12%, transparent), transparent 62%),
-    radial-gradient(900px 650px at -8% 105%,
-      color-mix(in srgb, var(--wui-accent, #005fb8) 8%, transparent), transparent 58%),
-    linear-gradient(160deg, #f6f6f8, #ececef);
-  background-size: 160px 160px, auto, auto, auto;
-}
-
-/* ---------- window base: Mica-like (high-alpha tint + grain) ---------- */
+/* ---------- window base: Mica-like, painted straight on #app ----------
+   Glow lobes echo the accent hue, brightest toward the top-right brand
+   corner, fading to neutral toward the center/bottom (the Win11 wallpaper
+   handFeel without a real wallpaper). Opaque base keeps text contrast. */
 
 #app {
-  background-color: color-mix(in srgb, var(--wui-bg-base, #202020) 92%, transparent);
-  background-image: var(--acrylic-noise);
+  background-color: var(--wui-bg-base, #202020);
+  background-image:
+    var(--acrylic-noise),
+    radial-gradient(1400px 900px at 84% -14%,
+      color-mix(in srgb, var(--wui-accent, #60cdff) 19%, transparent), transparent 66%),
+    radial-gradient(1200px 850px at -10% 108%,
+      color-mix(in srgb, var(--wui-accent, #60cdff) 13%, transparent), transparent 60%),
+    radial-gradient(900px 700px at 6% -10%,
+      color-mix(in srgb, var(--wui-accent, #60cdff) 9%, transparent), transparent 55%),
+    radial-gradient(1500px 950px at 55% 132%,
+      color-mix(in srgb, var(--wui-accent, #60cdff) 7%, transparent), transparent 60%);
+  background-size: 160px 160px, auto, auto, auto, auto, auto;
 }
 
 /* ---------- in-app acrylic: transient surfaces overlapping content ---------- */
@@ -81,14 +59,11 @@ body::before {
 .search-panel,
 .fl-logpop,
 .nav-bulk {
-  background-color: color-mix(in srgb, var(--acrylic-tint) 55%, transparent);
+  background-color: color-mix(in srgb, var(--acrylic-tint) 45%, transparent);
   background-image: var(--acrylic-noise);
   -webkit-backdrop-filter: blur(30px) saturate(125%);
   backdrop-filter: blur(30px) saturate(125%);
 }
-
-/* keep the existing theme-transition rule from app.css working with the
-   new tinted backgrounds (transition declared there covers these already) */
 
 /* ---------- fallbacks: solid colors, no filter ---------- */
 
@@ -103,10 +78,6 @@ body::before {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  #app { background-color: var(--wui-bg-base, #202020); }
-  body::before {
-    background: linear-gradient(160deg, #1c1c1f, #151517);
-  }
   .app-tip, .handoff-menu, .insp-pop, .as-pepanel,
   .search-panel, .fl-logpop, .nav-bulk {
     background-color: var(--acrylic-fallback);
@@ -116,11 +87,6 @@ body::before {
   }
 }
 
-html[data-transparency="off"] body::before {
-  background: linear-gradient(160deg, #1c1c1f, #151517);
-}
-
-html[data-transparency="off"] #app { background-color: var(--wui-bg-base, #202020); }
 html[data-transparency="off"] .app-tip,
 html[data-transparency="off"] .handoff-menu,
 html[data-transparency="off"] .insp-pop,
