@@ -21,7 +21,7 @@ import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 import { assembleOnce } from "../motion.js";
-import { accordion, errText, esc, fmtBytesNA, fmtInt } from "../kit.js";
+import { errText, esc, fmtBytesNA, fmtInt, sectionTabs } from "../kit.js";
 
 const errKindText = {
   unsupported_fs: "此文件系统没有可剖析的 BPB 布局",
@@ -216,9 +216,7 @@ export async function mount(el) {
     volumes: $("fb-sec-volumes"), boot: $("fb-sec-boot"), io: $("fb-sec-io"),
     slack: $("fb-sec-slack"), extents: $("fb-sec-extents"),
   };
-  const acc = accordion(el, sections, { prefix: "fb-sec-", mount: ".fb-wrap" });
-  const applyAccordion = acc.apply;
-  acc.wireAll();
+  sectionTabs(el, { mount: ".fb-wrap" });
   /* ---- path row: handoff payload follows the live input ---- */
   function syncSend() {
     $("fb-send").dataset.send = JSON.stringify({ type: "path", payload: { path: pathInput.value.trim() } });
@@ -605,6 +603,5 @@ export async function mount(el) {
   seedOut("io");
   seedOut("slack");
   seedOut("ext");
-  applyAccordion();
   assembleOnce(el.querySelector(".fb-wrap"), ":scope > .fa-row, :scope > #fb-cards > *");
 }

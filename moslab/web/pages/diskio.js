@@ -20,7 +20,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-import { accordion, errText, esc, fmtBytesNA } from "../kit.js";
+import { errText, esc, fmtBytesNA, sectionTabs } from "../kit.js";
 
 const errKindText = {
   access_denied: "管理员权限不可用，功能受限",
@@ -168,11 +168,9 @@ export async function mount(el) {
 
   let driveItems = [];
 
-  /* ---- smart accordion (iodev behavior) ---- */
+  /* ---- section pivot tabs (WinUI pivot replaces the smart accordion) ---- */
   const sections = { drives: $("dk-sec-drives"), health: $("dk-sec-health"), write: $("dk-sec-write") };
-  const acc = accordion(el, sections, { prefix: "dk-sec-", mount: ".dk-wrap" });
-  const applyAccordion = acc.apply;
-  acc.wireAll();
+  sectionTabs(el, { mount: ".dk-wrap" });
 
   /* ---- physical drives ---- */
   function renderDrives() {
@@ -474,5 +472,4 @@ export async function mount(el) {
   /* boot: the drives layer is milliseconds-cheap; health and the write run
      wait for their explicit buttons */
   loadDrives();
-  applyAccordion();
 }

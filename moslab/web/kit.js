@@ -191,12 +191,14 @@ export function wireToggle(sec) {
   sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => sec.classList.toggle("open"));
 }
 
-/** WinUI pivot tabs replacing accordion sections. Auto-discovers .sync-sec
- *  children of root, builds a .tabbar strip (labels from each section's h2,
+/** WinUI pivot tabs replacing accordion sections. Discovers top-most .sync-sec
+ *  descendants of root, builds a .tabbar strip (labels from each section's h2,
  *  hint text carried over as data-tip), shows one section at a time.
- *  afterSwitch(sec) fires on every switch (lazy render hook). */
-export function sectionTabs(root, { afterSwitch = null } = {}) {
-  const secs = [...root.querySelectorAll(":scope > .sync-sec")];
+ *  afterSwitch(sec) fires on user switches only (not on the initial show).
+ *  mount/mountMode place the strip (default: prepended to root). */
+export function sectionTabs(root, { afterSwitch = null, mount = null, mountMode = "prepend" } = {}) {
+  const all = [...root.querySelectorAll(".sync-sec")];
+  const secs = all.filter((s) => !s.parentElement.closest(".sync-sec"));   /* top-most only */
   if (!secs.length) return null;
   const bar = document.createElement("div");
   bar.className = "tabbar sec-tabbar";
@@ -211,8 +213,8 @@ export function sectionTabs(root, { afterSwitch = null } = {}) {
       sec.classList.remove("sec-swap-in");
       void sec.offsetWidth;   /* restart the swap-in animation */
       sec.classList.add("sec-swap-in");
+      afterSwitch?.(sec);     /* user switches only (initial mount renders eagerly) */
     }
-    afterSwitch?.(sec);
   };
   secs.forEach((sec) => {
     const b = document.createElement("button");
@@ -226,7 +228,12 @@ export function sectionTabs(root, { afterSwitch = null } = {}) {
     sec.querySelector(".sync-sec-head").style.display = "none";
     sec.classList.add("sec-tab");
   });
-  root.prepend(bar);
+  const host = mount ? root.querySelector(mount) : root;
+  if (host) {
+    if (mountMode === "append") host.appendChild(bar);
+    else if (mountMode === "after") host.after(bar);
+    else host.prepend(bar);
+  }
   show(secs[0], false);
   return { show };
 }

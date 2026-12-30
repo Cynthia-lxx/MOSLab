@@ -20,7 +20,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 /* osu! RoundedSliderBar port (self-drawn shadow DOM): the feel of the parameter sliders */
 import "../vendor/components/ui-slider/ui-slider.js";
-import { accordion, appear, esc, mulberry32 } from "../kit.js";
+import { appear, esc, mulberry32, sectionTabs } from "../kit.js";
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 
@@ -72,31 +72,24 @@ export async function mount(el) {
       </div></div>
     </section>`;
 
-  /* ---- smart accordion (fatsim rules): lg open collapses everything into
-          the merge bar; a sm section opening collapses the lg one ---- */
+  /* ---- section pivot tabs (fatsim rules replaced by WinUI pivot):
+          leaving the arm section stops the running monitor ---- */
   const sections = {};
   el.querySelectorAll(".sync-sec[data-sec]").forEach((sec) => { sections[sec.dataset.sec] = sec; });
   const armSec = sections.arm;
-  const acc = accordion(el, sections, {
-    openAttr: "dataSec", mount: ".page-head", mountMode: "after",
-    onBarOpen: (sec) => appear(sec.querySelector(".sync-sec-inner")),
-    afterToggle: (sec) => {
-      if (sec === armSec && !sec.classList.contains("open")) armCtl?.stop();
+  let curSec = armSec;
+  sectionTabs(el, {
+    mount: ".page-head", mountMode: "after",
+    afterSwitch: (sec) => {
+      if (curSec === armSec && sec !== armSec) armCtl?.stop();
+      curSec = sec;
       appear(sec.querySelector(".sync-sec-inner"));
     },
   });
-  const applyAccordion = acc.apply;
-
-  function registerSection(sec) {
-    acc.wire(sec);
-  }
 
 
   /* ================================================================ zone 1 */
   let armCtl = null;
-
-  for (const s of Object.values(sections)) registerSection(s);
-
   function mountArm() {
     const host = el.querySelector("#ar-arm");
     const meta = el.querySelector("#ar-arm-meta");
@@ -623,5 +616,4 @@ export async function mount(el) {
   }
 
   mountIo();
-  applyAccordion();
 }

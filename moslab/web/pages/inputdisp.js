@@ -17,7 +17,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
-import { accordion, errText, esc, streamRows } from "../kit.js";
+import { errText, esc, sectionTabs, streamRows } from "../kit.js";
 
 const errKindText = {
   raw_window_failed: "原始输入窗口线程启动失败",
@@ -67,14 +67,11 @@ export async function mount(el) {
 
   const cards = el.querySelector("#id-cards");
 
-  /* ---- shared smart accordion (fatsim sm/lg rules) ---- */
+  /* ---- section pivot tabs (fatsim sm/lg rules replaced by WinUI pivot) ---- */
   const sections = {};
-  const acc = accordion(el, sections, { mount: ".id-wrap" });
-  const applyAccordion = acc.apply;
 
   function registerSection(sec) {
     sections[sec.id] = sec;
-    acc.wire(sec);
   }
 
 
@@ -268,7 +265,6 @@ export async function mount(el) {
       toggleBtn.textContent = on ? translate("停止监视") : translate("开始监视");
       pauseBtn.disabled = !on;
       if (on) {
-        applyAccordion();
         startPolling();
       } else {
         clearInterval(pollTimer);
@@ -554,5 +550,5 @@ export async function mount(el) {
   renderHid();
   renderMonitors();
   renderRdp();
-  applyAccordion();
+  sectionTabs(el, { mount: ".id-wrap" });
 }

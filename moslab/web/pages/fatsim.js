@@ -24,7 +24,7 @@ import { assembleOnce } from "../motion.js";
 import { icon } from "../icons.js";
 import { apiPost, pickPath } from "../api.js";
 import "../vendor/components/ui-slider/ui-slider.js";
-import { accordion, esc, hexPad, mulberry32 } from "../kit.js";
+import { esc, hexPad, mulberry32, sectionTabs } from "../kit.js";
 
 const SPEEDS = { slow: 700, normal: 320, fast: 110 };
 const MAX_OPS = 100000;
@@ -1005,9 +1005,7 @@ export async function mount(el) {
    * body needs. Opening a small section only collapses the lg ones — small
    * closed sections keep their own bars, nothing merges. */
   const sections = { volume: $("#ft-sec-volume"), dirent: $("#ft-sec-dirent"), vs: $("#ft-sec-vs"), iso: $("#ft-sec-iso") };
-  const acc = accordion(el, sections, { prefix: "ft-sec-", mount: ".wlb-wrap" });
-  const applyAccordion = acc.apply;
-  acc.wireAll();
+  sectionTabs(el, { mount: ".wlb-wrap" });
 
   /* ---- mount ---- */
   wrapEl.style.display = "";
@@ -1015,7 +1013,6 @@ export async function mount(el) {
   reset();
   doLfn();
   vsReset();
-  applyAccordion();
   assembleOnce(wrapEl, ":scope > .sync-sec, :scope > .panel");
   pushLog(`<span class="mono">${esc(translate("页面就绪"))}</span>`);
 }

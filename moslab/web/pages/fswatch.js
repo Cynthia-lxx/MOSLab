@@ -18,7 +18,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
-import { accordion, errText, esc, streamRows } from "../kit.js";
+import { errText, esc, sectionTabs, streamRows } from "../kit.js";
 
 function shortTs(iso) {
   return iso ? iso.replace("T", " ").replace(/(\.\d{3})\d*(\+|-)\d\d(:\d\d)$/, "$1$2$3") : "—";
@@ -159,12 +159,9 @@ export async function mount(el) {
   let pollBusy = false;
   const rates = new Map();   // epoch-second -> event count (per-second buckets)
 
-  /* ---- smart accordion (same behavior as fatsim: lg open merges the
-     closed sections into one bar, no sm sections here) ---- */
+  /* ---- section pivot tabs (same as fatsim: accordion groups become tabs) ---- */
   const sections = { stream: $("fw-sec-stream"), usn: $("fw-sec-usn") };
-  const acc = accordion(el, sections, { prefix: "fw-sec-", mount: ".fw-wrap" });
-  const applyAccordion = acc.apply;
-  acc.wireAll();
+  sectionTabs(el, { mount: ".fw-wrap" });
   /* ---- event rows: the `rows` array is the single source of truth, the
      DOM is a projection (latest first, capped); only genuinely new rows
      get the entry animation, retained rows keep their DOM state ---- */
@@ -287,7 +284,6 @@ export async function mount(el) {
         if (meta.timeout_protected) tips.push(translate("超时保护"));
         streamMeta.title = tips.join(" · ");
       }
-      applyAccordion();
       startPolling();
     } else {
       toggleBtn.textContent = translate("开始监视");
@@ -440,8 +436,6 @@ export async function mount(el) {
     ? { type: "path", payload: { path: handedPath } } : { type: "path", payload: { path: "" } });
 
   loadVolumes();
-  applyAccordion();
-
   /* resume an already-running session (navigation round-trip): render the
      accumulated events first, then continue polling from the last sequence */
   try {

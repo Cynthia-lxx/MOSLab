@@ -16,7 +16,7 @@
 import { apiGet } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { spinnerHTML } from "../spinner.js";
-import { accordion, errText, esc, fmtBytes, hexAddr } from "../kit.js";
+import { errText, esc, fmtBytes, hexAddr, sectionTabs } from "../kit.js";
 
 const errKindText = {
   cm_enum_failed: "设备枚举失败",
@@ -111,21 +111,18 @@ export async function mount(el) {
   let selectedIid = "";
   let hitModule = "";   // driver module from the detail panel, highlighted in the module table
 
-  /* ---- smart accordion (fswatch/fatsim behavior) ---- */
+  /* ---- section pivot tabs (fswatch/fatsim behavior: accordion groups become tabs);
+     both paths into a tab (switch and the initial load of costly sections) run
+     through afterSwitch → ensureLoaded ---- */
   const sections = { tree: $("iv-sec-tree"), res: $("iv-sec-res"), mod: $("iv-sec-mod") };
-  const acc = accordion(el, sections, { prefix: "iv-sec-", mount: ".iv-wrap",
-    onBarOpen: (sec) => ensureLoaded(sec),
-    afterToggle: (sec) => { if (sec.classList.contains("open")) ensureLoaded(sec); },
-  });
-  const applyAccordion = acc.apply;
-  acc.wireAll();
 
-  /* both open paths (head click and the collapse bar) must trigger the first
-     load of the costly sections — the bar path once skipped it */
+  /* both open paths (tab switch and initial view) must trigger the first
+     load of the costly sections */
   const ensureLoaded = (sec) => {
     if (sec === sections.res && !resLoaded) loadResources();
     if (sec === sections.mod && !modLoaded) loadModules();
   };
+  sectionTabs(el, { mount: ".iv-wrap", afterSwitch: ensureLoaded });
 
   /* ---- PnP device tree ---- */
   function nodeStatus(n) {
@@ -373,5 +370,4 @@ export async function mount(el) {
      the two costly sections wait for their first open ---- */
   resetDetail();
   openRoot();
-  applyAccordion();
 }
