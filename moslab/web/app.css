@@ -58,7 +58,7 @@ button, input, select, textarea { font-family: inherit; }
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--ui-surface-sunken, #0a0a0a);
+  background: var(--wui-bg-base, #202020);
   color: var(--ui-text, #eee);
   font-family: var(--font-family);
   font-size: 14px;
@@ -73,8 +73,7 @@ html, body {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  background: var(--ui-surface-sunken, #0a0a0a);
-  border-right: 1px solid var(--ui-border, #222);
+  background: transparent;   /* WinUI NavigationView pane sits directly on the window base */
   position: relative;   /* anchor for the floating nav bulk-toggle pill */
 }
 
@@ -90,10 +89,9 @@ html, body {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 8px;
-  color: var(--ui-surface-sunken, #0a0a0a);
-  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-strong));
-  box-shadow: 0 0 14px color-mix(in srgb, var(--ui-accent) 45%, transparent);
+  border-radius: 4px;
+  color: var(--wui-text-on-accent, #000);
+  background: var(--wui-accent);
 }
 /* brand glyph: the stack-2 layers artwork (same as resources/app.ico / favicon.svg) */
 .brand-mark svg { width: 19px; height: 19px; }
@@ -115,8 +113,8 @@ html, body {
 }
 
 #nav::-webkit-scrollbar { width: 8px; }
-#nav::-webkit-scrollbar-thumb { background: var(--ui-background-2, #333); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
-#nav::-webkit-scrollbar-thumb:hover { background: var(--ui-background-1, #555); border: 2px solid transparent; background-clip: padding-box; }
+#nav::-webkit-scrollbar-thumb { background: var(--wui-scroll-thumb, rgba(255,255,255,.35)); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+#nav::-webkit-scrollbar-thumb:hover { background: var(--wui-scroll-thumb-hover, rgba(255,255,255,.55)); border: 2px solid transparent; background-clip: padding-box; }
 
 /* Floating bulk toggle for nav groups. Shows when the user rapidly opens
    (or closes) several groups in a row; absolutely positioned above the
@@ -136,30 +134,47 @@ html, body {
 .nav-bulk:hover { background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface, #1c1c1c)); }
 
 #nav a {
+  position: relative;      /* anchor for the WinUI selection indicator pill */
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: 6px;
-  color: var(--ui-text-muted, #888);
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  color: var(--wui-text-secondary, #ccc);
   text-decoration: none;
-  font-weight: 600;
-  font-size: 13.5px;
-  transition: background 120ms ease-out, color 120ms ease-out;
+  font-weight: 400;
+  font-size: 14px;
+  transition: background calc(120ms * var(--motion-scale, 1)) ease-out, color calc(120ms * var(--motion-scale, 1)) ease-out;
 }
 
 #nav a .ico, #nav .nav-group-btn .ico {
   width: 18px; display: inline-flex; align-items: center; justify-content: center;
-  opacity: 0.85;
+  opacity: 0.9;
 }
-#nav .ico svg { width: 17px; height: 17px; display: block; }
+#nav .ico svg { width: 16px; height: 16px; display: block; }
 
-#nav a:hover { background: color-mix(in srgb, var(--ui-accent) 9%, transparent); color: var(--ui-text, #eee); }
+#nav a:hover { background: var(--wui-control-fill-secondary, rgba(255,255,255,.08)); color: var(--wui-text-primary, #fff); }
 
 #nav a.active {
-  background: color-mix(in srgb, var(--ui-accent) 16%, transparent);
-  color: var(--ui-text, #eee);
+  background: var(--wui-control-fill-secondary, rgba(255,255,255,.08));
+  color: var(--wui-text-primary, #fff);
 }
+
+/* WinUI NavigationView selection indicator: 3x20px accent pill on the item's left edge */
+#nav a.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--wui-accent);
+  transform: translateY(-50%);
+  animation: nav-pill-in calc(160ms * var(--motion-scale, 1)) ease-out;
+}
+@keyframes nav-pill-in { from { height: 0; } }
 
 #nav a.active .ico { color: var(--ui-accent); }
 
@@ -1404,7 +1419,7 @@ html, body {
   .imged-apply { animation: none; }
 }
 
-.page-head h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; }
+.page-head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }  /* WinUI subtitle ramp */
 
 .page-head p { margin: 0; color: var(--ui-text-muted, #888); font-size: 13px; }
 
@@ -1969,11 +1984,14 @@ html, body {
 .table-meta { color: var(--ui-text-muted); margin: 0 0 8px; font-size: 12.5px; flex: 0 0 auto; }
 
 .panel {
-  background: var(--ui-surface, #1e1e1e);
-  border: 1px solid var(--ui-border, #2a2a2a);
-  border-radius: 10px;
+  /* WinUI card: translucent white overlay fill + 1px card stroke, 8px control radius */
+  background: var(--wui-card-bg, rgba(255,255,255,.0512));
+  border: 1px solid var(--wui-card-stroke, rgba(255,255,255,.0698));
+  border-radius: 8px;
   padding: 18px;
+  transition: border-color calc(150ms * var(--motion-scale, 1)) ease;
 }
+.panel:hover { border-color: var(--wui-card-stroke-hover, rgba(255,255,255,.09)); }
 
 /* ---------- home start screen (registered route without a nav entry) ---------- */
 
@@ -2325,19 +2343,20 @@ html, body {
 #nav .nav-group-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: 6px;
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 4px;
   border: none;
   background: none;
   width: 100%;
   cursor: pointer;
-  color: var(--ui-text-muted, #888);
-  font-weight: 600;
-  font-size: 13.5px;
+  color: var(--wui-text-secondary, #ccc);
+  font-weight: 400;
+  font-size: 14px;
   font-family: inherit;
   text-align: left;
-  transition: background 120ms ease-out, color 120ms ease-out;
+  transition: background calc(120ms * var(--motion-scale, 1)) ease-out, color calc(120ms * var(--motion-scale, 1)) ease-out;
 }
 
 #nav .nav-group-btn .chev {
@@ -2352,12 +2371,12 @@ html, body {
 #nav .nav-item.open .nav-group-btn .chev { transform: rotate(90deg); }
 
 #nav .nav-group-btn:hover {
-  background: color-mix(in srgb, var(--ui-accent) 9%, transparent);
-  color: var(--ui-text, #eee);
+  background: var(--wui-control-fill-secondary, rgba(255,255,255,.08));
+  color: var(--wui-text-primary, #fff);
 }
 
 /* Group header highlights when any child item is active */
-#nav .nav-group-btn.has-active { color: var(--ui-text, #eee); }
+#nav .nav-group-btn.has-active { color: var(--wui-text-primary, #fff); }
 #nav .nav-group-btn.has-active .ico { color: var(--ui-accent); }
 
 /* Second level: grid-template-rows 0fr -> 1fr expand/collapse (pure CSS animation, no JS timing) */
