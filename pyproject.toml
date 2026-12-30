@@ -24,4 +24,5 @@ moslab = "main:main"
 icon = "moslab/resources/app.ico"
 # 排除目录的配置键名是 exclude（不是 exclude-dirs；写错会静默无效）
 # assets 是 README 截图，非运行时资源；data 为运行时自建的用户数据
-exclude = ["legacy", "scripts", "tests", "data", ".venv", "dist", "build", "Refs", "assets", "__pycache__", ".codebuddy", ".git"]
+# gui-winui 是 WinUI 客户端工程（.NET 自有构建链），不进 Python 发行包
+exclude = ["legacy", "scripts", "tests", "data", ".venv", "dist", "build", "Refs", "assets", "__pycache__", ".codebuddy", ".git", "gui-winui"]
