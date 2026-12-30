@@ -168,7 +168,11 @@ def _parse_pool_tags(data: bytes) -> list[dict[str, Any]]:
         off = start + i * stride
         out.append({
             "tag": data[off:off + 4].decode("latin1"),
+            "paged_allocs": struct.unpack_from("<I", data, off + 4)[0],
+            "paged_frees": struct.unpack_from("<I", data, off + 8)[0],
             "paged_used": struct.unpack_from("<Q", data, off + 16)[0],
+            "nonpaged_allocs": struct.unpack_from("<I", data, off + 24)[0],
+            "nonpaged_frees": struct.unpack_from("<I", data, off + 28)[0],
             "nonpaged_used": struct.unpack_from("<Q", data, off + 32)[0],
         })
     return out

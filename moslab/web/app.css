@@ -5364,3 +5364,20 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 @keyframes mos-fade-in { from { opacity: 0.2; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 #msf-log .term-line { animation: mos-fade-in calc(160ms * var(--motion-scale, 1)) var(--ease-out, ease-out) both; }
 #msf-panel .dbg-ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---- pooltags: pool tag observatory ---- */
+.page--pooltags { overflow-y: auto; }   /* one-screen principle: the page scrolls internally */
+.pt-mem-line { margin-bottom: 10px; padding: 4px 8px; border-radius: 6px;
+  background: var(--ui-accent-weak, rgba(120,160,255,.12)); }
+.pt-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.pt-actions .dbg-input { width: 140px; }
+.pt-table { display: flex; flex-direction: column; gap: 4px; }
+.pt-head, .pt-row { display: grid;
+  grid-template-columns: minmax(70px, 1fr) repeat(4, 100px) minmax(100px, 110px);
+  gap: 8px; align-items: center; padding: 4px 10px; }
+.pt-head { color: var(--ui-dim, #9aa); font-size: 12px; }
+.pt-row { border: 1px solid var(--ui-border, #3338); border-radius: 6px;
+  transition: border-color 150ms ease; }
+.pt-row[data-leak="1"] { border-color: #d05050; }
+.pt-delta.up { color: #d05050; }
+.pt-delta.down { color: #3fa663; }

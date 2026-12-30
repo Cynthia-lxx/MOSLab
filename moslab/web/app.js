@@ -38,6 +38,7 @@ boot.stage();        // (1) UI modules ready (this module's ES imports complete)
 boot.server();
 register("settings", () => import("./pages/settings.js"));
 register("reslimit", () => import("./pages/reslimit.js"));
+register("pooltags", () => import("./pages/pooltags.js"));
 register("appearance", () => import("./pages/appearance.js"));
 register("syscalls", () => import("./pages/syscalls.js"));
 register("shell", () => import("./pages/shell.js"));

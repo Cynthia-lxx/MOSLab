@@ -33,6 +33,7 @@ _ROUTE_MODULES = [
     ("iodev", "iodev_api"),
     ("pe", "pe_api"),
     ("procs", "procs_api"), ("reslimit", "reslimit_api"), ("sched", "sched_api"), ("sharedmem", "sharedmem_api"),
+    ("pooltags", "pooltags_api"),
     ("dlock", "dlock_api"),
     ("shell", "shell_api"), ("sync", "sync_api"), ("syscalls", "syscalls_api"),
     ("system", "system"), ("vmpaging", "vmpaging_api"), ("winapi", "winapi_api"),
@@ -79,6 +80,7 @@ def create_app() -> FastAPI:
     app.include_router(dlock_api.router, prefix="/api/dlock", tags=["dlock"])
     app.include_router(reslimit_api.router, prefix="/api/reslimit", tags=["reslimit"])
     app.include_router(crashlab_api.router, prefix="/api/crashlab", tags=["crashlab"])
+    app.include_router(pooltags_api.router, prefix="/api/pooltags", tags=["pooltags"])
     bootlog.mark("Core routes mounted")
 
     @app.get("/api/boot")
