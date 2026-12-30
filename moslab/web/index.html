@@ -9,10 +9,17 @@
     // Anti-flash bootstrap: restore the previously chosen theme and language before the
     // stylesheets apply (defaults to English)
     document.documentElement.dataset.theme = localStorage.getItem("moslab-theme") || "blue";
+    // WinUI3 experiment: dark palette keyed on data-theme-mode (vendor winui3 tokens.css
+    // extended selector); data-theme keeps the MOSLab hue name for the accent bridge
+    document.documentElement.dataset.themeMode = "dark";
     if (localStorage.getItem("moslab-lang") !== "zh") document.documentElement.lang = "en";
   </script>
   <link rel="stylesheet" href="/vendor/tokens.css">
   <link rel="stylesheet" href="/vendor/themes.css">
+  <link rel="stylesheet" href="/vendor/winui3/tokens.css">
+  <link rel="stylesheet" href="/vendor/winui3/surfaces.css">
+  <link rel="stylesheet" href="/vendor/winui3/controls.css">
+  <link rel="stylesheet" href="/vendor/winui3/winui.css">
   <link rel="stylesheet" href="/vendor/xterm/xterm.css">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/motion.css">
@@ -82,6 +89,14 @@
   </div>
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
+  <!-- WinUI3 experiment (vendored, MIT, see vendor/winui3/README.md): classic scripts with
+       defer so their DOMContentLoaded init runs before app.js module handlers -->
+  <script src="/vendor/winui3/core.js" defer></script>
+  <script src="/vendor/winui3/popup.js" defer></script>
+  <script src="/vendor/winui3/overlays.js" defer></script>
+  <script src="/vendor/winui3/inputs.js" defer></script>
+  <script src="/vendor/winui3/collections.js" defer></script>
+  <script src="/vendor/winui3/xaml.js" defer></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

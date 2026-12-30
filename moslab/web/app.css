@@ -30,15 +30,29 @@
 button, input, select, textarea { font-family: inherit; }
 
 :root {
-  /* the app is dark-only (themes.css ships dark hue variants): native form
-     controls (spinners, select popups, checkboxes) render in dark scheme */
+  /* the app is dark-only (WinUI dark palette keyed on data-theme-mode, see index.html):
+     native form controls (spinners, select popups, checkboxes) render in dark scheme */
   color-scheme: dark;
   /* Monospace font stack: CJK falls back to YaHei, avoiding the browser default of dropping CJK into SimSun */
   --moslab-font-mono: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
-  /* UI font: Comfortaa covers Latin glyphs, CJK prefers system Noto Sans SC (installed locally as
-     NotoSansSC-VF.ttf); the old stack (Torus→Segoe→YaHei) moved back wholesale as fallback. */
-  --font-family: "Comfortaa", "Noto Sans SC", "Torus", "Segoe UI", system-ui,
-    -apple-system, "Microsoft YaHei", sans-serif;
+  /* WinUI3 experiment: Segoe UI Variable is the Fluent text ramp (CJK: system YaHei). */
+  --font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", system-ui,
+    -apple-system, sans-serif;
+
+  /* ---- WinUI3 bridge: osu-derived --ui-* semantics re-pointed at vendored --wui-* tokens ----
+     (app.css loads after vendor/themes.css, so this :root wins over the hue rules; the hue
+     accent itself is fed through WinUI.accent.set() from nav.js applyTheme as inline vars) */
+  --ui-accent: var(--wui-accent);
+  --ui-accent-strong: var(--wui-accent-hover);
+  --ui-accent-weak: var(--wui-accent-tint-strong);
+  --ui-text: var(--wui-text-primary);
+  --ui-text-muted: var(--wui-text-secondary);
+  --ui-surface: var(--wui-bg-base);
+  --ui-surface-raised: var(--wui-bg-tertiary);
+  --ui-surface-sunken: var(--wui-bg-alt);
+  --ui-border: var(--wui-card-stroke-solid);
+  --ui-glow: var(--wui-accent);
+  --ui-shadow: var(--wui-shadow-8);
 }
 
 html, body {

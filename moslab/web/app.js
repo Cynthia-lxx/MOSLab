@@ -15,7 +15,7 @@ import { apiGet } from "./api.js";
 import { boot } from "./boot.js";
 import { register, render, start } from "./router.js";
 import { applyDom, getLang, setLang } from "./i18n.js";
-import { buildNav, THEMES } from "./nav.js";
+import { applyTheme, buildNav, THEMES } from "./nav.js";
 import { installSearch } from "./search.js";
 import { installInspector } from "./inspector.js";
 import { installTooltip } from "./tooltip.js";
@@ -93,8 +93,7 @@ function initSidebarControls() {
     dot.title = name[0].toUpperCase() + name.slice(1);
     dot.style.background = `hsl(${hue} 100% 70%)`;
     dot.addEventListener("click", () => {
-      document.documentElement.dataset.theme = name;
-      localStorage.setItem("moslab-theme", name);
+      applyTheme(name);
       sync();
     });
     dots.appendChild(dot);
@@ -121,6 +120,7 @@ buildNav(document.getElementById("nav"));
 installSearch();
 
 applyDom();
+applyTheme(document.documentElement.dataset.theme || "blue");  // seed accent ladder for the restored hue
 initSidebarControls();
 initAdminButton();   // sidebar 管理员 chip (UAC restart), hidden when already admin
 boot.stage();        // (2) UI skeleton ready

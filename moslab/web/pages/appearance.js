@@ -5,7 +5,7 @@
  * surface (color swatches with names).
  */
 
-import { THEMES } from "../nav.js";
+import { applyTheme, THEMES } from "../nav.js";
 import { t, getLang, setLang } from "../i18n.js";
 
 export async function mount(el) {
@@ -50,8 +50,7 @@ export async function mount(el) {
       `<span class="sw" style="background:hsl(${hue} 100% 70%)"></span>` +
       `<span class="nm">${name[0].toUpperCase() + name.slice(1)}</span>`;
     cell.addEventListener("click", () => {
-      document.documentElement.dataset.theme = name;
-      localStorage.setItem("moslab-theme", name);
+      applyTheme(name);
       paint();
     });
     grid.appendChild(cell);

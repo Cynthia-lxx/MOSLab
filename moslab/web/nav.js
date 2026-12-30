@@ -31,6 +31,26 @@ export const THEMES = [
   { name: "purple", hue: 255 }, { name: "plum", hue: 320 }, { name: "pink", hue: 333 },
 ];
 
+/* WinUI3 experiment: persist a hue theme and feed it into the vendored WinUI accent
+   engine. hueToHex renders each THEMES hue at fixed S/L so WinUI.accent.set derives
+   its five-step ladder from it (persist=false keeps winui.* localStorage untouched). */
+function hueToHex(h) {
+  const s = 0.7, l = 0.45, a = s * Math.min(l, 1 - l);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(255 * v).toString(16).padStart(2, "0");
+  };
+  return "#" + f(0) + f(8) + f(4);
+}
+
+export function applyTheme(name) {
+  document.documentElement.dataset.theme = name;
+  localStorage.setItem("moslab-theme", name);
+  const hue = THEMES.find((t) => t.name === name)?.hue ?? 200;
+  window.WinUI?.accent?.set(hueToHex(hue), false);
+}
+
 export const NAV_TREE = [
   {
     key: "basics",
