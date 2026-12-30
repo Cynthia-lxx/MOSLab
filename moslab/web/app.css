@@ -5463,3 +5463,6 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .sec-tab .sync-sec-inner { padding-top: 0; }
 .sec-swap-in { animation: sec-swap-in calc(160ms * var(--motion-scale, 1)) ease-out; }
 @keyframes sec-swap-in { from { opacity: 0; transform: translateY(5px); } }
+/* sub items sit 14px in (nav-sub-inner indent): pull their pill back to the
+   pane edge so the selection indicator aligns across all nav levels */
+#nav .nav-sub a.active::before { left: -14px; }

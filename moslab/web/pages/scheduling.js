@@ -17,7 +17,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 import { createProcPicker } from "../procPicker.js";
 import { claim } from "../handoff.js";
-import { appear, esc } from "../kit.js";
+import { appear, esc, sectionTabs } from "../kit.js";
 
 const CLASS_LABEL = { idle: "Idle", below_normal: "Below normal", normal: "Normal",
                       above_normal: "Above normal", high: "High", realtime: "Realtime" };
@@ -73,25 +73,15 @@ export async function mount(el) {
   const scanMeta = el.querySelector("#sched-scan-meta");
   const scanBtn = el.querySelector("#sched-scan-btn");
 
-  /* ---- Accordion (same as syncobjects: header toggles, buttons inside the section don't trigger toggling) ---- */
+  /* ---- Section pivot tabs (header toggles replaced by WinUI pivot) ---- */
   const secLab = el.querySelector("#sched-sec-lab");
   const secScan = el.querySelector("#sched-sec-scan");
-  function setSection(name, open) {
-    const sec = name === "lab" ? secLab : secScan;
-    const wasOpen = sec.classList.contains("open");
-    secLab.classList.toggle("open", name === "lab" && open);
-    secScan.classList.toggle("open", name === "scan" && open);
-    if (wasOpen !== open) appear(sec.querySelector(".sync-sec-inner"));
-    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-  }
-  el.querySelectorAll(".sync-sec-head").forEach((head) => {
-    head.addEventListener("click", () => {
-      const sec = head.parentElement;
-      setSection(head.dataset.sec, !sec.classList.contains("open"));
-    });
-    head.querySelectorAll("button, input").forEach((ctl) => {
-      ctl.addEventListener("click", (e) => e.stopPropagation());
-    });
+  sectionTabs(el, {
+    mount: "#sched-sec-lab", mountMode: "before",
+    afterSwitch: (sec) => {
+      appear(sec.querySelector(".sync-sec-inner"));
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    },
   });
 
   /* ---- Per-core usage (fast tier; 2s auto-delta, stops when the elements are removed) ---- */

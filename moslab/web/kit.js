@@ -198,7 +198,8 @@ export function wireToggle(sec) {
  *  mount/mountMode place the strip (default: prepended to root). */
 export function sectionTabs(root, { afterSwitch = null, mount = null, mountMode = "prepend" } = {}) {
   const all = [...root.querySelectorAll(".sync-sec")];
-  const secs = all.filter((s) => !s.parentElement.closest(".sync-sec"));   /* top-most only */
+  const secs = all.filter((s) => !s.parentElement.closest(".sync-sec")   /* top-most only */
+                        && s.querySelector(".sync-sec-head[data-sec]")); /* real toggle sections only */
   if (!secs.length) return null;
   const bar = document.createElement("div");
   bar.className = "tabbar sec-tabbar";
@@ -232,6 +233,7 @@ export function sectionTabs(root, { afterSwitch = null, mount = null, mountMode 
   if (host) {
     if (mountMode === "append") host.appendChild(bar);
     else if (mountMode === "after") host.after(bar);
+    else if (mountMode === "before") host.before(bar);
     else host.prepend(bar);
   }
   show(secs[0], false);

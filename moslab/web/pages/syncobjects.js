@@ -16,7 +16,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { assembleOnce } from "../motion.js";
 import { makeMatcher } from "../textfilter.js";
-import { appear, esc } from "../kit.js";
+import { appear, esc, sectionTabs } from "../kit.js";
 
 const KIND_CLASS = { Mutant: "mutant", Semaphore: "semaphore", Event: "event", Timer: "timer" };
 
@@ -76,31 +76,19 @@ export async function mount(el) {
   const procsEl = el.querySelector("#sync-procs");
   const searchEl = el.querySelector("#sync-proc-search");
 
-  /* ---- Accordion: header click toggles (open sections collapse, all can collapse); buttons inside sections don't trigger toggling ---- */
+  /* ---- Section pivot tabs (header toggles replaced by WinUI pivot) ---- */
   const secLab = el.querySelector("#sync-sec-lab");
   const secScan = el.querySelector("#sync-sec-scan");
-  function setSection(name, open) {
-    const sec = name === "lab" ? secLab : secScan;
-    const wasOpen = sec.classList.contains("open");
-    secLab.classList.toggle("open", name === "lab" && open);
-    secScan.classList.toggle("open", name === "scan" && open);
-    if (wasOpen !== open) {
+  const soTabs = sectionTabs(el, {
+    mount: "#sync-cards",
+    afterSwitch: (sec) => {
       // Newly expanded section fades in and floats up as a whole (part of the soft switch)
       appear(sec.querySelector(".sync-sec-inner"));
-    }
-    // Recompute layout after switching the visible section (table sticky headers/strips depend on size)
-    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-  }
-  function openSection(name) { setSection(name, true); }   // used by doScan: ensure expanded
-  el.querySelectorAll(".sync-sec-head").forEach((head) => {
-    head.addEventListener("click", () => {
-      const sec = head.parentElement;
-      setSection(head.dataset.sec, !sec.classList.contains("open"));
-    });
-    head.querySelectorAll("button, input").forEach((ctl) => {
-      ctl.addEventListener("click", (e) => e.stopPropagation());
-    });
+      // Recompute layout after switching the visible section (table sticky headers/strips depend on size)
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    },
   });
+  const openSection = (name) => soTabs?.show(name === "lab" ? secLab : secScan);   // used by doScan
 
   let scanData = null;        // aggregated data from the most recent scan
   let typeFilter = "";        // "" = all

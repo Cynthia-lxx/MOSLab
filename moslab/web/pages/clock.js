@@ -14,7 +14,7 @@
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
-import { errText, esc, fmtInt } from "../kit.js";
+import { errText, esc, fmtInt, sectionTabs } from "../kit.js";
 
 function kvRow(label, value, opts = {}) {
   const inspect = opts.inspect ? ` data-inspect="${esc(opts.inspect)}"` : "";
@@ -129,12 +129,8 @@ export async function mount(el) {
     $(outId).innerHTML = `<div class="error-box"><span class="code">${esc(e?.code ?? "error")}</span> — ${esc(errText(e))}</div>`;
   };
 
-  /* ---- section toggles: independent, none of these sections is tall ---- */
-  for (const sec of el.querySelectorAll(".sync-sec")) {
-    sec.querySelector(".sync-sec-head").addEventListener("click", () => {
-      sec.classList.toggle("open");
-    });
-  }
+  /* ---- section pivot tabs (independent toggles replaced by WinUI pivot) ---- */
+  sectionTabs(el, { mount: "#cl-cards" });
 
   /* ---- sources ---- */
   let autoTimer = 0;

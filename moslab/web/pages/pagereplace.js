@@ -15,7 +15,7 @@ import { t as translate } from "../i18n.js";
 import { assembleOnce } from "../motion.js";
 /* osu! RoundedSliderBar port (self-drawn shadow DOM): the feel of the parameter sliders */
 import "../vendor/components/ui-slider/ui-slider.js";
-import { appear, esc } from "../kit.js";
+import { appear, esc, sectionTabs } from "../kit.js";
 
 const SPEEDS = { slow: 520, normal: 280, fast: 130 };
 const MANUAL_MAX = 200;
@@ -52,31 +52,9 @@ export async function mount(el) {
       </div></div>
     </section>`;
 
-  /* ---- Accordion: exclusive — opening one section collapses the others;
-          a collapsed section stops its sim (hidden sections don't advance) ---- */
+  /* ---- Pivot tabs: exclusive — leaving a tab stops its sim (hidden sims don't advance) ---- */
   const sections = { lab: el.querySelector("#pr-sec-lab"), belady: el.querySelector("#pr-sec-belady") };
-  function setSection(name, open) {
-    for (const [key, sec] of Object.entries(sections)) {
-      const target = key === name ? open : false;
-      const wasOpen = sec.classList.contains("open");
-      sec.classList.toggle("open", target);
-      if (wasOpen !== target) {
-        appear(sec.querySelector(".sync-sec-inner"));
-        if (target) onFirstOpen(key);
-        else sims[key]?.stop();
-      }
-    }
-    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-  }
-  el.querySelectorAll(".sync-sec-head").forEach((head) => {
-    head.addEventListener("click", () => {
-      const sec = head.parentElement;
-      setSection(head.dataset.sec, !sec.classList.contains("open"));
-    });
-    head.querySelectorAll("button, input, select").forEach((ctl) => {
-      ctl.addEventListener("click", (e) => e.stopPropagation());
-    });
-  });
+  let curSim = "lab";
 
   /* ---- Shared control bar (ipc paradigm, minus strategies): start/step/reset/speed/params/termination ---- */
   function controls(host, { params = [], terms = [] }) {
@@ -759,6 +737,20 @@ export async function mount(el) {
     sims[name]?.start();
   }
   sims.lab.start();   // the first-screen section auto-advances
+
+  /* tab switches: stop the sim being left, start the one being visited */
+  sectionTabs(el, {
+    mount: ".page-head", mountMode: "after",
+    afterSwitch: (sec) => {
+      const key = sec === sections.lab ? "lab" : "belady";
+      if (key === curSim) return;
+      sims[curSim]?.stop();
+      curSim = key;
+      onFirstOpen(key);
+      appear(sec.querySelector(".sync-sec-inner"));
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    },
+  });
 
   assembleOnce(sections.lab, ":scope > *");
 }

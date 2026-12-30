@@ -17,7 +17,7 @@ import { apiGet, apiPost, pickPath } from "../api.js";
 import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
-import { armConfirm, errText, esc, fmtBytes, hexAddr, shortTime, tInspect } from "../kit.js";
+import { armConfirm, errText, esc, fmtBytes, hexAddr, sectionTabs, shortTime, tInspect } from "../kit.js";
 
 function kvTable(rows) {
   /* Multi-field data renders as a key-value table, never as loose inline
@@ -161,20 +161,11 @@ export async function mount(el) {
 
   /* ---- exclusive accordion (collapsed sections stop fetching) ---- */
   const sections = { ov: $("fa-sec-ov"), mft: $("fa-sec-mft"), exp: $("fa-sec-exp") };
-  function setSection(name, open) {
-    for (const [key, sec] of Object.entries(sections)) {
-      const target = key === name ? open : false;
-      const wasOpen = sec.classList.contains("open");
-      sec.classList.toggle("open", target);
-      if (target && !wasOpen && key === "mft" && !mftLoaded) loadMft();
-    }
-  }
-  for (const sec of Object.values(sections)) {
-    sec.querySelector(".sync-sec-head").addEventListener("click", () => {
-      const open = !sec.classList.contains("open");
-      setSection(sec.id === sections.ov.id ? "ov" : sec.id === sections.mft.id ? "mft" : "exp", open);
-    });
-  }
+  /* pivot tabs; the MFT section parses on its first visit */
+  sectionTabs(el, {
+    mount: ".fa-wrap",
+    afterSwitch: (sec) => { if (sec === sections.mft && !mftLoaded) loadMft(); },
+  });
 
   /* ---- log ---- */
   const logEl = $("fa-log");

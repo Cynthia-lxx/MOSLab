@@ -27,7 +27,7 @@ import { t as translate } from "../i18n.js";
 import { claim } from "../handoff.js";
 import { icon } from "../icons.js";
 import { makeMatcher } from "../textfilter.js";
-import { armConfirm, errText, esc, fmtBytes, hexAddr, shortTime, tInspect } from "../kit.js";
+import { armConfirm, errText, esc, fmtBytes, hexAddr, sectionTabs, shortTime, tInspect } from "../kit.js";
 
 /* Natural order, ported from files-community NaturalStringComparer.cs:
  * split on the last dot (extension compared after the name), digit runs
@@ -310,13 +310,9 @@ export async function mount(el) {
   const errEl = $("dt-err");
   let curRoot = "";
 
-  /* ---- accordion sections toggle independently; several may stay open ---- */
+  /* ---- section pivot tabs (independent toggles replaced by WinUI pivot) ---- */
   const sections = { tree: $("dt-sec-tree"), resolve: $("dt-sec-resolve"), ops: $("dt-sec-ops"), share: $("dt-sec-share") };
-  for (const sec of Object.values(sections)) {
-    sec.querySelector(".sync-sec-head").addEventListener("click", () => {
-      sec.classList.toggle("open");
-    });
-  }
+  sectionTabs(el, { mount: "#dt-cards" });
 
   /* ---- ops log ---- */
   const logEl = $("dt-op-log");
