@@ -36,15 +36,15 @@ body { background: transparent; }
 
 /* ---------- wallpaper backdrop: the real desktop wallpaper ----------
    Served by GET /api/system/wallpaper (SPI_GETDESKWALLPAPER, ETag-cached),
-   blurred hard like the OS compositor does for acrylic; scale(1.12) hides
-   the blur edge bleed. If the endpoint is unavailable the accent lobes
-   painted underneath still carry the base. */
-
+   blurred hard like the OS compositor does for acrylic. Regression over a
+   taskbar strip with known wallpaper mapping shows the Windows recipe:
+   luminance FLAT (~34.7 regardless of the wallpaper), chroma × ~0.37 —
+   a luminosity blend of a fixed dark surface over the wallpaper. */
 body::before {
   content: "";
   position: fixed;
   inset: -40px;                 /* bleed margin for the scaled blur layer */
-  z-index: -1;
+  z-index: -2;
   background-image:
     var(--acrylic-wallpaper, url("/api/system/wallpaper")),
     radial-gradient(1400px 900px at 84% -14%,
@@ -54,28 +54,36 @@ body::before {
     linear-gradient(160deg, #232329, #17171a);
   background-size: cover, auto, auto, auto;
   background-position: center, center, center, center;
-  /* teacher-calibrated v5: keep the wallpaper structure and chroma (no
-     contrast/saturation leveling — v4 erased it) and go DARKER overall:
-     pass-through luminance lands ~10 points below the v3 sample */
-  filter: blur(90px) saturate(1.05) brightness(.5);
+  filter: blur(90px) saturate(.4);
 }
 
-/* ---------- window base: official acrylic tint over the blurred backdrop --
-   84% #1b1b1b: wallpaper stays visible as structure, surface sits darker */
+/* the fixed-dark luminosity surface: takes hue/saturation from the blurred
+   wallpaper below, luminance from here (rgb(39,30,27)-family sampled off the
+   real Settings window) */
+body::after {
+  content: "";
+  position: fixed;
+  inset: -40px;
+  z-index: -1;
+  background: #242122;
+  mix-blend-mode: luminosity;
+}
+
+/* ---------- window base: component fills sit straight on the blend result --
+   the Settings window samples put cards at white ~5.5% over the acrylic base
+   (our vendored CardBg 5.12% already matches), so #app stays transparent
+   and only carries the grain */
 
 #app {
-  background-color: color-mix(in srgb, #1b1b1b 84%, transparent);
+  background-color: transparent;
   background-image: var(--acrylic-noise);
-}
-
-[data-theme-mode="light"] #app {
-  background-color: color-mix(in srgb, #f3f3f3 88%, transparent);
 }
 
 /* system behavior: an inactive window falls back to the solid color
    (background acrylic loses translucency on deactivation) — follow focus */
-body::before { transition: opacity calc(180ms * var(--motion-scale, 1)) ease; }
-html[data-window-active="0"] body::before { opacity: 0; }
+body::before, body::after { transition: opacity calc(180ms * var(--motion-scale, 1)) ease; }
+html[data-window-active="0"] body::before,
+html[data-window-active="0"] body::after { opacity: 0; }
 html[data-window-active="0"] #app {
   background-color: var(--wui-bg-base, #202020);
   background-image: none;
@@ -110,7 +118,7 @@ html[data-window-active="0"] #app {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  body::before { content: none; }
+  body::before, body::after { content: none; }
   #app { background-color: var(--wui-bg-base, #202020); background-image: none; }
   .app-tip, .handoff-menu, .insp-pop, .as-pepanel,
   .search-panel, .fl-logpop, .nav-bulk {
@@ -121,7 +129,8 @@ html[data-window-active="0"] #app {
   }
 }
 
-html[data-transparency="off"] body::before { content: none; }
+html[data-transparency="off"] body::before,
+html[data-transparency="off"] body::after { content: none; }
 html[data-transparency="off"] #app { background-color: var(--wui-bg-base, #202020); background-image: none; }
 html[data-transparency="off"] .app-tip,
 html[data-transparency="off"] .handoff-menu,

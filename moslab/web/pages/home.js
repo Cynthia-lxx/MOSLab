@@ -44,7 +44,6 @@ export async function mount(el) {
   });
   el.innerHTML = `
     <div class="home-stage">
-      <div class="home-glow" aria-hidden="true"></div>
       <div class="home-brand">MOSLab</div>
       <div class="home-quick">${tiles.join("")}</div>
     </div>`;
