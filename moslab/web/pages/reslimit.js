@@ -9,7 +9,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
-import { errText, esc, armConfirm, wireToggle } from "../kit.js";
+import { errText, esc, armConfirm, sectionTabs } from "../kit.js";
 import { adminTag, isAdmin } from "../elevate.js";
 
 /* vector metadata: zh label, section, per-vector param fields */
@@ -71,7 +71,6 @@ export async function mount(el) {
       <div class="sync-sec-body"><div class="sync-sec-inner"></div></div>`;
     if (hint) sec.querySelector(".sync-sec-hint").dataset.tip = translate(hint);
     cards.appendChild(sec);
-    wireToggle(sec);
     return sec.querySelector(".sync-sec-inner");
   }
 
@@ -304,5 +303,6 @@ export async function mount(el) {
     clearInterval(timer);
     if (anyRunning) timer = window.setTimeout(refresh, 2000);
   }
+  sectionTabs(cards);   /* WinUI pivot: accordion sections become tabs */
   refresh();
 }

@@ -191,6 +191,46 @@ export function wireToggle(sec) {
   sec.querySelector(".sync-sec-head[data-sec]").addEventListener("click", () => sec.classList.toggle("open"));
 }
 
+/** WinUI pivot tabs replacing accordion sections. Auto-discovers .sync-sec
+ *  children of root, builds a .tabbar strip (labels from each section's h2,
+ *  hint text carried over as data-tip), shows one section at a time.
+ *  afterSwitch(sec) fires on every switch (lazy render hook). */
+export function sectionTabs(root, { afterSwitch = null } = {}) {
+  const secs = [...root.querySelectorAll(":scope > .sync-sec")];
+  if (!secs.length) return null;
+  const bar = document.createElement("div");
+  bar.className = "tabbar sec-tabbar";
+  const show = (sec, animate = true) => {
+    for (const s of secs) {
+      const on = s === sec;
+      s.style.display = on ? "" : "none";
+      s.classList.toggle("open", on);   /* .open drives .sync-sec-body expansion */
+    }
+    for (const b of bar.children) b.classList.toggle("active", b._sec === sec);
+    if (animate) {
+      sec.classList.remove("sec-swap-in");
+      void sec.offsetWidth;   /* restart the swap-in animation */
+      sec.classList.add("sec-swap-in");
+    }
+    afterSwitch?.(sec);
+  };
+  secs.forEach((sec) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = sec.querySelector("h2")?.textContent ?? sec.dataset.sec ?? "";
+    const tip = sec.querySelector(".sync-sec-hint")?.dataset.tip;
+    if (tip) b.dataset.tip = tip;
+    b._sec = sec;
+    b.addEventListener("click", () => show(sec));
+    bar.appendChild(b);
+    sec.querySelector(".sync-sec-head").style.display = "none";
+    sec.classList.add("sec-tab");
+  });
+  root.prepend(bar);
+  show(secs[0], false);
+  return { show };
+}
+
 /** Exclusive accordion (mutex, no bar) for pages whose tall sections fill
  *  the viewport: opening one section closes the others. */
 export function wireExclusive(root, sections) {

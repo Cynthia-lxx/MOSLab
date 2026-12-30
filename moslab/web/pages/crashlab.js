@@ -14,7 +14,7 @@
  */
 import { apiGet, apiPost } from "../api.js";
 import { t as translate } from "../i18n.js";
-import { errText, esc, armConfirm, wireToggle } from "../kit.js";
+import { errText, esc, armConfirm, sectionTabs } from "../kit.js";
 import { adminTag, isAdmin, restartEntry, wireRestart } from "../elevate.js";
 
 const CRASH_TYPES = [
@@ -77,7 +77,6 @@ export async function mount(el) {
       </div>
       <div class="sync-sec-body"><div class="sync-sec-inner"></div></div>`;
     cards.appendChild(sec);
-    wireToggle(sec);
     return sec.querySelector(".sync-sec-inner");
   }
 
@@ -527,4 +526,5 @@ export async function mount(el) {
   renderPool();
   renderMosfault();
   renderTrigger();
+  sectionTabs(cards);   /* WinUI pivot: accordion sections become tabs */
 }

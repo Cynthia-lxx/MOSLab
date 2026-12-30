@@ -5452,3 +5452,14 @@ body, #sidebar, .panel, .dbg-panel, .sc-detail, .sc-result, .dbg-term-wrap {
 .pt-row[data-leak="1"] { border-color: #d05050; }
 .pt-delta.up { color: #d05050; }
 .pt-delta.down { color: #3fa663; }
+
+/* ---- section pivot tabs (WinUI pivot replacing accordion groups) ---- */
+.sec-tabbar { margin: 2px 0 14px; border-bottom: 1px solid var(--wui-card-stroke, rgba(255,255,255,.07)); }
+.sec-tabbar button { font-size: 14px; font-weight: 600; padding: 8px 16px; }
+.sec-tab .sync-sec-head { display: none; }
+/* body stays .open for expansion, but the accordion 180ms expand transition
+   is suppressed so the tab swap reads as one motion (fade-up below) */
+.sec-tab .sync-sec-body { transition: none; opacity: 1; }
+.sec-tab .sync-sec-inner { padding-top: 0; }
+.sec-swap-in { animation: sec-swap-in calc(160ms * var(--motion-scale, 1)) ease-out; }
+@keyframes sec-swap-in { from { opacity: 0; transform: translateY(5px); } }
