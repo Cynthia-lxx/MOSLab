@@ -57,7 +57,7 @@ input[type="text"], input[type="number"], input[type="password"], input[type="se
   transition: border-color calc(120ms * var(--motion-scale, 1)) ease, background-color calc(120ms * var(--motion-scale, 1)) ease;
 }
 input[type="text"]:hover, input[type="number"]:hover, input[type="password"]:hover, input[type="search"]:hover, textarea:hover, select:hover {
-  background: var(--wui-bg-quarternary, #2c2c2c);
+  background: var(--wui-control-fill-hover, rgba(255,255,255,.0837));
 }
 input[type="text"]:focus, input[type="number"]:focus, input[type="password"]:focus, input[type="search"]:focus, textarea:focus, select:focus {
   outline: none;
@@ -85,9 +85,17 @@ input:disabled, select:disabled, textarea:disabled { color: var(--wui-text-disab
   --ui-accent-weak: var(--wui-accent-tint-strong);
   --ui-text: var(--wui-text-primary);
   --ui-text-muted: var(--wui-text-secondary);
-  --ui-surface: var(--wui-bg-base);
-  --ui-surface-raised: var(--wui-bg-tertiary);
-  --ui-surface-sunken: var(--wui-bg-alt);
+  /* surfaces sit on the acrylic window base, so every fill must be translucent
+     (opaque fills block the wallpaper breathing and show up as flat patches):
+     layer = the Fluent LayerFillColorDefault over the base,
+     raised = CardBg (slightly lighter), sunken = translucent black */
+  --ui-surface: var(--wui-layer);
+  --ui-surface-raised: var(--wui-card-bg);
+  --ui-surface-sunken: rgba(0, 0, 0, 0.16);
+  --ui-background-1: var(--wui-layer-alt);
+  --ui-background-2: var(--wui-layer);
+  /* vendored dark value is solid #1e1e1e — re-pointed so text inputs breathe too */
+  --wui-control-fill-input-active: rgba(255, 255, 255, 0.0605);
   --ui-border: var(--wui-card-stroke-solid);
   --ui-glow: var(--wui-accent);
   --ui-shadow: var(--wui-shadow-8);

@@ -36,7 +36,7 @@ function themeColors() {
     background: readToken("--ui-surface-sunken", "#101010"),
     foreground: readToken("--ui-text", "#d9d9d9"),
     cursor: readToken("--ui-accent", "#4fc1ff"),
-    cursorAccent: readToken("--ui-surface", "#141414"),
+    cursorAccent: "#141414",
     selectionBackground: readToken("--ui-accent", "#4fc1ff") + "55",
   };
 }
